@@ -17,6 +17,18 @@ ollama pull llama3.1
 pip install -e ".[app]"   # adds pywebview
 oracle app                # opens ORACLE in its own window
 ```
+### Double-clickable app (no terminal)
+Download **ORACLE-macOS.zip** or **ORACLE-Windows.zip** from the repository's
+[Releases](../../releases) page (or the latest *Desktop apps* run under Actions), unzip, and open:
+
+- **macOS:** drag `ORACLE.app` to Applications. The app is unsigned, so the first time
+  right-click it → **Open** → **Open**.
+- **Windows:** open the `ORACLE` folder and run `ORACLE.exe`. If SmartScreen warns,
+  choose **More info → Run anyway**.
+
+To build it yourself: `pip install ".[app]" pyinstaller && pyinstaller packaging/oracle.spec`
+(the result is in `dist/`). Ollama, if installed, is used automatically.
+
 Prefer a browser tab? `oracle serve` opens the same interface at http://127.0.0.1:7777.
 A dark, starlit interface: one question box, answers marked **PROVEN** (exact solver) or
 **LIKELY** (local model), a confidence bar, folding step-by-step reasoning, readable math
