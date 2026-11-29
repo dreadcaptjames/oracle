@@ -45,18 +45,22 @@ jobs:
       # process must still be alive afterwards (a crash fails the build).
       - name: Smoke test (macOS)
         if: runner.os == 'macOS'
+        timeout-minutes: 5
         env:
           ORACLE_NO_AUTO_SETUP: "1"
         run: |
           dist/ORACLE.app/Contents/MacOS/ORACLE &
           PID=$!
           for i in $(seq 60); do curl -sf http://127.0.0.1:47777/api/status && break; sleep 1; done
+          echo
           curl -sf -X POST http://127.0.0.1:47777/api/ask -d '{"question":"derivative of x^3"}' | tee answer.json
-          grep -q '3·x²' answer.json
+          echo
+          grep -qF '3*x**2' answer.json
           sleep 10; kill -0 $PID || { echo "app exited"; cat ~/Library/Logs/ORACLE/oracle.log; exit 1; }
           kill $PID; cat ~/Library/Logs/ORACLE/oracle.log || true
       - name: Smoke test (Windows)
         if: runner.os == 'Windows'
+        timeout-minutes: 5
         shell: pwsh
         env:
           ORACLE_NO_AUTO_SETUP: "1"
@@ -76,6 +80,7 @@ jobs:
           Copy-Item dist/ORACLE-Setup.exe ORACLE-Setup.exe
       - name: Test installer (Windows)
         if: runner.os == 'Windows'
+        timeout-minutes: 8
         shell: pwsh
         env:
           ORACLE_NO_AUTO_SETUP: "1"

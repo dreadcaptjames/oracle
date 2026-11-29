@@ -52,8 +52,9 @@ begin
   begin
     Data := ExpandConstant('{localappdata}\ORACLE');
     if DirExists(Data) then
-      if MsgBox('Also remove ORACLE''s downloaded reasoning runtime, settings and logs?' + #13#10 + Data,
-                mbConfirmation, MB_YESNO) = IDYES then
+      { SuppressibleMsgBox: silent uninstalls answer No and keep the data }
+      if SuppressibleMsgBox('Also remove ORACLE''s downloaded reasoning runtime, settings and logs?' + #13#10 + Data,
+                mbConfirmation, MB_YESNO, IDNO) = IDYES then
         DelTree(Data, True, True, True);
   end;
 end;
