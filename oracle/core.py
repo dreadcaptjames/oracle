@@ -26,7 +26,11 @@ class Solver:
 
 class Oracle:
     def __init__(self, use_llm: bool = True, llm_model: Optional[str] = None,
-                 samples: int = 3):
+                 samples: int = 3, auto_setup: bool = True):
+        from . import setup
+        self.auto_setup = auto_setup and setup.enabled()
+        if self.auto_setup:
+            setup.ensure_packages({"sympy": "sympy>=1.12"})
         from .solvers import default_solvers
         self.solvers: List[Solver] = default_solvers()
         self.llm = None
@@ -59,13 +63,18 @@ class Oracle:
             return cands[0]
         if self.llm is not None:
             hint = cands[0] if cands else None
+            if self.auto_setup and not self.llm.available():
+                from . import setup
+                setup.ensure_llm(self.llm.model, on_status)
             a = self.llm.solve(question, hint=hint, on_token=on_token, on_status=on_status)
             if a is not None and (not cands or a.confidence > cands[0].confidence):
                 return a
         if cands:
             return cands[0]
         return Answer(
-            "I cannot determine that with the reasoning engines available. "
-            "Install Ollama (https://ollama.com) and a model for open-ended questions.",
+            "I cannot determine that with the reasoning engines available.",
             solver="none", confidence=0.0,
-            reasoning=["No symbolic solver matched; no local LLM reachable."])
+            reasoning=["No exact engine matched this question.",
+                       "The local reasoning model could not be reached or installed "
+                       "(run `oracle setup` to see why)." if self.llm else
+                       "The local reasoning model is turned off."])

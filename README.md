@@ -7,14 +7,29 @@ self-consistency voting. Everything runs on your own machine.
 
 ## Install
 ```bash
-pip install -e .            # installs sympy + the `oracle` command
-# optional, for open-ended questions:
-ollama pull llama3.1
+pip install -e .            # the `oracle` command
 ```
+That's all. **ORACLE fetches whatever else it needs by itself**, with progress shown:
+
+| Missing | What ORACLE does |
+|---|---|
+| Python packages (SymPy, pywebview, a Linux window backend) | installs them with pip |
+| Ollama (the local model runtime) | downloads a portable copy into ORACLE's own data folder; no installer or admin rights |
+| Ollama not running | starts it in the background, and stops it again when ORACLE closes |
+| A reasoning model | pulls one sized to your memory: `llama3.2:3b` (<12 GB RAM), `llama3.1:8b` (12–30 GB), `qwen2.5:14b` (30 GB+) |
+| Microsoft WebView2 (older Windows) | installs it silently for the desktop window |
+| A native window can't open at all | opens in your browser instead of failing |
+
+The desktop app starts fetching at launch, so it's usually ready by your first open question.
+From the terminal it happens on your first open question, or all at once with `oracle setup`.
+The model download is large (about 2–9 GB) and happens once. If a step fails, ORACLE says why,
+offers **Retry**, and keeps answering math, logic and deduction meanwhile.
+
+Already have Ollama? ORACLE uses it, and any model you choose with `-m` or `ORACLE_MODEL`.
+To turn off all automatic fetching, set `ORACLE_NO_AUTO_SETUP=1`.
 
 ## Desktop app
 ```bash
-pip install -e ".[app]"   # adds pywebview
 oracle app                # opens ORACLE in its own window
 ```
 ### Double-clickable app (no terminal)
@@ -27,7 +42,7 @@ Download **ORACLE-macOS.zip** or **ORACLE-Windows.zip** from the repository's
   choose **More info → Run anyway**.
 
 To build it yourself: `pip install ".[app]" pyinstaller && pyinstaller packaging/oracle.spec`
-(the result is in `dist/`). Ollama, if installed, is used automatically.
+(the result is in `dist/`).
 
 Prefer a browser tab? `oracle serve` opens the same interface at http://127.0.0.1:7777.
 A dark, starlit interface: one question box, answers marked **PROVEN** (exact solver) or
@@ -68,7 +83,7 @@ Each answer reports its solver, confidence, and reasoning trace.
 ## Honest limits
 Exact solvers are certain within their domain. LLM answers are only as good as the local
 model you run and can be wrong; ORACLE reports its agreement-based confidence rather than
-claiming omniscience. Without Ollama, it says so instead of guessing.
+claiming omniscience. If the local model can't be set up, it says so instead of guessing.
 
 ## Tests
 ```bash

@@ -1,20 +1,27 @@
 """ORACLE as a native desktop window (no browser).
 
-Runs the local server on a private port in the background and shows the
-interface in its own window via pywebview (WebKit on macOS, WebView2 on
-Windows, GTK/Qt on Linux).
+Anything missing is fetched automatically:
+- pywebview (and, on Linux, a Qt web backend) when running from source
+- Microsoft's WebView2 runtime on Windows machines that lack it
+- the local reasoning runtime and model (in the background, with progress in the window)
+If a native window still can't be shown, ORACLE opens in the default browser
+rather than failing.
 """
 import argparse
+import os
 import socket
+import subprocess
 import sys
 import threading
+import webbrowser
 from http.server import ThreadingHTTPServer
 
+from . import setup
 from .core import Oracle
-from .server import make_handler
-
+from .server import make_handler, start_setup
 
 APP_PORT = 47777  # fixed so the window's saved history persists between launches
+WEBVIEW2_BOOTSTRAPPER = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 
 
 def _port():
@@ -27,27 +34,92 @@ def _port():
                 continue
 
 
+def _log(m):
+    print(f"✧ {m}", file=sys.stderr, flush=True)
+
+
+def ensure_window_toolkit() -> bool:
+    """Make `import webview` work and give it a GUI backend."""
+    if not setup.ensure_packages({"webview": "pywebview>=5"}, _log):
+        return False
+    if sys.platform.startswith("linux") and not getattr(sys, "frozen", False):
+        has_gtk = setup._importable("gi")
+        has_qt = setup._importable("qtpy") and (setup._importable("PyQt6.QtWebEngineWidgets")
+                                               or setup._importable("PyQt5.QtWebEngineWidgets"))
+        if not (has_gtk or has_qt):
+            setup.ensure_packages({"qtpy": "qtpy", "PyQt6.QtWebEngineWidgets": "PyQt6-WebEngine",
+                                   "PyQt6": "PyQt6"}, _log)
+    return True
+
+
+def _webview2_installed() -> bool:
+    import winreg
+    guid = r"{F3017226-FE2A-4295-8BDF-00C3A9A7E4C5}"
+    keys = [(winreg.HKEY_LOCAL_MACHINE, rf"SOFTWARE\WOW6432Node\Microsoft\EdgeUpdate\Clients\{guid}"),
+            (winreg.HKEY_LOCAL_MACHINE, rf"SOFTWARE\Microsoft\EdgeUpdate\Clients\{guid}"),
+            (winreg.HKEY_CURRENT_USER, rf"Software\Microsoft\EdgeUpdate\Clients\{guid}")]
+    for root, path in keys:
+        try:
+            with winreg.OpenKey(root, path) as k:
+                v, _ = winreg.QueryValueEx(k, "pv")
+                if v and v != "0.0.0.0":
+                    return True
+        except OSError:
+            continue
+    return False
+
+
+def ensure_webview2():
+    """Windows only: install Microsoft's WebView2 runtime silently if it's missing."""
+    if sys.platform != "win32" or not setup.enabled():
+        return
+    try:
+        if _webview2_installed():
+            return
+        _log("installing Microsoft WebView2 runtime (one time)")
+        exe = setup.data_dir() / "MicrosoftEdgeWebview2Setup.exe"
+        setup.download(WEBVIEW2_BOOTSTRAPPER, exe, _log, "downloading WebView2")
+        subprocess.run([str(exe), "/silent", "/install"], timeout=600)
+        exe.unlink(missing_ok=True)
+    except Exception as e:
+        _log(f"WebView2 install failed ({e}); will fall back to the browser if needed")
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="oracle app", description="ORACLE desktop window")
     p.add_argument("--no-llm", action="store_true")
     p.add_argument("-m", "--model")
     a = p.parse_args(argv)
-    try:
-        import webview
-    except ImportError:
-        print("The desktop window needs pywebview:\n\n    pip install 'oracle-engine[app]'\n\n"
-              "(or: pip install pywebview)", file=sys.stderr)
-        return 1
+
+    setup.install_exit_handlers()
     oracle = Oracle(use_llm=not a.no_llm, llm_model=a.model)
     port = _port()
     srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(oracle))
     threading.Thread(target=srv.serve_forever, daemon=True).start()
-    webview.create_window("ORACLE", f"http://127.0.0.1:{port}", width=1100, height=820,
-                          min_size=(520, 560), background_color="#07060D", text_select=True)
+    start_setup(oracle)  # fetch the reasoning runtime/model in the background
+    url = f"http://127.0.0.1:{port}"
+
     try:
-        webview.start()
+        shown = False
+        if ensure_window_toolkit():
+            ensure_webview2()
+            try:
+                import webview
+                webview.create_window("ORACLE", url, width=1100, height=820, min_size=(520, 560),
+                                      background_color="#07060D", text_select=True)
+                webview.start()
+                shown = True
+            except Exception as e:
+                _log(f"native window unavailable ({e})")
+        if not shown:
+            _log(f"opening ORACLE in your browser instead: {url}  (Ctrl-C to quit)")
+            webbrowser.open(url)
+            threading.Event().wait()
+    except KeyboardInterrupt:
+        pass
     finally:
         srv.shutdown()
+        setup.stop_started()
     return 0
 
 

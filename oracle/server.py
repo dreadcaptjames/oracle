@@ -6,8 +6,23 @@ import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 
+from . import setup
 from .core import Oracle
 from .pretty import kind, pretty
+
+SETUP = {"busy": False, "message": "", "ok": None}
+
+
+def start_setup(oracle):
+    """Fetch anything missing in the background, recording progress for the page."""
+    if SETUP["busy"] or oracle.llm is None or not setup.enabled():
+        return
+    SETUP.update(busy=True, ok=None, message="checking what ORACLE needs")
+
+    def run():
+        ok = setup.ensure_llm(oracle.llm.model, lambda m: SETUP.update(message=m))
+        SETUP.update(busy=False, ok=ok)
+    threading.Thread(target=run, daemon=True).start()
 
 
 def make_handler(oracle):
@@ -28,12 +43,20 @@ def make_handler(oracle):
                 return self._send(200, page, "text/html; charset=utf-8")
             if self.path == "/api/status":
                 llm = oracle.llm
-                st = {"llm": bool(llm and llm.available()), "model": llm.model if llm else None,
+                ready = bool(llm and llm.available() and setup.has_model(llm.model))
+                st = {"llm": ready, "model": llm.model if llm else None,
                       "solvers": [s.name for s in oracle.solvers]}
+                return self._send(200, json.dumps(st).encode(), "application/json")
+            if self.path == "/api/setup":
+                st = setup.status(oracle.llm.model) if oracle.llm else {"enabled": False}
+                st.update(SETUP)
                 return self._send(200, json.dumps(st).encode(), "application/json")
             self._send(404, b"not found", "text/plain")
 
         def do_POST(self):
+            if self.path == "/api/setup":
+                start_setup(oracle)
+                return self._send(202, b"{}", "application/json")
             if self.path not in ("/api/ask", "/api/stream"):
                 return self._send(404, b"not found", "text/plain")
             try:
@@ -82,6 +105,8 @@ def main(argv=None):
     a = p.parse_args(argv)
     oracle = Oracle(use_llm=not a.no_llm, llm_model=a.model)
     srv = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(oracle))
+    setup.install_exit_handlers()
+    start_setup(oracle)
     url = f"http://127.0.0.1:{a.port}"
     print(f"✧ ORACLE is listening at {url}  (Ctrl-C to stop)")
     if not a.no_browser:
@@ -90,4 +115,6 @@ def main(argv=None):
         srv.serve_forever()
     except KeyboardInterrupt:
         print()
+    finally:
+        setup.stop_started()
     return 0

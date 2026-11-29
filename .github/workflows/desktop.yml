@@ -71,5 +71,5 @@ jobs:
             **macOS:** unzip, drag `ORACLE.app` to Applications, then the first time right-click it → **Open** → **Open** (the app is unsigned).
             **Windows:** unzip, open the `ORACLE` folder and run `ORACLE.exe`; if SmartScreen warns, choose **More info → Run anyway**.
 
-            For open-ended questions, install [Ollama](https://ollama.com) and a model (e.g. `ollama pull llama3.1`); ORACLE uses it automatically.
+            On first launch ORACLE downloads its local reasoning runtime and a model sized to your computer (a one-time download of a few GB), with progress shown in the window. Math, logic and deduction work immediately.
           files: "*.zip"

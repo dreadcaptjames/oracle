@@ -2,6 +2,7 @@
     oracle "question"      answer with reasoning
     oracle -s "question"   silent: answer only
     oracle                 interactive session (:why :silent :history :help :quit)
+    oracle setup           fetch everything ORACLE needs, now
     oracle app             open the desktop window
     oracle serve           open the interface in a browser instead
 """
@@ -40,12 +41,17 @@ def show(a, silent=False, reasoning=True):
 def ask_live(o, q, silent, live):
     """Ask, streaming model thoughts to the terminal as they arrive."""
     if not live:
-        return o.ask(q)
+        return o.ask(q, on_status=lambda m: print(f"  ✧ {m}", file=sys.stderr) if not silent else None)
     state = {"col": 0, "streamed": False}
 
     def status(m):
         if state["col"]:
             print(); state["col"] = 0
+        # download progress overwrites itself on one line
+        if "%" in m:
+            print("\r\033[K" + c(VIOLET, f"  ✧ {m}"), end="", flush=True); state["bar"] = True; return
+        if state.get("bar"):
+            print(); state["bar"] = False
         print(c(VIOLET, f"  ✧ {m}…"), flush=True)
 
     def token(t):
@@ -60,7 +66,7 @@ def ask_live(o, q, silent, live):
         sys.stdout.flush()
 
     a = o.ask(q, on_token=token, on_status=status)
-    if state["col"]:
+    if state["col"] or state.get("bar"):
         print()
     a._streamed = state["streamed"]
     return a
@@ -115,6 +121,9 @@ def repl(o, silent):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["setup"]:
+        from .setup import main as setup_main
+        return setup_main(argv[1:])
     if argv[:1] == ["app"]:
         from .app import main as app
         return app(argv[1:])
@@ -133,6 +142,8 @@ def main(argv=None):
         live = sys.stdout.isatty() and not a.silent
         ans = ask_live(o, " ".join(a.question), a.silent, live)
         show(ans, a.silent, reasoning=not getattr(ans, "_streamed", False)); return 0
+    from .setup import install_exit_handlers
+    install_exit_handlers()
     return repl(o, a.silent)
 
 

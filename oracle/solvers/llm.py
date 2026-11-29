@@ -24,7 +24,8 @@ class LocalLLMSolver(Solver):
     name = "local-llm"
 
     def __init__(self, model=None, samples=3, host=None):
-        self.model = model or os.environ.get("ORACLE_MODEL", "llama3.1")
+        from ..setup import recommended_model
+        self.model = model or os.environ.get("ORACLE_MODEL") or recommended_model()
         self.samples = max(1, samples)
         self.host = (host or os.environ.get("OLLAMA_HOST", "http://localhost:11434")).rstrip("/")
 

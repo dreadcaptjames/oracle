@@ -1,5 +1,8 @@
 from oracle import Oracle
 
+import os
+os.environ["ORACLE_NO_AUTO_SETUP"] = "1"  # tests never download anything
+
 O = Oracle(use_llm=False)
 ask = lambda q: O.ask(q).answer
 
@@ -33,6 +36,8 @@ def test_csp_caret(): assert ask("find a, b, c between 1 and 5 such that a^2 + b
 def test_streaming_hooks():
     from oracle.core import Answer
     class FakeLLM:
+        model = "fake"
+        def available(self): return True
         def solve(self, q, hint=None, on_token=None, on_status=None):
             on_status("thinking"); [on_token(t) for t in ("Par", "is")]
             return Answer("Paris", "local-llm:fake", 0.8, [])
