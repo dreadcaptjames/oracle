@@ -53,11 +53,10 @@ class Oracle:
         out.sort(key=lambda a: a.confidence, reverse=True)
         return out
 
-    def _code(self, question, on_token, on_status):
-        """Coding requests: the code engine with a coding model, falling back to the general model."""
+    def coding_model(self, on_status=None):
+        """The coding model (fetched if needed), else the general model; None if no model can run."""
         import os
         from . import setup
-        from .solvers.code import CodeSolver
         model = os.environ.get("ORACLE_CODE_MODEL") or setup.recommended_code_model()
         if self.auto_setup:
             if not setup.ensure_llm(model, on_status):
@@ -65,17 +64,42 @@ class Oracle:
                 setup.ensure_llm(model, on_status)
         elif not (self.llm.available() and setup.has_model(model)):
             model = self.llm.model
-        if not self.llm.available():
-            return Answer("I can't write code without the local model, and it isn't available.",
-                          solver="none", confidence=0.0,
-                          reasoning=["Run `oracle setup` to see why the local model could not start."])
+        return model if self.llm.available() else None
+
+    def _no_model(self, what):
+        return Answer(f"I can't {what} without the local model, and it isn't available.",
+                      solver="none", confidence=0.0,
+                      reasoning=["Run `oracle setup` to see why the local model could not start."])
+
+    def _code(self, question, on_token, on_status):
+        from .solvers.code import CodeSolver
+        model = self.coding_model(on_status)
+        if not model:
+            return self._no_model("write code")
         return CodeSolver(self.llm, model).solve(question, on_token=on_token, on_status=on_status)
+
+    def _design(self, question, on_token, on_status):
+        from .solvers.design import DesignSolver
+        model = self.coding_model(on_status)
+        if not model:
+            return self._no_model("design")
+        return DesignSolver(self.llm, model).solve(question, on_token=on_token, on_status=on_status)
+
+    def fix_design(self, question, html, issues):
+        from .solvers.design import DesignSolver
+        model = self.coding_model()
+        if not model:
+            return {"html": html, "notes": "", "changed": False, "error": "local model unavailable"}
+        return DesignSolver(self.llm, model).fix(question, html, issues)
 
     def ask(self, question: str, on_token=None, on_status=None) -> Answer:
         """on_token(str) receives live model output; on_status(str) receives progress notes."""
         question = question.strip()
         if self.llm is not None:
             from .solvers.code import wants_code
+            from .solvers.design import wants_design
+            if wants_design(question):
+                return self._design(question, on_token, on_status)
             if wants_code(question):
                 return self._code(question, on_token, on_status)
         if on_status:

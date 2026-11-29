@@ -18,7 +18,8 @@ def c(code, s): return f"\033[{code}m{s}\033[0m" if _COLOR else s
 GOLD, VIOLET, DIM, GREEN, AMBER, RED = "38;5;221", "38;5;141", "2", "38;5;114", "38;5;215", "38;5;203"
 BADGE = {"proven": (GREEN, "PROVEN"), "probable": (GREEN, "DEDUCED"),
          "likely": (AMBER, "LIKELY"), "unknown": (RED, "UNKNOWN"),
-         "tested": (GREEN, "TESTED"), "untested": (AMBER, "UNTESTED"), "failing": (RED, "FAILING TESTS")}
+         "tested": (GREEN, "TESTED"), "untested": (AMBER, "UNTESTED"), "failing": (RED, "FAILING TESTS"),
+         "draft": (AMBER, "UNCHECKED"), "checked": (GREEN, "DESIGN CHECKED"), "issues": (AMBER, "NEEDS REVIEW")}
 CODE_KW = set("""def class return if elif else for while in not and or is None True False import from as with try
 except finally raise lambda yield pass break continue async await assert function const let var new this public
 private static void int float double bool boolean string struct enum impl fn mut match pub use null true false
@@ -62,7 +63,21 @@ def bar(conf, width=12):
     return "█" * n + "░" * (width - n)
 
 
+def show_design(a, silent):
+    from .solvers.design import save_design
+    path = save_design(a.meta["html"])
+    if silent:
+        print(path); return
+    print(f"\n  {c(GOLD, '◉')} {c('1;' + GOLD, 'Design saved')} {path}")
+    if a.answer:
+        print_markdown(a.answer)
+    print(f"    {c(AMBER, 'UNCHECKED')} {c(DIM, '· the terminal cannot render pages. Open it in a browser, or ask in')}")
+    print(c(DIM, "      the ORACLE window (oracle app) for a live preview and automatic design checks.\n"))
+
+
 def show(a, silent=False, reasoning=True):
+    if a.format == "design":
+        return show_design(a, silent)
     code = a.format == "markdown"
     if silent:
         print(a.answer if code else pretty(a.answer)); return

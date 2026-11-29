@@ -94,6 +94,7 @@ Environment: `ORACLE_MODEL`, `OLLAMA_HOST`.
 | unit-conversion | length, mass, time, volume, speed, data, temperature | `convert 5 km to miles`, `how many feet in a mile`, `100 F to C` |
 | constraint-search | backtracking CSP with pruning | `find x, y between 1 and 20 such that x + y = 15 and x * y = 56` |
 | code | coding model writes code and tests, runs them in a sandbox, repairs until they pass | `write a python function that returns the nth prime`, `fix this code: …`, `implement binary search in Rust` |
+| design | page/interface/graphic as self-contained HTML, live preview, visual + accessibility checks, repair | `design a landing page for a coffee subscription`, `make a login form`, `create a logo for ORACLE` |
 | local-llm | CoT + self-consistency majority vote | anything else |
 
 Each answer reports its solver, confidence, and reasoning trace.
@@ -116,6 +117,31 @@ The sandbox is a separate process in an empty temporary folder with a 10-second 
 memory and CPU limits (Linux/macOS), and blocks network access, starting programs,
 `ctypes`, and writing or deleting files outside its folder. It is a strong safety net for
 model-written code, not a guarantee against deliberately malicious code.
+
+## Design (UI/UX, pages, graphics)
+Ask for a page, screen, component, logo or icon. The design engine has the coding model
+build one self-contained HTML document to a design brief: spacing and type scales as
+CSS variables, a restrained palette, responsive layout from 360 to 1440 px, semantic
+and accessible markup, hover/focus/active states, and no outside resources.
+
+In the ORACLE window the result appears as a **live preview** (phone, tablet and desktop
+sizes, full screen, and a code tab), and is **checked automatically at 375, 768 and
+1280 px** for: sideways scrolling, script errors, outside resources, WCAG AA text
+contrast, text under 12 px, tap targets under 24 px, images without alt text,
+unlabelled form fields, unnamed buttons/links, and page basics (viewport, lang, title,
+one h1). Problems are sent back to the model with exact details (e.g. *"at 375px the
+page scrolls sideways by 905px; widest element: div.wrap"*) for up to two repairs.
+The badge reads **DESIGN CHECKED · 10/10** only when every check passes, otherwise
+**NEEDS REVIEW** with the remaining problems listed.
+
+**Save** writes the page to `Documents/ORACLE Designs/`; **open in browser** saves it
+and opens it. Previews run in a sandboxed frame that blocks all network access. In the
+terminal, designs are saved to that folder and marked UNCHECKED, since a terminal
+can't render them.
+
+The checks catch measurable problems, not taste: whether a design is *beautiful* is
+still yours to judge, and a local model's sense of style is good but not a senior
+designer's.
 
 ## Honest limits
 Exact solvers are certain within their domain. LLM answers are only as good as the local

@@ -57,6 +57,8 @@ def make_handler(oracle):
             if self.path == "/api/setup":
                 start_setup(oracle)
                 return self._send(202, b"{}", "application/json")
+            if self.path.startswith("/api/design/"):
+                return self._design_api()
             if self.path not in ("/api/ask", "/api/stream"):
                 return self._send(404, b"not found", "text/plain")
             try:
@@ -69,6 +71,27 @@ def make_handler(oracle):
             with lock:
                 a = oracle.ask(q)
             self._send(200, json.dumps(result(q, a)).encode(), "application/json")
+
+        def _design_api(self):
+            from .solvers.design import save_design
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(min(n, 4_000_000)))
+                html = str(body.get("html", ""))[:2_000_000]
+            except Exception:
+                return self._send(400, b'{"error":"bad request"}', "application/json")
+            if self.path == "/api/design/fix":
+                issues = [str(i)[:500] for i in body.get("issues", [])][:40]
+                with lock:
+                    out = oracle.fix_design(str(body.get("question", ""))[:5000], html, issues)
+            elif self.path in ("/api/design/save", "/api/design/open"):
+                path = save_design(html, str(body.get("question", "design")))
+                if self.path == "/api/design/open":
+                    webbrowser.open(path.as_uri())
+                out = {"path": str(path), "folder": str(path.parent)}
+            else:
+                return self._send(404, b"not found", "text/plain")
+            self._send(200, json.dumps(out).encode(), "application/json")
 
         def _event(self, kind, data):
             self.wfile.write(f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode())
@@ -91,7 +114,7 @@ def make_handler(oracle):
 
 
 def result(q, a):
-    code = a.format == "markdown"
+    code = a.format in ("markdown", "design")
     fmt = (lambda t: t) if code else pretty
     return {"question": q, "answer": fmt(a.answer), "raw": a.answer, "solver": a.solver,
             "confidence": a.confidence, "kind": kind(a), "format": a.format, "meta": a.meta,

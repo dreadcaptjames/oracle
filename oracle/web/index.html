@@ -133,6 +133,7 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .card.unknown .answer-text{font-size:1.1rem;color:var(--ink);text-shadow:none;font-family:var(--body)}
 .md{font:1rem/1.65 var(--body);color:var(--ink);overflow-wrap:anywhere}
 .md p{margin:.45em 0}
+.md ul,.md ol{margin:.45em 0;padding-left:1.4em}.md li{margin:.15em 0}
 .md code.inl{font:.88em var(--mono);background:color-mix(in srgb,var(--accent2) 14%,transparent);padding:.05em .4em;border-radius:.35em}
 .code{margin:.6em 0;border:1px solid var(--line);border-radius:.8rem;overflow:hidden;background:var(--code-bg)}
 .code-head{display:flex;justify-content:space-between;align-items:center;padding:.35rem .8rem;border-bottom:1px solid var(--line);
@@ -171,6 +172,34 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .stream.on{display:block}
 .cur{display:inline-block;width:.45em;height:1em;background:var(--accent);vertical-align:-.15em;margin-left:1px;animation:blink 1s steps(2) infinite}
 @keyframes blink{50%{opacity:0}}
+
+
+/* design engine */
+.design{margin-top:.2rem}
+.dtools{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .7rem;margin-bottom:.7rem}
+.dtools .seg button{padding:.3rem .7rem;font-size:.76rem}
+.dtools .sp{flex:1}
+.stage{display:flex;justify-content:center;background:repeating-conic-gradient(color-mix(in srgb,var(--ink) 4%,transparent) 0 25%,transparent 0 50%) 0 0/16px 16px;
+ border:1px solid var(--line);border-radius:.8rem;padding:.8rem;overflow:hidden}
+.frame-wrap{position:relative;flex-shrink:0;border-radius:.5rem;overflow:hidden;box-shadow:0 .6rem 2rem rgba(0,0,0,.35);background:#fff}
+.frame-wrap iframe{position:absolute;left:0;top:0;border:0;transform-origin:0 0;background:#fff}
+.codeview{max-height:28rem;overflow:auto}
+.qa{margin-top:.8rem;font:.82rem/1.5 var(--sans)}
+.qa>ul{list-style:none;padding:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(17rem,1fr));gap:.25rem .9rem}
+.qa li>span{display:inline-block;width:1.3em;font-weight:700}
+.qa li.ok>span{color:var(--good)}.qa li.bad>span{color:var(--bad)}
+.qa li.bad{grid-column:1/-1}
+.qa li ul{list-style:disc;margin:.2rem 0 .4rem 2.4rem;color:var(--dim);font:.76rem/1.45 var(--mono);overflow-wrap:anywhere}
+.dstatus{font:.82rem var(--sans);color:var(--dim);font-style:italic;min-height:1.2em;margin:.4rem 0}
+.dstatus:empty{display:none}
+.rationale{margin-top:.6rem}
+.toast{position:fixed;left:50%;bottom:6rem;transform:translateX(-50%);z-index:40;background:var(--card-solid);border:1px solid var(--line);
+ border-radius:.7rem;padding:.55rem 1rem;font:.82rem var(--sans);box-shadow:0 .5rem 2rem rgba(0,0,0,.4);max-width:90vw;overflow-wrap:anywhere;animation:rise .3s ease-out}
+.fullview{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;flex-direction:column}
+.fv-bar{display:flex;align-items:center;gap:.8rem;padding:.7rem 1rem;border-bottom:1px solid var(--line)}
+.fv-bar .sp{flex:1}
+.fv-stage{flex:1;display:grid;place-items:center;overflow:hidden;background:repeating-conic-gradient(color-mix(in srgb,var(--ink) 4%,transparent) 0 25%,transparent 0 50%) 0 0/16px 16px}
+.fv-stage iframe{border:0;background:#fff;border-radius:.4rem;box-shadow:0 .6rem 2.5rem rgba(0,0,0,.4)}
 
 /* ===================================================================== side panels */
 .scrim{position:fixed;inset:0;z-index:19;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:opacity .25s}
@@ -391,21 +420,25 @@ function hl(code,lang){
 function inline(t){return esc(t).replace(/`([^`\n]+)`/g,'<code class="inl">$1</code>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>')}
 function md(text){
  let html='',last=0,m;const re=/```([\w#+.-]*)[^\n]*\n([\s\S]*?)```/g;
- const para=t=>t.trim()?t.trim().split(/\n{2,}/).map(p=>`<p>${inline(p).replace(/\n/g,'<br>')}</p>`).join(''):'';
+ const para=t=>t.trim()?t.trim().split(/\n{2,}/).map(p=>{const ls=p.split('\n');
+  if(ls.every(l=>/^\s*([-*\u2022]|\d+[.)])\s+/.test(l))){const ol=/^\s*\d/.test(ls[0]);
+   return `<${ol?'ol':'ul'}>${ls.map(l=>`<li>${inline(l.replace(/^\s*([-*\u2022]|\d+[.)])\s+/,''))}</li>`).join('')}</${ol?'ol':'ul'}>`}
+  return `<p>${inline(p).replace(/\n/g,'<br>')}</p>`}).join(''):'';
  while((m=re.exec(text))){html+=para(text.slice(last,m.index));last=re.lastIndex;const lang=(m[1]||'code').toLowerCase();
   html+=`<div class="code"><div class="code-head"><span>${esc(lang)}</span><button class="cp">copy</button></div><pre><code>${hl(m[2].replace(/\n$/,''),lang)}</code></pre></div>`}
  return html+para(text.slice(last))}
 
 document.addEventListener('click',e=>{const b=e.target.closest('.cp');if(!b)return;
  navigator.clipboard.writeText(b.closest('.code').querySelector('pre').innerText);b.textContent='copied';setTimeout(()=>b.textContent='copy',1200)});
-const TONE={proven:'k-good',probable:'k-good',tested:'k-good',likely:'k-warn',untested:'k-warn',failing:'k-bad',unknown:'k-bad'};
+const TONE={proven:'k-good',probable:'k-good',tested:'k-good',checked:'k-good',likely:'k-warn',untested:'k-warn',draft:'k-warn',issues:'k-warn',failing:'k-bad',unknown:'k-bad'};
+Object.assign(LABEL,{checked:'DESIGN CHECKED',issues:'NEEDS REVIEW',draft:'CHECKING'});
 
 /* =========================================================== hints + examples */
 const EXAMPLES=["solve x^2 - 5x + 6 = 0","integrate exp(-x^2) from -oo to oo","Is 1000003 prime?",
 "All men are mortal. Socrates is a man. Is Socrates mortal?","Is (p -> q) | (q -> p) a tautology?",
 "find a, b, c between 1 and 20 such that a^2 + b^2 == c^2 and a < b","convert 26.2 miles to km","15% of 240",
 "write a python function that returns the nth prime"];
-const HINTS=[[/```|\b(write|implement|create|build|fix|debug|refactor|give me)\b.{0,40}\b(code|function|program|script|class|algorithm|regex|query)\b|\b(in|using) (python|javascript|typescript|java|rust|go|c\+\+|c#|ruby|php|sql|bash)\b/i,"coding engine"],
+const HINTS=[[/\b(design|redesign|mock ?up|wireframe|landing page|website|web ?page|dashboard|logo|icon|banner|poster|\bui\b|interface|navbar|login (page|form)|pricing (page|table)|html|css)\b/i,"design engine · live preview + checks"],[/```|\b(write|implement|create|build|fix|debug|refactor|give me)\b.{0,40}\b(code|function|program|script|class|algorithm|regex|query)\b|\b(in|using) (python|javascript|typescript|java|rust|go|c\+\+|c#|ruby|php|sql|bash)\b/i,"coding engine"],
 [/such that/i,"constraint search"],[/\b(all|no|every)\b.*\?/i,"categorical deduction"],
 [/tautology|satisfiable|entails?|contradiction|equivalent/i,"propositional logic"],
 [/deriv|d\/d|integra|limit|simplify|factor\s+[a-z(]|expand/i,"symbolic calculus"],[/=/,"equation solver"],
@@ -428,13 +461,13 @@ function newCard(question){const d=document.createElement('article');d.className
  d.innerHTML=`<div class="q">${esc(question)}</div><div class="answer-text">consulting the exact engines</div><div class="stream"></div>`;
  return d}
 function fill(d,r){
- const isMd=r.format==='markdown',k=r.kind||'unknown';
+ const isMd=r.format==='markdown'||r.format==='design',isDesign=r.format==='design',k=(r.meta&&r.meta.kind)||r.kind||'unknown';
  const steps=(r.reasoning||[]).map(s=>isMd?`<li class="md-step">${md(s)}</li>`:`<li>${esc(s)}</li>`).join('');
  const label=(LABEL[k]||k.toUpperCase())+(r.meta&&r.meta.tests?` · ${r.meta.tests}`:'');
  const long=!isMd&&r.answer.length>140;
  d.className='card '+(TONE[k]||'k-warn')+' '+k+(long?' long':'');
  d.innerHTML=`<div class="q">${esc(r.question)}</div>`+
-  (isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
+  (isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
   `<div class="meta"><span class="badge">${esc(label)}</span><span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
    <span>${Math.round(r.confidence*100)}% · ${esc(r.solver)}</span><span class="sp"></span>
    <button class="link copy">copy</button><button class="link again" title="Ask again">↻ ask again</button>
@@ -443,7 +476,158 @@ function fill(d,r){
  const w=d.querySelector('.why');if(w)w.onclick=()=>{const t=d.querySelector('.trace'),o=t.classList.toggle('open');
   w.textContent=o?'hide reasoning ▴':'show reasoning ▾';w.setAttribute('aria-expanded',o)};
  d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(r.raw||r.answer);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy',1200)};
- d.querySelector('.again').onclick=()=>ask(r.question);}
+ d.querySelector('.again').onclick=()=>ask(r.question);
+ if(isDesign){fillDesign(d,r);d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(r.meta.html);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy',1200)}}}
+
+/* =========================================================== design engine (preview + checks + repair) */
+const DEVICES={phone:[390,780],tablet:[820,1000],desktop:[1280,800]};
+const CSP=`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; style-src 'unsafe-inline'; script-src 'unsafe-inline'; font-src data:; media-src data: blob:">`;
+function injectHead(html,extra){ // put our tags first in <head> so they apply before anything else
+ if(/<head[^>]*>/i.test(html))return html.replace(/<head[^>]*>/i,m=>m+extra);
+ if(/<html[^>]*>/i.test(html))return html.replace(/<html[^>]*>/i,m=>m+'<head>'+extra+'</head>');
+ return extra+html}
+const previewDoc=html=>injectHead(html,CSP);
+
+/* Runs inside the sandboxed page; reports what it finds to the parent window. */
+function oracleCheck(token){
+ const errors=[],blocked=[];
+ addEventListener('error',e=>{if(e.message)errors.push(e.message+(e.lineno?' (line '+e.lineno+')':''))},true);
+ addEventListener('unhandledrejection',e=>errors.push('Unhandled promise rejection: '+(e.reason&&e.reason.message||e.reason)));
+ addEventListener('securitypolicyviolation',e=>blocked.push(e.blockedURI||e.violatedDirective));
+ addEventListener('load',()=>setTimeout(run,400));
+ const rgb=s=>{const m=String(s).match(/rgba?\(([^)]+)\)/);if(!m)return null;const p=m[1].split(/[\s,\/]+/).filter(Boolean).map(parseFloat);
+  return {r:p[0],g:p[1],b:p[2],a:p.length>3?p[3]:1}};
+ const lum=c=>{const f=v=>{v/=255;return v<=.03928?v/12.92:Math.pow((v+.055)/1.055,2.4)};return .2126*f(c.r)+.7152*f(c.g)+.0722*f(c.b)};
+ const over=(t,b)=>({r:t.r*t.a+b.r*(1-t.a),g:t.g*t.a+b.g*(1-t.a),b:t.b*t.a+b.b*(1-t.a),a:1});
+ function bgOf(el){const layers=[];for(let e=el;e;e=e.parentElement){const cs=getComputedStyle(e);
+   if(cs.backgroundImage&&cs.backgroundImage!=='none')return null; // gradient/image: can't know the colour
+   const c=rgb(cs.backgroundColor);if(c&&c.a>0){layers.push(c);if(c.a>=1)break}}
+  let base={r:255,g:255,b:255,a:1};for(let i=layers.length-1;i>=0;i--)base=over(layers[i],base);return base}
+ const desc=el=>{let s=el.tagName.toLowerCase();if(el.id)s+='#'+el.id;else if(el.classList.length)s+='.'+[...el.classList].slice(0,2).join('.');
+  const t=(el.innerText||el.value||el.getAttribute('aria-label')||'').trim().replace(/\s+/g,' ').slice(0,40);return t?`${s} "${t}"`:s};
+ const visible=el=>{const r=el.getBoundingClientRect(),cs=getComputedStyle(el);
+  return r.width>0&&r.height>0&&cs.visibility!=='hidden'&&cs.display!=='none'&&parseFloat(cs.opacity)>0};
+ const named=el=>((el.innerText||'').trim()||el.getAttribute('aria-label')||el.getAttribute('title')||
+  (el.getAttribute('aria-labelledby')&&document.getElementById(el.getAttribute('aria-labelledby')))||
+  el.querySelector('img[alt]:not([alt=""]),svg title,[aria-label]')||(el.tagName==='INPUT'&&el.value));
+ function run(){
+  const W=innerWidth,R={width:W,errors,blocked,contrast:[],tiny:[],targets:[],noAlt:[],unlabeled:[],unnamed:[]};
+  const sw=document.documentElement.scrollWidth;
+  if(sw>W+1){let worst=null;for(const el of document.body.querySelectorAll('*')){const r=el.getBoundingClientRect();
+    if(r.right>W+1&&visible(el)&&(!worst||r.width>worst.w))worst={el,w:r.width}}
+   R.overflow={by:sw-W,culprit:worst?desc(worst.el)+` (${Math.round(worst.w)}px wide)`:''}}
+  for(const el of document.body.querySelectorAll('*')){
+   if(!visible(el))continue;
+   const own=[...el.childNodes].some(n=>n.nodeType===3&&n.textContent.trim());
+   if(own){const cs=getComputedStyle(el),size=parseFloat(cs.fontSize),fg=rgb(cs.color),bg=bgOf(el);
+    if(size<12)R.tiny.push(`${desc(el)} is ${size}px`);
+    if(fg&&bg){const c=over(fg,bg),L1=lum(c),L2=lum(bg),ratio=(Math.max(L1,L2)+.05)/(Math.min(L1,L2)+.05);
+     const large=size>=24||(size>=18.66&&parseInt(cs.fontWeight)>=700),need=large?3:4.5;
+     if(ratio<need)R.contrast.push(`${desc(el)}: ${ratio.toFixed(2)}:1 (needs ${need}:1)`)}}
+   const tag=el.tagName;
+   if(tag==='IMG'&&!el.hasAttribute('alt'))R.noAlt.push(desc(el));
+   if(['INPUT','SELECT','TEXTAREA'].includes(tag)&&!['hidden','submit','button','reset','image'].includes(el.type)){
+    const lab=(el.id&&document.querySelector(`label[for="${CSS.escape(el.id)}"]`))||el.closest('label')||el.getAttribute('aria-label')||el.getAttribute('aria-labelledby')||el.title;
+    if(!lab)R.unlabeled.push(desc(el)+(el.placeholder?' (placeholder is not a label)':''))}
+   if((tag==='BUTTON'||(tag==='A'&&el.hasAttribute('href'))||el.getAttribute('role')==='button')&&!named(el))R.unnamed.push(desc(el));
+   if(W<500&&(['BUTTON','SELECT','TEXTAREA','SUMMARY'].includes(tag)||(tag==='INPUT'&&el.type!=='hidden')||el.getAttribute('role')==='button'||
+     (tag==='A'&&!el.closest('p,li,td,dd,blockquote')))){const r=el.getBoundingClientRect();
+    if((r.height<24||r.width<24)&&!['checkbox','radio'].includes(el.type))R.targets.push(`${desc(el)} is ${Math.round(r.width)}×${Math.round(r.height)}px`)}}
+  R.basics=[];if(!document.querySelector('meta[name=viewport]'))R.basics.push('missing <meta name="viewport">');
+  if(!document.documentElement.lang)R.basics.push('missing <html lang>');if(!document.title.trim())R.basics.push('missing <title>');
+  const h1=document.querySelectorAll('h1').length;if(h1!==1)R.basics.push(`${h1} <h1> elements (should be exactly 1)`);
+  parent.postMessage({oracleCheck:token,report:R},'*')}
+}
+function checkAt(html,width){return new Promise(res=>{
+ const token=Math.random().toString(36).slice(2),f=document.createElement('iframe');
+ f.setAttribute('sandbox','allow-scripts');f.setAttribute('aria-hidden','true');f.tabIndex=-1;
+ f.style.cssText=`position:fixed;left:-20000px;top:0;width:${width}px;height:900px;border:0;opacity:0;pointer-events:none`;
+ const done=r=>{removeEventListener('message',on);clearTimeout(timer);f.remove();res(r)};
+ const on=e=>{if(e.data&&e.data.oracleCheck===token)done(e.data.report)};
+ const timer=setTimeout(()=>done({width,timeout:true,errors:['the page did not finish loading within 6 seconds'],blocked:[],contrast:[],tiny:[],targets:[],noAlt:[],unlabeled:[],unnamed:[],basics:[]}),6000);
+ addEventListener('message',on);
+ f.srcdoc=injectHead(html,CSP+'<script>('+oracleCheck.toString()+')('+JSON.stringify(token)+')<\/script>');
+ document.body.append(f)})}
+const CHECKS=[['overflow','No sideways scrolling (375 / 768 / 1280 px)'],['errors','No script errors'],['blocked','Self-contained, no outside resources'],
+ ['contrast','Text contrast meets WCAG AA'],['tiny','Text at least 12px'],['targets','Tap targets at least 24px on phones'],
+ ['noAlt','Images have alt text'],['unlabeled','Form fields have labels'],['unnamed','Buttons and links have names'],['basics','Page basics (viewport, lang, title, one h1)']];
+async function runQA(html){
+ const reps=[];for(const w of [375,768,1280])reps.push(await checkAt(html,w));
+ const results=[],issues=[];
+ for(const [key,label] of CHECKS){const found=[];
+  for(const r of reps){
+   if(key==='overflow'){if(r.overflow)found.push(`At ${r.width}px the page scrolls sideways by ${r.overflow.by}px${r.overflow.culprit?'; widest element: '+r.overflow.culprit:''}`)}
+   else for(const x of (r[key]||[]))found.push(key==='contrast'||key==='tiny'||key==='targets'?`${x} (at ${r.width}px)`:x)}
+  const uniq=[...new Set(found.map(f=>f.replace(/ \(at \d+px\)$/,'')))].map(u=>found.find(f=>f.startsWith(u)));
+  results.push({key,label,ok:!uniq.length,found:uniq.slice(0,6),more:Math.max(0,uniq.length-6)});
+  for(const u of uniq.slice(0,6))issues.push(`[${label}] ${u}`)}
+ return {results,issues,passed:results.filter(r=>r.ok).length,total:results.length}}
+
+/* ---------- the design card */
+function fillDesign(d,r){
+ const html=r.meta.html;d.dataset.device=d.dataset.device||'desktop';
+ d.querySelector('.md-slot').innerHTML=`<div class="design">
+  <div class="dtools" role="toolbar">
+   <div class="seg tabs"><button data-tab="preview" aria-pressed="true">Preview</button><button data-tab="code" aria-pressed="false">Code</button></div>
+   <div class="seg devices">${Object.keys(DEVICES).map(k=>`<button data-dev="${k}" aria-pressed="${k===d.dataset.device}">${k[0].toUpperCase()+k.slice(1)}</button>`).join('')}</div>
+   <span class="sp"></span>
+   <button class="link full" title="Full screen preview">⤢ full screen</button><button class="link save">save</button><button class="link open">open in browser</button></div>
+  <div class="stage"><div class="frame-wrap"><iframe sandbox="allow-scripts allow-forms" title="Design preview"></iframe></div></div>
+  <div class="codeview" hidden></div>
+  <div class="qa" aria-live="polite"></div></div>`+(r.answer?`<div class="md rationale">${md(r.answer)}</div>`:'');
+ const dz=d.querySelector('.design'),frame=d.querySelector('iframe');
+ frame.srcdoc=previewDoc(html);
+ const fit=()=>{const [W,H]=DEVICES[d.dataset.device],S=dz.querySelector('.stage').clientWidth,k=Math.min(1,S/W);
+  frame.style.width=W+'px';frame.style.height=H+'px';frame.style.transform=`scale(${k})`;
+  dz.querySelector('.frame-wrap').style.cssText=`width:${W*k}px;height:${H*k}px`};
+ fit();new ResizeObserver(fit).observe(dz.querySelector('.stage'));
+ dz.querySelector('.devices').onclick=e=>{const b=e.target.closest('button');if(!b)return;d.dataset.device=b.dataset.dev;
+  dz.querySelectorAll('.devices button').forEach(x=>x.setAttribute('aria-pressed',x===b));fit()};
+ dz.querySelector('.tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;const code=b.dataset.tab==='code';
+  dz.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  dz.querySelector('.stage').hidden=code;dz.querySelector('.devices').style.visibility=code?'hidden':'';
+  const cv=dz.querySelector('.codeview');cv.hidden=!code;if(code&&!cv.innerHTML)cv.innerHTML=md('```html\n'+html+'\n```')};
+ const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(x=>x.json());
+ dz.querySelector('.save').onclick=async e=>{const o=await post('/api/design/save',{html,question:r.question});e.target.textContent='saved ✓';e.target.title=o.path;
+  toast('Saved to '+o.path)};
+ dz.querySelector('.open').onclick=()=>post('/api/design/open',{html,question:r.question}).then(o=>toast('Opened '+o.path));
+ dz.querySelector('.full').onclick=()=>openFull(html,d.dataset.device);
+ if(r.meta.checks)renderQA(dz.querySelector('.qa'),r.meta.checks)}
+function renderQA(box,qa,note){
+ box.innerHTML=(note?`<p class="qa-note">${esc(note)}</p>`:'')+`<ul>${qa.results.map(c=>`<li class="${c.ok?'ok':'bad'}"><span>${c.ok?'✓':'✗'}</span>${esc(c.label)}`+
+  (c.ok?'':`<ul>${c.found.map(f=>`<li>${esc(f)}</li>`).join('')}${c.more?`<li>…and ${c.more} more</li>`:''}</ul>`)+`</li>`).join('')}</ul>`}
+function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),4000)}
+function openFull(html,dev){
+ const o=document.createElement('div');o.className='fullview';o.setAttribute('role','dialog');o.setAttribute('aria-label','Full screen preview');
+ o.innerHTML=`<div class="fv-bar"><div class="seg devices">${['phone','tablet','desktop','fit'].map(k=>`<button data-dev="${k}" aria-pressed="${k===dev}">${k[0].toUpperCase()+k.slice(1)}</button>`).join('')}</div>
+  <span class="sp"></span><button class="btn close">Close  Esc</button></div><div class="fv-stage"><iframe sandbox="allow-scripts allow-forms" title="Design preview"></iframe></div>`;
+ document.body.append(o);const f=o.querySelector('iframe');f.srcdoc=previewDoc(html);
+ const fit=()=>{const st=o.querySelector('.fv-stage');if(dev==='fit'){f.style.cssText='width:100%;height:100%';return}
+  const [W,H]=DEVICES[dev],k=Math.min(1,(st.clientWidth-32)/W,(st.clientHeight-32)/H);
+  f.style.cssText=`width:${W}px;height:${H}px;transform:scale(${k});transform-origin:center`};
+ fit();addEventListener('resize',fit);
+ o.querySelector('.devices').onclick=e=>{const b=e.target.closest('button');if(!b)return;dev=b.dataset.dev;
+  o.querySelectorAll('.devices button').forEach(x=>x.setAttribute('aria-pressed',x===b));fit()};
+ const close=()=>{removeEventListener('resize',fit);removeEventListener('keydown',key);o.remove()};
+ const key=e=>{if(e.key==='Escape'){e.stopPropagation();close()}};
+ addEventListener('keydown',key);o.querySelector('.close').onclick=close}
+
+async function designFlow(d,r,setStatus){
+ const MAX=3;let html=r.meta.html,qa=null;const trace=[...(r.reasoning||[])];
+ for(let round=1;round<=MAX;round++){
+  setStatus(`checking the design at phone, tablet and desktop widths (round ${round} of ${MAX})`);
+  qa=await runQA(html);
+  trace.push(`Round ${round}: ${qa.passed}/${qa.total} design checks passed`+(qa.issues.length?'\n'+qa.issues.map(i=>'✗ '+i).join('\n'):''));
+  r.meta=Object.assign({},r.meta,{html,checks:qa});fillDesign(d,r);
+  if(!qa.issues.length||round===MAX)break;
+  setStatus(`${qa.issues.length} problem${qa.issues.length>1?'s':''} found; repairing (round ${round+1} of ${MAX})`);
+  const fx=await fetch('/api/design/fix',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({question:r.question,html,issues:qa.issues})}).then(x=>x.json()).catch(()=>({changed:false}));
+  if(!fx.changed){trace.push('The model returned no changes; stopping.');break}
+  html=fx.html;if(fx.notes)trace.push('Fixes: '+fx.notes)}
+ const ok=!qa.issues.length;
+ return Object.assign({},r,{reasoning:trace,confidence:ok?.9:.55,
+  meta:Object.assign({},r.meta,{html,checks:qa,kind:ok?'checked':'issues',tests:`${qa.passed}/${qa.total}`})})}
 
 let busy=false;
 async function ask(text){
@@ -463,6 +647,9 @@ async function ask(text){
     else if(ev==='answer'){final=data}}}
   if(!final)throw new Error('no answer');
   if(thought&&final.kind==='likely'&&!final.reasoning.length)final.reasoning=[thought];
+  if(final.format==='design'&&final.meta&&final.meta.kind==='draft'){
+   fill(d,final);const st=()=>d.querySelector('.dstatus');
+   final=await designFlow(d,final,m=>{const e=st();if(e)e.textContent=m})}
   fill(d,final);save(final)}
  catch(e){fill(d,{question,answer:'The oracle could not be reached. Is ORACLE still running?',kind:'unknown',confidence:0,solver:'connection',reasoning:[]})}
  document.body.classList.remove('thinking');busy=false;toBottom();q.focus();q.dispatchEvent(new Event('input'))}
