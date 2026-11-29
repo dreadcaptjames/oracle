@@ -74,7 +74,7 @@ class NumberTheorySolver(Solver):
                 f = factorize(n); steps.append(f"Factorization: {self._ff(f)}")
             return Answer(f"{'Yes' if p else 'No'}, {n} is {'' if p else 'not '}prime.",
                           self.name, 1.0, steps)
-        if "factor" in s:
+        if re.search(r"\bfactor(?:i[sz]e)?\b|prime factors|factori[sz]ation", s):
             n = nums[0]
             if n < 2:
                 return None

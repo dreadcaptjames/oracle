@@ -87,7 +87,10 @@ class SyllogismSolver(Solver):
         if m := re.match(r"is\s+(.+?)\s+(?:an?\s+|the\s+)?(.+)$", question, re.I):
             n, c = m[1].lower(), _n(m[2])
             if n not in kb.ind:
-                return None
+                if not (kb.isa or kb.disj):
+                    return None
+                return Answer("Cannot be determined from the premises.", self.name, 0.9,
+                              [f"Nothing is stated about {n}."])
             r = kb.member(n, c, trace)
             if r is None:
                 return Answer("Cannot be determined from the premises.", self.name, 0.9, ["No deductive path."])

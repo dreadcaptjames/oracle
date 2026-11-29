@@ -19,3 +19,12 @@ def test_fallacy(): assert ask("p -> q, q entails p").startswith("No")
 def test_syllogism(): assert ask("All men are mortal. Socrates is a man. Is Socrates mortal?") == "Yes."
 def test_tollens(): assert ask("All birds are animals. Rex is not an animal. Is Rex a bird?") == "No."
 def test_csp(): assert ask("find x, y between 1 and 20 such that x + y = 15 and x * y = 56") == "x=7, y=8; x=8, y=7"
+def test_percent(): assert ask("what is 15% of 200") == "30"
+def test_words(): assert ask("what is 7 times 6") == "42"
+def test_power_words(): assert ask("what is 2 to the power of 8") == "256"
+def test_factorial(): assert ask("5 factorial") == "120"
+def test_choose(): assert ask("10 choose 3") == "120"
+def test_units(): assert ask("how many feet in a mile") == "1 mile = 5280 feet"
+def test_temp(): assert ask("100 C to F") == "100 °C = 212 °F"
+def test_unknown_individual(): assert ask("All dogs are animals. Is Rex a dog?").startswith("Cannot")
+def test_csp_caret(): assert ask("find a, b, c between 1 and 5 such that a^2 + b^2 == c^2 and a < b") == "a=3, b=4, c=5"

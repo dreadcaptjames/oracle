@@ -33,7 +33,20 @@ def main(argv=None):
         show(o.ask(" ".join(a.question)), a.silent); return 0
     if not a.silent:
         print("ORACLE awaits. Ask anything (Ctrl-D to leave).")
-    for line in sys.stdin if not sys.stdin.isatty() else iter(lambda: input("? "), None):
+    def lines():
+        if not sys.stdin.isatty():
+            yield from sys.stdin
+            return
+        while True:
+            try:
+                yield input("? ")
+            except (EOFError, KeyboardInterrupt):
+                print()
+                return
+
+    for line in lines():
+        if line.strip().lower() in ("exit", "quit"):
+            break
         if line.strip():
             show(o.ask(line), a.silent)
     return 0

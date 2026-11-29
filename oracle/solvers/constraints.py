@@ -15,6 +15,7 @@ _ALLOWED = (ast.Expression, ast.BoolOp, ast.And, ast.Or, ast.Not, ast.UnaryOp, a
 
 
 def _compile(cond, names):
+    cond = cond.replace("^", "**").replace("≠", "!=").replace("≤", "<=").replace("≥", ">=")
     cond = re.sub(r"(?<![<>=!])=(?!=)", "==", cond)
     cond = re.sub(r"\band\b", " and ", cond)
     tree = ast.parse(cond, mode="eval")

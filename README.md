@@ -25,11 +25,12 @@ Environment: `ORACLE_MODEL`, `OLLAMA_HOST`.
 ## Reasoning engines
 | Engine | Method | Examples |
 |---|---|---|
-| arithmetic | safe AST evaluation, exact rationals | `What is 2^10 + 1/3?` |
+| arithmetic | safe AST evaluation, exact rationals, plain-English operators | `What is 2^10 + 1/3?`, `15% of 200`, `7 times 6`, `10 choose 3`, `5 factorial` |
 | number-theory | Miller-Rabin, Pollard's rho, Euclid | `factor 360`, `gcd of 48 and 180`, `100th fibonacci` |
 | symbolic-algebra | SymPy | `solve x + y = 10, x - y = 2`, `derivative of sin(x^2)`, `integrate x^2 from 0 to 1`, `limit of sin(x)/x as x -> 0`, `factor x^2-1` |
 | propositional-logic | full truth-table model checking | `Is (p -> q) \| (q -> p) a tautology?`, `p -> q, q entails p` |
 | categorical-deduction | forward chaining, transitivity, modus tollens | `All men are mortal. Socrates is a man. Is Socrates mortal?` |
+| unit-conversion | length, mass, time, volume, speed, data, temperature | `convert 5 km to miles`, `how many feet in a mile`, `100 F to C` |
 | constraint-search | backtracking CSP with pruning | `find x, y between 1 and 20 such that x + y = 15 and x * y = 56` |
 | local-llm | CoT + self-consistency majority vote | anything else |
 

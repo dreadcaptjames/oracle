@@ -54,12 +54,37 @@ def _fmt(v):
     return str(v)
 
 
+_WORDS = [
+    (r"(\d+(?:\.\d+)?)\s*%\s*of\s+", r"\1/100*"),
+    (r"(\d+(?:\.\d+)?)\s*percent\s+of\s+", r"\1/100*"),
+    (r"\bto the power of\b|\braised to(?: the)?\b|\bpower\b", "**"),
+    (r"\bmultiplied by\b|\btimes\b", "*"),
+    (r"\bdivided by\b|\bover\b", "/"),
+    (r"\bplus\b|\badded to\b", "+"),
+    (r"\bminus\b", "-"),
+    (r"\bmod(?:ulo)?\b", "%"),
+    (r"\bsquared\b", "**2"),
+    (r"\bcubed\b", "**3"),
+    (r"\bsquare root of\s+(\S+)", r"sqrt(\1)"),
+    (r"(\d+)\s*(?:!|\s+factorial)", r"factorial(\1)"),
+    (r"\bfactorial of\s+(\d+)", r"factorial(\1)"),
+    (r"(\d+)\s+choose\s+(\d+)", r"comb(\1,\2)"),
+]
+
+
+def _words(expr):
+    for pat, rep in _WORDS:
+        expr = re.sub(pat, rep, expr, flags=re.I)
+    return expr
+
+
 class ArithmeticSolver(Solver):
     name = "arithmetic"
     _strip = re.compile(r"^(what\s+is|what's|compute|calculate|evaluate)\s+", re.I)
 
     def solve(self, q):
         expr = self._strip.sub("", q.strip()).rstrip("?=. ")
+        expr = _words(expr)
         expr = expr.replace("^", "**").replace("×", "*").replace("÷", "/")
         bare = re.sub(r"\b(" + "|".join(list(_FUNCS) + list(_CONSTS)) + r")\b", "", expr)
         if not re.search(r"\d", expr) or re.search(r"[A-Za-z_]", bare):
