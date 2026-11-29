@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ORACLE</title>
+<style>
+:root{--bg:#07060d;--ink:#e9e4f5;--dim:#8a82a6;--faint:#3a3456;--gold:#f2c46d;--violet:#9d7bff;
+--green:#7fd8a0;--amber:#f0a868;--red:#ef7a85;--glass:rgba(22,18,40,.62);--line:rgba(157,123,255,.18)}
+*{box-sizing:border-box;margin:0}
+html,body{height:100%}
+body{background:var(--bg);color:var(--ink);font:16px/1.6 "Iowan Old Style","Palatino Linotype",Palatino,Georgia,serif;
+overflow-x:hidden;display:flex}
+#sky{position:fixed;inset:0;z-index:0;pointer-events:none}
+.glow{position:fixed;left:50%;top:38%;width:900px;height:900px;transform:translate(-50%,-50%);z-index:0;pointer-events:none;
+background:radial-gradient(circle,rgba(157,123,255,.16),rgba(242,196,109,.05) 35%,transparent 65%);animation:breathe 9s ease-in-out infinite}
+@keyframes breathe{50%{opacity:.55;transform:translate(-50%,-50%) scale(1.08)}}
+aside{position:relative;z-index:2;width:260px;flex-shrink:0;border-right:1px solid var(--line);background:rgba(10,8,20,.7);
+backdrop-filter:blur(8px);padding:28px 18px;display:flex;flex-direction:column;gap:14px;transition:margin .3s}
+aside.hidden{margin-left:-260px}
+aside h2{font:600 11px/1 ui-sans-serif,system-ui,sans-serif;letter-spacing:.25em;color:var(--dim);text-transform:uppercase}
+#hist{list-style:none;padding:0;overflow-y:auto;flex:1;display:flex;flex-direction:column;gap:2px}
+#hist li{padding:8px 10px;border-radius:8px;cursor:pointer;color:var(--dim);font-size:14px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#hist li:hover{background:rgba(157,123,255,.1);color:var(--ink)}
+.side-btn{background:none;border:1px solid var(--line);color:var(--dim);border-radius:8px;padding:8px;cursor:pointer;font:13px ui-sans-serif,system-ui}
+.side-btn:hover{color:var(--ink);border-color:var(--violet)}
+main{position:relative;z-index:1;flex:1;display:flex;flex-direction:column;align-items:center;min-width:0;padding:0 24px}
+#toggle{position:fixed;top:18px;left:18px;z-index:3;background:none;border:none;color:var(--dim);font-size:20px;cursor:pointer}
+#toggle:hover{color:var(--gold)}
+#status{position:fixed;top:20px;right:24px;z-index:3;font:12px ui-sans-serif,system-ui;color:var(--dim);display:flex;gap:8px;align-items:center}
+.dot{width:7px;height:7px;border-radius:50%;background:var(--faint)}
+.dot.on{background:var(--green);box-shadow:0 0 8px var(--green)}
+header{text-align:center;margin-top:12vh;transition:margin .6s}
+body.asked header{margin-top:5vh}
+.eye{width:74px;height:74px;margin:0 auto 18px;position:relative}
+.eye svg{width:100%;height:100%;overflow:visible}
+.eye .iris{transform-origin:50% 50%;animation:spin 40s linear infinite}
+body.thinking .eye .iris{animation-duration:2.5s}
+body.thinking .eye .pupil{animation:pulse 1.2s ease-in-out infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes pulse{50%{r:9;opacity:.6}}
+h1{font-weight:400;letter-spacing:.6em;font-size:30px;padding-left:.6em;
+background:linear-gradient(90deg,var(--violet),var(--gold),var(--violet));-webkit-background-clip:text;background-clip:text;color:transparent;
+background-size:200%;animation:shimmer 8s linear infinite}
+@keyframes shimmer{to{background-position:200%}}
+.sub{color:var(--dim);font-style:italic;margin-top:6px;font-size:15px}
+form{width:100%;max-width:720px;margin-top:38px;position:relative}
+textarea{width:100%;resize:none;background:var(--glass);border:1px solid var(--line);border-radius:18px;color:var(--ink);
+font:inherit;font-size:19px;padding:20px 64px 20px 24px;outline:none;backdrop-filter:blur(10px);min-height:66px;max-height:240px;
+transition:border-color .3s,box-shadow .3s}
+textarea:focus{border-color:rgba(242,196,109,.5);box-shadow:0 0 0 4px rgba(242,196,109,.06),0 0 40px rgba(157,123,255,.15)}
+textarea::placeholder{color:var(--faint);font-style:italic}
+#go{position:absolute;right:12px;bottom:40px;width:42px;height:42px;border-radius:50%;border:none;cursor:pointer;
+background:linear-gradient(135deg,var(--violet),var(--gold));color:#140f22;font-size:18px;opacity:.85}
+#go:hover{opacity:1}
+#hint{height:20px;margin-top:8px;font:12px ui-sans-serif,system-ui;color:var(--dim);text-align:right;padding-right:8px}
+.examples{display:flex;flex-wrap:wrap;gap:8px;justify-content:center;max-width:720px;margin-top:14px}
+.examples button{background:none;border:1px solid var(--line);color:var(--dim);border-radius:20px;padding:6px 14px;cursor:pointer;
+font:13px ui-sans-serif,system-ui;transition:.2s}
+.examples button:hover{color:var(--gold);border-color:rgba(242,196,109,.4)}
+body.asked .examples{display:none}
+#feed{width:100%;max-width:720px;margin:26px 0 80px;display:flex;flex-direction:column-reverse;gap:22px}
+.card{background:var(--glass);border:1px solid var(--line);border-radius:18px;padding:22px 26px;backdrop-filter:blur(10px);
+animation:rise .6s ease-out both}
+@keyframes rise{from{opacity:0;transform:translateY(14px);filter:blur(4px)}}
+.q{color:var(--dim);font-style:italic;font-size:15px;margin-bottom:10px}
+.a{font-size:26px;line-height:1.4;color:#fff6e0;text-shadow:0 0 24px rgba(242,196,109,.25);word-wrap:break-word;white-space:pre-wrap}
+.card.unknown .a{font-size:18px;color:var(--ink);text-shadow:none}
+.meta{display:flex;align-items:center;gap:12px;margin-top:14px;font:12px ui-sans-serif,system-ui;color:var(--dim);flex-wrap:wrap}
+.badge{padding:3px 10px;border-radius:20px;letter-spacing:.14em;font-weight:600;font-size:10.5px}
+.proven .badge,.probable .badge{color:var(--green);background:rgba(127,216,160,.1);border:1px solid rgba(127,216,160,.3)}
+.likely .badge{color:var(--amber);background:rgba(240,168,104,.1);border:1px solid rgba(240,168,104,.3)}
+.unknown .badge{color:var(--red);background:rgba(239,122,133,.1);border:1px solid rgba(239,122,133,.3)}
+.conf{width:90px;height:4px;border-radius:2px;background:var(--faint);overflow:hidden}
+.conf i{display:block;height:100%;background:linear-gradient(90deg,var(--violet),var(--gold))}
+.why{margin-left:auto;background:none;border:none;color:var(--dim);cursor:pointer;font:12px ui-sans-serif,system-ui}
+.why:hover{color:var(--gold)}
+.trace{max-height:0;overflow:hidden;transition:max-height .5s ease}
+.trace.open{max-height:4000px}
+.trace ol{margin-top:14px;padding:14px 0 0 0;border-top:1px solid var(--line);list-style:none;counter-reset:s}
+.trace li{counter-increment:s;position:relative;padding:4px 0 4px 30px;color:#c9c1e0;font-size:14.5px;white-space:pre-wrap;
+font-family:ui-monospace,"SF Mono",Menlo,monospace;font-size:13px}
+.trace li::before{content:counter(s);position:absolute;left:0;top:5px;width:20px;height:20px;border-radius:50%;
+border:1px solid var(--line);color:var(--violet);font-size:11px;display:grid;place-items:center}
+.copy{background:none;border:none;color:var(--dim);cursor:pointer;font:12px ui-sans-serif,system-ui}
+.copy:hover{color:var(--gold)}
+.pending .a{color:var(--dim);font-size:18px;font-style:italic;text-shadow:none}
+.pending .a::after{content:"";animation:dots 1.4s steps(4) infinite}
+@keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
+@media (max-width:760px){aside{position:fixed;height:100%}aside:not(.hidden){box-shadow:0 0 40px #000}.a{font-size:21px}}
+@media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas><div class="glow"></div>
+<button id="toggle" title="History" aria-label="Toggle history">☰</button>
+<div id="status"><span class="dot" id="dot"></span><span id="stext">connecting…</span></div>
+<aside id="side" class="hidden">
+  <h2>Past Inquiries</h2>
+  <ul id="hist"></ul>
+  <button class="side-btn" id="clear">Clear history</button>
+</aside>
+<main>
+  <header>
+    <div class="eye"><svg viewBox="0 0 100 100">
+      <defs><radialGradient id="g"><stop offset="0" stop-color="#f2c46d"/><stop offset="1" stop-color="#9d7bff" stop-opacity="0"/></radialGradient></defs>
+      <circle cx="50" cy="50" r="46" fill="url(#g)" opacity=".25"/>
+      <g class="iris" fill="none" stroke="#9d7bff" stroke-width=".8" opacity=".8">
+        <circle cx="50" cy="50" r="30" stroke-dasharray="2 4"/>
+        <polygon points="50,18 78,66 22,66" stroke="#f2c46d" opacity=".6"/>
+        <polygon points="50,82 22,34 78,34" opacity=".6"/>
+      </g>
+      <circle class="pupil" cx="50" cy="50" r="7" fill="#f2c46d"/>
+    </svg></div>
+    <h1>ORACLE</h1>
+    <p class="sub">Ask, and the engines shall reason.</p>
+  </header>
+  <form id="f">
+    <textarea id="q" rows="1" placeholder="What do you seek to know?" autofocus></textarea>
+    <button id="go" type="submit" aria-label="Ask">✧</button>
+    <div id="hint"></div>
+  </form>
+  <div class="examples" id="ex"></div>
+  <div id="feed"></div>
+</main>
+<script>
+const $=s=>document.querySelector(s), feed=$('#feed'), q=$('#q');
+const EXAMPLES=["solve x^2 - 5x + 6 = 0","integrate exp(-x^2) from -oo to oo","Is 1000003 prime?",
+"All men are mortal. Socrates is a man. Is Socrates mortal?","Is (p -> q) | (q -> p) a tautology?",
+"find a, b, c between 1 and 20 such that a^2 + b^2 == c^2 and a < b","convert 26.2 miles to km","15% of 240"];
+const HINTS=[[/such that/i,"constraint search"],[/\b(all|no|every)\b.*\?/i,"categorical deduction"],
+[/tautology|satisfiable|entails?|contradiction|equivalent/i,"propositional logic"],
+[/deriv|d\/d|integra|limit|simplify|factor\s+[a-z(]|expand/i,"symbolic calculus"],[/=/,"equation solver"],
+[/prime|gcd|lcm|fibonacci|factor\s*\d/i,"number theory"],[/\d\s*[a-z]+\s+(to|in)\s+[a-z]/i,"unit conversion"],
+[/^[\d\s+\-*/^().%!]+$|times|plus|minus|choose|percent/i,"exact arithmetic"]];
+const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const LABEL={proven:"PROVEN",probable:"DEDUCED",likely:"LIKELY",unknown:"UNKNOWN"};
+
+// starfield
+const cv=$('#sky'),cx=cv.getContext('2d');let stars=[];
+function size(){cv.width=innerWidth*devicePixelRatio;cv.height=innerHeight*devicePixelRatio;
+ stars=Array.from({length:180},()=>({x:Math.random()*cv.width,y:Math.random()*cv.height,r:Math.random()*1.3*devicePixelRatio,p:Math.random()*6.28,s:.004+Math.random()*.012}))}
+function draw(){cx.clearRect(0,0,cv.width,cv.height);for(const s of stars){s.p+=s.s;cx.globalAlpha=.25+.55*Math.abs(Math.sin(s.p));
+ cx.fillStyle=s.r>1.6?'#f2c46d':'#cbbcff';cx.beginPath();cx.arc(s.x,s.y,s.r,0,7);cx.fill()}
+ if(!matchMedia('(prefers-reduced-motion: reduce)').matches)requestAnimationFrame(draw)}
+addEventListener('resize',size);size();draw();
+
+for(const e of EXAMPLES){const b=document.createElement('button');b.textContent=e;b.onclick=()=>{q.value=e;ask()};$('#ex').append(b)}
+
+q.addEventListener('input',()=>{q.style.height='auto';q.style.height=q.scrollHeight+'px';
+ const h=HINTS.find(([r])=>r.test(q.value));$('#hint').textContent=q.value.trim()?(h?'⟡ '+h[1]:'⟡ open reasoning (local model)'):''});
+q.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();ask()}});
+$('#f').onsubmit=e=>{e.preventDefault();ask()};
+
+function card(r){
+ const d=document.createElement('div');d.className='card '+r.kind;
+ const steps=r.reasoning.map(s=>`<li>${esc(s)}</li>`).join('');
+ d.innerHTML=`<div class="q">${esc(r.question)}</div><div class="a">${esc(r.answer)}</div>
+ <div class="meta"><span class="badge">${LABEL[r.kind]}</span><span class="conf"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
+ <span>${Math.round(r.confidence*100)}% · ${esc(r.solver)}</span><button class="copy">copy</button>
+ ${steps?'<button class="why">show reasoning ▾</button>':''}</div><div class="trace"><ol>${steps}</ol></div>`;
+ const w=d.querySelector('.why');if(w)w.onclick=()=>{const t=d.querySelector('.trace');t.classList.toggle('open');
+  w.textContent=t.classList.contains('open')?'hide reasoning ▴':'show reasoning ▾'};
+ d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(r.answer);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy',1200)};
+ return d}
+
+async function ask(text){
+ const question=(text??q.value).trim();if(!question)return;
+ q.value='';q.style.height='auto';$('#hint').textContent='';document.body.classList.add('asked','thinking');
+ const p=document.createElement('div');p.className='card pending';p.innerHTML=`<div class="q">${esc(question)}</div><div class="a">the engines are reasoning</div>`;
+ feed.append(p);
+ try{const r=await (await fetch('/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question})})).json();
+  p.replaceWith(card(r));save(r)}
+ catch(e){p.replaceWith(card({question,answer:'The oracle could not be reached. Is `oracle serve` still running?',kind:'unknown',confidence:0,solver:'connection',reasoning:[]}))}
+ document.body.classList.remove('thinking');q.focus()}
+
+// history
+const KEY='oracle.history';
+const load=()=>JSON.parse(localStorage.getItem(KEY)||'[]');
+function save(r){const h=load();h.unshift(r);localStorage.setItem(KEY,JSON.stringify(h.slice(0,200)));renderHist()}
+function renderHist(){$('#hist').innerHTML='';for(const r of load()){const li=document.createElement('li');li.textContent=r.question;li.title=r.question;
+ li.onclick=()=>{document.body.classList.add('asked');feed.append(card(r))};$('#hist').append(li)}}
+$('#clear').onclick=()=>{localStorage.removeItem(KEY);renderHist()};
+$('#toggle').onclick=()=>$('#side').classList.toggle('hidden');
+renderHist();
+
+fetch('/api/status').then(r=>r.json()).then(s=>{$('#dot').classList.toggle('on',s.llm);
+ $('#stext').textContent=s.llm?`${s.solvers.length} engines · ${s.model}`:`${s.solvers.length} engines · no local model`;
+ $('#stext').title=s.solvers.join(', ')}).catch(()=>$('#stext').textContent='offline');
+</script>
+</body>
+</html>

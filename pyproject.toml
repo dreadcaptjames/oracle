@@ -13,4 +13,7 @@ dependencies = ["sympy>=1.12"]
 oracle = "oracle.cli:main"
 
 [tool.setuptools]
-packages = ["oracle", "oracle.solvers"]
+packages = ["oracle", "oracle.solvers", "oracle.web"]
+
+[tool.setuptools.package-data]
+"oracle.web" = ["*.html"]

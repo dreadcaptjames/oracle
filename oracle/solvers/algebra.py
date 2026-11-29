@@ -72,7 +72,7 @@ class AlgebraSolver(Solver):
                 if not sol:
                     return Answer("No solution.", self.name, 0.95, ["sympy.solve found the system inconsistent."])
                 txt = "; ".join(", ".join(f"{k} = {v}" for k, v in d.items()) for d in sol)
-                return Answer(txt, self.name, 1.0, [f"Equations: {eqs}", "Solved symbolically."])
+                return Answer(txt, self.name, 1.0, ["Equations: " + "; ".join(f"{e.lhs} = {e.rhs}" for e in eqs), "Solved symbolically."])
         except Exception:
             return None
         return None

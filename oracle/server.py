@@ -1,0 +1,71 @@
+"""Local browser interface. Standard library only; binds to 127.0.0.1."""
+import argparse
+import json
+import threading
+import webbrowser
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib import resources
+
+from .core import Oracle
+from .pretty import kind, pretty
+
+
+def make_handler(oracle):
+    page = resources.files("oracle.web").joinpath("index.html").read_bytes()
+    lock = threading.Lock()
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a): pass
+
+        def _send(self, code, body, ctype):
+            self.send_response(code)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers(); self.wfile.write(body)
+
+        def do_GET(self):
+            if self.path in ("/", "/index.html"):
+                return self._send(200, page, "text/html; charset=utf-8")
+            if self.path == "/api/status":
+                llm = oracle.llm
+                st = {"llm": bool(llm and llm.available()), "model": llm.model if llm else None,
+                      "solvers": [s.name for s in oracle.solvers]}
+                return self._send(200, json.dumps(st).encode(), "application/json")
+            self._send(404, b"not found", "text/plain")
+
+        def do_POST(self):
+            if self.path != "/api/ask":
+                return self._send(404, b"not found", "text/plain")
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                q = json.loads(self.rfile.read(min(n, 100_000)))["question"].strip()[:5000]
+            except Exception:
+                return self._send(400, b'{"error":"bad request"}', "application/json")
+            with lock:
+                a = oracle.ask(q)
+            body = {"question": q, "answer": pretty(a.answer), "raw": a.answer, "solver": a.solver,
+                    "confidence": a.confidence, "kind": kind(a),
+                    "reasoning": [pretty(str(r)) for r in a.reasoning]}
+            self._send(200, json.dumps(body).encode(), "application/json")
+
+    return H
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="oracle serve")
+    p.add_argument("--port", type=int, default=7777)
+    p.add_argument("--no-browser", action="store_true")
+    p.add_argument("--no-llm", action="store_true")
+    p.add_argument("-m", "--model")
+    a = p.parse_args(argv)
+    oracle = Oracle(use_llm=not a.no_llm, llm_model=a.model)
+    srv = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(oracle))
+    url = f"http://127.0.0.1:{a.port}"
+    print(f"✧ ORACLE is listening at {url}  (Ctrl-C to stop)")
+    if not a.no_browser:
+        threading.Timer(0.5, webbrowser.open, [url]).start()
+    try:
+        srv.serve_forever()
+    except KeyboardInterrupt:
+        print()
+    return 0

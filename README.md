@@ -12,6 +12,21 @@ pip install -e .            # installs sympy + the `oracle` command
 ollama pull llama3.1
 ```
 
+## Browser app
+```bash
+oracle serve            # opens http://127.0.0.1:7777 in your browser
+```
+A dark, starlit interface: one question box, answers marked **PROVEN** (exact solver) or
+**LIKELY** (local model), a confidence bar, folding step-by-step reasoning, readable math
+(x², √π, ∞), live hints showing which engine will handle your question, and saved history.
+It only listens on your own machine and needs no extra packages.
+
+![ORACLE in the browser](docs/answers.png)
+
+## Terminal
+In interactive mode (`oracle` with no question), use `:why`, `:silent`, `:brief`,
+`:history`, `:help`, `:quit`. Set `NO_COLOR=1` to turn off colors.
+
 ## Use
 ```bash
 oracle "solve x^2 - 5x + 6 = 0"
