@@ -112,6 +112,10 @@ class Oracle:
     def ask(self, question: str, on_token=None, on_status=None, web: Optional[bool] = None) -> Answer:
         """on_token(str) receives live model output; on_status(str) receives progress notes."""
         question = question.strip()
+        from .solvers.video import wants_video
+        if wants_video(question) and getattr(self, "images", True):
+            from .solvers.video import VideoSolver
+            return VideoSolver(self.llm).solve(question, on_status=on_status)
         from .solvers.image import wants_image
         if wants_image(question) and getattr(self, "images", True):
             from .solvers.image import ImageSolver

@@ -89,7 +89,22 @@ def show_image(a, silent):
     print(f"    {c(GREEN, 'IMAGE')} {c(DIM, detail)}\n")
 
 
+def show_video(a, silent):
+    from . import videogen
+    v = a.meta["video"]
+    path = str(videogen.videos_dir() / v["file"])
+    if silent:
+        print(path); return
+    print(f"\n  {c(GOLD, '◉')} {c('1;' + GOLD, 'Video made')}")
+    print(f"    {path}")
+    print(c(DIM, f"    Prompt: {a.meta['prompt']}"))
+    detail = "%s×%s · %s s long · rendered in %s s · %s" % (v["width"], v["height"], v["duration"], v["seconds"], a.solver)
+    print(f"    {c(GREEN, 'VIDEO')} {c(DIM, detail)}\n")
+
+
 def show(a, silent=False, reasoning=True):
+    if a.format == "video":
+        return show_video(a, silent)
     if a.format == "image":
         return show_image(a, silent)
     if a.format == "design":

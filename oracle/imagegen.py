@@ -111,8 +111,13 @@ def find_binary() -> Path | None:
     return None
 
 
-def ensure_runtime(progress=None) -> Path:
+def ensure_runtime(progress=None, need_video=False) -> Path:
     b = find_binary()
+    if b and need_video and "vid_gen" not in _supported(b):
+        setup._say(progress, "updating the image engine to a version that can make video")
+        shutil.rmtree(root() / "runtime", ignore_errors=True)
+        _HELP_CACHE.pop(str(b), None)
+        b = None
     if b:
         return b
     g = gpu()

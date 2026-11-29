@@ -96,6 +96,7 @@ Environment: `ORACLE_MODEL`, `ORACLE_CODE_MODEL`, `OLLAMA_HOST`, `ORACLE_NO_WEB`
 | code | coding model writes code and tests, runs them in a sandbox, repairs until they pass | `write a python function that returns the nth prime`, `fix this code: …`, `implement binary search in Rust` |
 | design | page/interface/graphic as self-contained HTML, live preview, visual + accessibility checks, repair | `design a landing page for a coffee subscription`, `make a login form`, `create a logo for ORACLE` |
 | image | prompt writing + SDXL-Lightning on your GPU | `paint a lighthouse at dusk, oil painting` |
+| video | Wan 2.2 text/image-to-video, or painted-shot slideshows | `make a video of waves at sunset`, `make a slideshow of a cozy autumn cabin` |
 | local-llm | CoT + self-consistency majority vote | anything else |
 
 Each answer reports its solver, confidence, and reasoning trace.
@@ -118,6 +119,27 @@ the northern lights") and ORACLE paints it on your own GPU:
 Speed: on an NVIDIA RTX 30-series card expect a few seconds per image. Apple Silicon is
 slower but usable; a computer without a supported GPU paints on the CPU, which takes
 minutes per image. Logos and icons still come from the design engine as crisp SVG.
+
+## Video
+Three ways to get a clip, all on your own GPU:
+
+| Ask | What happens | Time on an RTX 3070-class card |
+|---|---|---|
+| "make a video of a slow drone shot over a misty forest" | **Text to video** with Wan 2.2 TI2V-5B: one continuous ~2–3 s shot (832×480 at 24 fps; portrait and square too). The language model rewrites your request as a motion-aware prompt. | several minutes |
+| **▶ animate** on any painted picture | **Image to video**: the same model brings that picture to life, keeping its composition | several minutes |
+| "make a slideshow of a cozy autumn cabin" | **Slideshow**: the language model plans 4 shots, the image engine paints them, and they're joined with slow pans, zooms and crossfades into a ~12 s 1280×720 MP4. Not real motion, but fast and sharp. | under a minute |
+
+- Ask for "short" or "longer" clips, or "vertical"/"for TikTok" for portrait.
+- The video model (~11 GB: model, decoder and text encoder) downloads automatically the
+  first time; memory-saving options (CPU offload, text encoder on CPU, flash attention,
+  tiled decoding) keep a 5B model within an 8 GB card.
+- Clips play in the answer card (seekable), **↻ another take** re-films with a new seed,
+  **save** copies to `Videos/ORACLE`. ffmpeg ships inside ORACLE.
+- If a model download address ever changes, put a corrected `video-model.json` in
+  ORACLE's data folder (`image/video-model.json`) without waiting for a new release.
+
+Expect short clips with simple motion: local video models are weak at hands, faces in
+motion, text and complex action, so a few takes are normal.
 
 ## Web search
 Open questions search the web first, so answers can cover recent events and specifics a

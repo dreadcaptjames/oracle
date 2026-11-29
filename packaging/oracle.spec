@@ -3,7 +3,7 @@
 import os
 import sys
 
-from PyInstaller.utils.hooks import collect_submodules
+from PyInstaller.utils.hooks import collect_data_files, collect_submodules
 
 # Standard-library modules that generated code may import inside the sandbox.
 _SKIP = {"tkinter", "turtle", "turtledemo", "idlelib", "test", "lib2to3", "ensurepip", "venv", "pydoc_data",
@@ -18,8 +18,9 @@ icon = os.path.join(SPECPATH, {"darwin": "icon.icns", "win32": "icon.ico"}.get(s
 a = Analysis(
     [os.path.join(SPECPATH, "launch.py")],
     pathex=[ROOT],
-    datas=[(os.path.join(ROOT, "oracle", "web", "index.html"), "oracle/web")],
-    hiddenimports=collect_submodules("oracle") + ["webview"] + STDLIB,
+    datas=[(os.path.join(ROOT, "oracle", "web", "index.html"), "oracle/web")]
+          + collect_data_files("imageio_ffmpeg", subdir="binaries"),  # ffmpeg for video
+    hiddenimports=collect_submodules("oracle") + ["webview", "imageio_ffmpeg"] + STDLIB,
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "numpy.testing", "test", "idlelib"],
 )
 pyz = PYZ(a.pure)

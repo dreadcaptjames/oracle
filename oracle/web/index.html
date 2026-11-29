@@ -219,6 +219,10 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .lightbox{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.88);display:grid;place-items:center;cursor:zoom-out;padding:1.5rem}
 .lightbox img{max-width:100%;max-height:100%;border-radius:.5rem;box-shadow:0 1rem 4rem #000}
 
+/* video */
+.player{display:flex;justify-content:center;margin:.2rem 0 .3rem}
+.player video{display:block;max-width:100%;max-height:70vh;border-radius:.8rem;border:1px solid var(--line);background:#000}
+
 /* web sources */
 .sources{margin-top:.9rem;padding-top:.7rem;border-top:1px solid var(--line);font:.8rem/1.45 var(--sans)}
 .sources b{font:600 .68rem/1 var(--sans);letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
@@ -473,7 +477,8 @@ function md(text){
 document.addEventListener('click',e=>{const b=e.target.closest('.cp');if(!b)return;
  navigator.clipboard.writeText(b.closest('.code').querySelector('pre').innerText);b.textContent='copied';setTimeout(()=>b.textContent='copy',1200)});
 const TONE={proven:'k-good',probable:'k-good',tested:'k-good',checked:'k-good',likely:'k-warn',untested:'k-warn',draft:'k-warn',issues:'k-warn',failing:'k-bad',unknown:'k-bad'};
-Object.assign(LABEL,{checked:'DESIGN CHECKED',issues:'NEEDS REVIEW',draft:'CHECKING',sourced:'SOURCED',image:'IMAGE'});
+Object.assign(LABEL,{checked:'DESIGN CHECKED',issues:'NEEDS REVIEW',draft:'CHECKING',sourced:'SOURCED',image:'IMAGE',video:'VIDEO'});
+TONE.video='k-good';
 TONE.image='k-good';
 TONE.sourced='k-good';
 
@@ -481,8 +486,8 @@ TONE.sourced='k-good';
 const EXAMPLES=["solve x^2 - 5x + 6 = 0","integrate exp(-x^2) from -oo to oo","Is 1000003 prime?",
 "All men are mortal. Socrates is a man. Is Socrates mortal?","Is (p -> q) | (q -> p) a tautology?",
 "find a, b, c between 1 and 20 such that a^2 + b^2 == c^2 and a < b","convert 26.2 miles to km","15% of 240",
-"write a python function that returns the nth prime","paint a lighthouse at dusk, oil painting"];
-const HINTS=[[/\b(generate|create|make|draw|paint|render|illustrate|sketch|give me|show me)\b.{0,60}\b(image|picture|photo|illustration|painting|drawing|artwork|wallpaper|portrait|sketch|concept art|album cover|pixel art)s?\b|^\s*(draw|paint|illustrate|sketch)\b/i,"image engine · paints on your GPU"],[/\b(design|redesign|mock ?up|wireframe|landing page|website|web ?page|dashboard|logo|icon|banner|poster|\bui\b|interface|navbar|login (page|form)|pricing (page|table)|html|css)\b/i,"design engine · live preview + checks"],[/```|\b(write|implement|create|build|fix|debug|refactor|give me)\b.{0,40}\b(code|function|program|script|class|algorithm|regex|query)\b|\b(in|using) (python|javascript|typescript|java|rust|go|c\+\+|c#|ruby|php|sql|bash)\b/i,"coding engine"],
+"write a python function that returns the nth prime","paint a lighthouse at dusk, oil painting","make a slideshow of a cozy autumn cabin"];
+const HINTS=[[/\b(make|create|generate|render|produce|animate|film|give me)\b.{0,60}\b(video|clip|animation|movie|footage|time-?lapse|slide ?show|montage|reel|loop)s?\b|^\s*animate\b/i,"video engine · renders on your GPU"],[/\b(generate|create|make|draw|paint|render|illustrate|sketch|give me|show me)\b.{0,60}\b(image|picture|photo|illustration|painting|drawing|artwork|wallpaper|portrait|sketch|concept art|album cover|pixel art)s?\b|^\s*(draw|paint|illustrate|sketch)\b/i,"image engine · paints on your GPU"],[/\b(design|redesign|mock ?up|wireframe|landing page|website|web ?page|dashboard|logo|icon|banner|poster|\bui\b|interface|navbar|login (page|form)|pricing (page|table)|html|css)\b/i,"design engine · live preview + checks"],[/```|\b(write|implement|create|build|fix|debug|refactor|give me)\b.{0,40}\b(code|function|program|script|class|algorithm|regex|query)\b|\b(in|using) (python|javascript|typescript|java|rust|go|c\+\+|c#|ruby|php|sql|bash)\b/i,"coding engine"],
 [/such that/i,"constraint search"],[/\b(all|no|every)\b.*\?/i,"categorical deduction"],
 [/tautology|satisfiable|entails?|contradiction|equivalent/i,"propositional logic"],
 [/deriv|d\/d|integra|limit|simplify|factor\s+[a-z(]|expand/i,"symbolic calculus"],[/=/,"equation solver"],
@@ -505,14 +510,14 @@ function newCard(question){const d=document.createElement('article');d.className
  d.innerHTML=`<div class="q">${esc(question)}</div><div class="answer-text">consulting the exact engines</div><div class="stream"></div>`;
  return d}
 function fill(d,r){
- const isImage=r.format==='image';
+ const isImage=r.format==='image',isVideo=r.format==='video';
  const isMd=r.format==='markdown'||r.format==='design',isDesign=r.format==='design',k=(r.meta&&r.meta.kind)||r.kind||'unknown';
  const steps=(r.reasoning||[]).map(s=>isMd?`<li class="md-step">${md(s)}</li>`:`<li>${esc(s)}</li>`).join('');
  const label=(LABEL[k]||k.toUpperCase())+(r.meta&&r.meta.tests?` · ${r.meta.tests}`:'');
  const long=!isMd&&r.answer.length>140;
  d.className='card '+(TONE[k]||'k-warn')+' '+k+(long?' long':'');
  d.innerHTML=`<div class="q">${esc(r.question)}</div>`+
-  (isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
+  (isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
   `<div class="meta"><span class="badge">${esc(label)}</span><span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
    <span>${Math.round(r.confidence*100)}% · ${esc(r.solver)}</span><span class="sp"></span>
    <button class="link copy">copy</button><button class="link again" title="Ask again">↻ ask again</button>
@@ -532,6 +537,7 @@ function fill(d,r){
   if(body)body.innerHTML=body.innerHTML.replace(/\[(\d+)\](?![^<]*>)/g,(m,n)=>{const x=srcs.find(y=>y.n==n);
    return x?`<a class="cite" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" title="${esc(x.title)}">${n}</a>`:m})}
  if(isImage){fillImage(d,r);d.querySelector('.copy').textContent='copy prompt'}
+ if(isVideo){fillVideo(d,r);d.querySelector('.copy').textContent='copy prompt'}
  if(isDesign){fillDesign(d,r);d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(r.meta.html);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy',1200)}}}
 
 /* =========================================================== design engine (preview + checks + repair) */
@@ -692,7 +698,7 @@ function lightbox(src){const o=document.createElement('div');o.className='lightb
 function fillImage(d,r){
  const m=r.meta,slot=d.querySelector('.img-slot'),ar=(m.width/m.height)||1;
  const figs=m.images.map(i=>`<figure><img src="${imgUrl(i.file)}" alt="${esc(m.prompt)}" loading="lazy" style="aspect-ratio:${m.width}/${m.height}">
-  <figcaption><button data-act="save" data-f="${esc(i.file)}">save</button><button data-act="open" data-f="${esc(i.file)}">open</button></figcaption></figure>`).join('');
+  <figcaption><button data-act="animate" data-f="${esc(i.file)}" title="Turn this picture into a short video">▶ animate</button><button data-act="save" data-f="${esc(i.file)}">save</button><button data-act="open" data-f="${esc(i.file)}">open</button></figcaption></figure>`).join('');
  slot.innerHTML=`<div class="gallery ${m.images.length===1&&!d._painting?'one':''}" style="--ar:${ar}">${figs}${d._painting?
    `<div class="painting" style="aspect-ratio:${m.width}/${m.height}"><span>${esc(d._painting)}</span></div>`.repeat(d._pending||1):''}</div>
   <p class="prompt-line"><b>Prompt</b> ${esc(m.prompt)}</p>
@@ -700,6 +706,7 @@ function fillImage(d,r){
    <span class="hint">${m.width}×${m.height} · ${m.images.length} image${m.images.length>1?'s':''}</span></div>`;
  slot.querySelectorAll('img').forEach(im=>im.onclick=()=>lightbox(im.src));
  slot.querySelectorAll('figcaption button').forEach(b=>b.onclick=async()=>{
+  if(b.dataset.act==='animate')return streamCard('/api/video/animate',{image:b.dataset.f,question:'animate: '+m.prompt},'animate: '+m.prompt);
   const o=await fetch('/api/image/'+b.dataset.act,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:b.dataset.f})}).then(x=>x.json());
   if(b.dataset.act==='save'){b.textContent='saved ✓';toast('Saved to '+o.path)}});
  d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(m.prompt);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy prompt',1200)};
@@ -717,6 +724,33 @@ async function vary(d,r,n){
     else if(ev==='image')got=data;else if(ev==='error')err=data}}
   if(got)r.meta.images.push(got);else{toast('Variation failed: '+(err||'unknown error'));break}}
  d._painting=null;d._pending=0;fillImage(d,r);updateHist(r);busy=false;document.body.classList.remove('thinking')}
+function fillVideo(d,r){
+ const v=r.meta.video,slot=d.querySelector('.vid-slot'),src='/api/video/file/'+encodeURIComponent(v.file);
+ slot.innerHTML=`<div class="player"><video controls loop autoplay muted playsinline preload="metadata"
+   poster="/api/video/file/${encodeURIComponent(v.poster)}" src="${src}" style="aspect-ratio:${v.width}/${v.height}"></video></div>
+  <p class="prompt-line"><b>${r.meta.mode==='slides'?'Shots':'Prompt'}</b> ${esc(r.meta.prompt)}</p>
+  <div class="dtools">${r.meta.mode==='text'?'<button class="btn retake">↻ another take</button>':''}
+   <button class="link vsave">save</button><button class="link vopen">open</button>
+   <span class="hint">${v.width}×${v.height} · ${v.duration} s · rendered in ${v.seconds} s</span></div>`;
+ const post=(u)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:v.file})}).then(x=>x.json());
+ slot.querySelector('.vsave').onclick=async e=>{const o=await post('/api/video/save');e.target.textContent='saved ✓';toast('Saved to '+o.path)};
+ slot.querySelector('.vopen').onclick=()=>post('/api/video/open');
+ const rt=slot.querySelector('.retake');if(rt)rt.onclick=()=>streamCard('/api/video/retake',{question:r.question},r.question);
+ d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(r.meta.prompt);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy prompt',1200)}}
+/* A new answer card fed by a streaming endpoint (animate, another take). */
+async function streamCard(url,body,label){
+ if(busy)return toast('ORACLE is still working on the last request');
+ busy=true;$('#go').disabled=true;document.body.classList.add('asked','thinking');
+ const d=newCard(label);feed.append(d);toBottom(true);const st=d.querySelector('.answer-text');let final=null;
+ try{const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
+  for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
+   while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
+    const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
+    if(ev==='status')st.textContent=data;else if(ev==='answer')final=data}}
+  if(!final)throw new Error('no answer');fill(d,final);save(final)}
+ catch(e){fill(d,{question:label,answer:'That did not work: '+e.message,kind:'unknown',confidence:0,solver:'video',reasoning:[]})}
+ document.body.classList.remove('thinking');busy=false;toBottom();q.dispatchEvent(new Event('input'))}
 function updateHist(r){const h=load(),i=h.findIndex(x=>x.question===r.question&&x.meta&&x.meta.images&&r.meta.images&&x.meta.images[0].file===r.meta.images[0].file);
  if(i>=0){h[i]=r;localStorage.setItem(KEY,JSON.stringify(h))}}
 

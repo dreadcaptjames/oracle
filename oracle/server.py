@@ -50,6 +50,8 @@ def make_handler(oracle):
                 st = {"llm": ready, "model": llm.model if llm else None, "web": oracle.web,
                       "solvers": [s.name for s in oracle.solvers]}
                 return self._send(200, json.dumps(st).encode(), "application/json")
+            if self.path.startswith("/api/video/file/"):
+                return self._video_file(self.path.rsplit("/", 1)[-1])
             if self.path.startswith("/api/image/file/"):
                 return self._image_file(self.path.rsplit("/", 1)[-1])
             if self.path == "/api/image/status":
@@ -69,6 +71,8 @@ def make_handler(oracle):
                 return self._design_api()
             if self.path.startswith("/api/image/"):
                 return self._image_api()
+            if self.path.startswith("/api/video/"):
+                return self._video_api()
             if self.path not in ("/api/ask", "/api/stream"):
                 return self._send(404, b"not found", "text/plain")
             try:
@@ -93,6 +97,78 @@ def make_handler(oracle):
             if not f.is_file():
                 return self._send(404, b"not found", "text/plain")
             self._send(200, f.read_bytes(), "image/png")
+
+        def _video_file(self, name):
+            """Serves clips with HTTP range support so the player can seek."""
+            from . import videogen
+            if not re.fullmatch(r"[\w.-]+\.(mp4|jpg)", name):
+                return self._send(404, b"not found", "text/plain")
+            f = videogen.videos_dir() / name
+            if not f.is_file():
+                return self._send(404, b"not found", "text/plain")
+            size, ctype = f.stat().st_size, "video/mp4" if name.endswith(".mp4") else "image/jpeg"
+            m = re.match(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
+            if not m or ctype != "video/mp4":
+                return self._send(200, f.read_bytes(), ctype)
+            start = int(m.group(1) or 0)
+            end = min(int(m.group(2)) if m.group(2) else size - 1, size - 1)
+            if start >= size:
+                self.send_response(416); self.send_header("Content-Range", f"bytes */{size}"); self.end_headers()
+                return
+            with open(f, "rb") as fh:
+                fh.seek(start)
+                chunk = fh.read(end - start + 1)
+            self.send_response(206)
+            self.send_header("Content-Type", ctype)
+            self.send_header("Accept-Ranges", "bytes")
+            self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+            self.send_header("Content-Length", str(len(chunk)))
+            self.end_headers()
+            self.wfile.write(chunk)
+
+        def _video_api(self):
+            from . import imagegen, videogen
+            from .solvers.video import VideoSolver
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(min(n, 100_000)))
+            except Exception:
+                return self._send(400, b'{"error":"bad request"}', "application/json")
+            if self.path in ("/api/video/animate", "/api/video/retake"):
+                init = None
+                if self.path == "/api/video/animate":
+                    name = str(body.get("image", ""))
+                    init = imagegen.images_dir() / name
+                    if not re.fullmatch(r"[\w.-]+\.png", name) or not init.is_file():
+                        return self._send(404, b'{"error":"no such image"}', "application/json")
+                q = str(body.get("question") or body.get("prompt") or "")[:2000]
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                try:
+                    with lock:
+                        a = VideoSolver(oracle.llm).solve(q, on_status=lambda m: self._event("status", m),
+                                                          init_image=str(init) if init else None)
+                    self._event("answer", result(q, a))
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                return
+            name = str(body.get("file", ""))
+            src = videogen.videos_dir() / name
+            if not re.fullmatch(r"[\w.-]+\.mp4", name) or not src.is_file():
+                return self._send(404, b'{"error":"no such video"}', "application/json")
+            if self.path == "/api/video/save":
+                home = Path.home()
+                dest_dir = next((d for d in (home / "Videos", home / "Movies", home / "OneDrive" / "Videos")
+                                 if d.is_dir()), home) / "ORACLE"
+                dest_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dest_dir / name)
+                return self._send(200, json.dumps({"path": str(dest_dir / name)}).encode(), "application/json")
+            if self.path == "/api/video/open":
+                webbrowser.open(src.as_uri())
+                return self._send(200, json.dumps({"path": str(src)}).encode(), "application/json")
+            self._send(404, b"not found", "text/plain")
 
         def _image_api(self):
             from . import imagegen
@@ -177,7 +253,7 @@ def make_handler(oracle):
 
 
 def result(q, a):
-    code = a.format in ("markdown", "design", "image")
+    code = a.format in ("markdown", "design", "image", "video")
     fmt = (lambda t: t) if code else pretty
     return {"question": q, "answer": fmt(a.answer), "raw": a.answer, "solver": a.solver,
             "confidence": a.confidence, "kind": kind(a), "format": a.format, "meta": a.meta,

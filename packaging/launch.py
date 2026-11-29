@@ -25,6 +25,15 @@ if len(sys.argv) >= 2 and sys.argv[1] == "--oracle-selftest":
                    "def test_blocked():\n    import socket\n    try:\n        socket.create_connection(('example.com', 80))\n"
                    "        assert False\n    except PermissionError:\n        pass\n")
     ok = r.get("passed") == 2 and not r.get("load_error")
+    try:  # the bundled ffmpeg (video) must run inside the packaged app too
+        import subprocess
+        from oracle.videogen import ffmpeg
+        v = subprocess.run([ffmpeg(), "-version"], capture_output=True, text=True, timeout=30).stdout.splitlines()[:1]
+        r["ffmpeg"] = v[0] if v else "no output"
+        ok = ok and bool(v) and v[0].startswith("ffmpeg")
+    except Exception as e:
+        r["ffmpeg"] = f"failed: {e}"
+        ok = False
     out = os.environ.get("ORACLE_SELFTEST_OUT")
     if out:
         with open(out, "w") as f:
