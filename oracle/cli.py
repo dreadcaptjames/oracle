@@ -2,7 +2,8 @@
     oracle "question"      answer with reasoning
     oracle -s "question"   silent: answer only
     oracle                 interactive session (:why :silent :history :help :quit)
-    oracle serve           open the browser interface
+    oracle app             open the desktop window
+    oracle serve           open the interface in a browser instead
 """
 import argparse
 import os
@@ -114,6 +115,9 @@ def repl(o, silent):
 
 def main(argv=None):
     argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["app"]:
+        from .app import main as app
+        return app(argv[1:])
     if argv[:1] == ["serve"]:
         from .server import main as serve
         return serve(argv[1:])
