@@ -110,9 +110,29 @@ class Oracle:
         return DesignSolver(self.llm, model).fix(question, html, issues)
 
     def ask(self, question: str, on_token=None, on_status=None, web: Optional[bool] = None,
-            attachments: Optional[list] = None) -> Answer:
+            attachments: Optional[list] = None, history: Optional[list] = None,
+            reply_to: Optional[int] = None) -> Answer:
         """on_token(str) receives live model output; on_status(str) receives progress notes.
-        attachments: upload ids (see oracle.attachments)."""
+        attachments: upload ids (see oracle.attachments).
+        history: earlier turns of this conversation (answers as returned to the window), oldest first;
+        reply_to: index into history of the turn the user is replying to, if any."""
+        self._context = ""
+        if history:
+            from . import conversation as conv
+            if on_status:
+                on_status("following the conversation")
+            f = conv.resolve(question, history, self.llm, reply_to)
+            kind = conv.artifact_kind(f.target) if f.target else None
+            if kind and (f.edits or f.again):
+                a = self._continue(kind, f, on_token, on_status)
+                if a is not None:
+                    a.reasoning.insert(0, f"Follow-up understood as: {f.standalone}")
+                    return a
+            if f.standalone != question.strip():
+                question = f.standalone
+            self._context = f.context
+            if not attachments and f.carry:
+                attachments = f.carry  # "what about page 3?" still has the PDF
         if attachments:
             from . import attachments as att
             items = att.load(attachments)
@@ -174,6 +194,36 @@ class Oracle:
             return done(self._code(full, on_token, on_status))
         return done(self._read(q, docs, on_token, on_status))
 
+    def _continue(self, kind, f, on_token, on_status):
+        """Change (or redo) the result of an earlier turn."""
+        from pathlib import Path
+        meta = f.target.get("meta") or {}
+        if kind == "image":
+            from . import imagegen
+            from .solvers.image import ImageSolver
+            last = imagegen.images_dir() / Path(str(meta["images"][-1].get("file", ""))).name
+            if f.again or not last.is_file():
+                return ImageSolver(self.llm).solve(f.standalone, on_status=on_status)
+            return ImageSolver(self.llm).solve(f.standalone, on_status=on_status, init_image=str(last))
+        if kind == "video":
+            from .solvers.video import VideoSolver
+            return VideoSolver(self.llm).solve(f.standalone, on_status=on_status)
+        if kind == "audio":
+            from .solvers.music import MusicSolver
+            prev = (f"\n\nPrevious version: \"{meta.get('title', '')}\" — style: {meta.get('tags', '')}"
+                    + (f"\nLyrics:\n{meta['lyrics']}" if meta.get("lyrics") not in (None, "", "[instrumental]") else "")
+                    + "\nKeep everything the user didn't ask to change.")
+            return MusicSolver(self.llm).solve(f.standalone + ("" if f.again else prev), on_status=on_status,
+                                               mode=meta.get("mode"))
+        if kind == "design" and self.llm is not None:
+            from .solvers.design import DesignSolver
+            model = self.coding_model(on_status)
+            if model:
+                return DesignSolver(self.llm, model).revise(f.standalone, meta["html"], on_token, on_status)
+        if kind == "code" and self.llm is not None:
+            return self._code(f"{f.standalone}\n\nCurrent code:\n{f.target.get('answer', '')}", on_token, on_status)
+        return None
+
     def _read(self, question, docs, on_token, on_status) -> Answer:
         """Answer from attached documents: one careful pass that quotes and cites them."""
         if self.auto_setup and not self.llm.available():
@@ -184,7 +234,9 @@ class Oracle:
         system = ("You are ORACLE, answering from documents the user attached. Use them as the primary source; "
                   "quote short passages and cite them as (file name, page N) where pages are marked. If they don't "
                   "contain the answer, say so plainly before adding anything from general knowledge. Use Markdown.")
-        text = self.llm.generate(f"{docs}\n\nQuestion: {question}", system=system, temperature=0.2, on_token=on_token)
+        ctx = getattr(self, "_context", "")
+        text = self.llm.generate((f"Conversation so far:\n{ctx}\n\n" if ctx else "") + f"{docs}\n\nQuestion: {question}",
+                                 system=system, temperature=0.2, on_token=on_token)
         return Answer(text.strip(), f"local-llm:{self.llm.model}", 0.75, [], format="markdown", meta={"kind": "read"})
 
     def _ask_plain(self, question: str, on_token=None, on_status=None, web: Optional[bool] = None) -> Answer:
@@ -222,7 +274,8 @@ class Oracle:
                 setup.ensure_llm(self.llm.model, on_status)
             use_web = self.web if web is None else web
             sources, web_note = self._research(question, on_status) if use_web else (None, None)
-            a = self.llm.solve(question, hint=hint, on_token=on_token, on_status=on_status, sources=sources)
+            extra = {"context": self._context} if getattr(self, "_context", "") else {}
+            a = self.llm.solve(question, hint=hint, on_token=on_token, on_status=on_status, sources=sources, **extra)
             if a is not None and web_note:
                 a.reasoning.insert(0, web_note)
             if a is not None and (not cands or a.confidence > cands[0].confidence):

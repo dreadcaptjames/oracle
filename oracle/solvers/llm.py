@@ -69,9 +69,11 @@ class LocalLLMSolver(Solver):
         except Exception:
             return False
 
-    def solve(self, question, hint=None, on_token=None, on_status=None, sources=None):
+    def solve(self, question, hint=None, on_token=None, on_status=None, sources=None, context=""):
         if not self.available():
             return None
+        if context:  # a conversation: earlier turns come first
+            question = f"Conversation so far:\n{context}\n\nNew question (answer this one): {question}"
         if sources:
             return self._solve_with_sources(question, sources, on_token, on_status)
         prompt = question

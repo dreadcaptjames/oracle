@@ -27,6 +27,10 @@ WEBVIEW2_BOOTSTRAPPER = "https://go.microsoft.com/fwlink/p/?LinkId=2124703"
 def _port():
     for port in (APP_PORT, 0):
         with socket.socket() as s:
+            if sys.platform != "win32":
+                # connections from the last run linger in TIME_WAIT for a minute; that doesn't make the port
+                # busy (the server itself reuses it), and moving ports would hide the window's saved history
+                s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
             try:
                 s.bind(("127.0.0.1", port))
                 return s.getsockname()[1]
@@ -127,6 +131,24 @@ def remember_geometry(window):
             pass
 
 
+def _quit_on_signals_in_gtk():
+    """Linux/GTK: the window's main loop runs in C, so Python signal handlers never get to run and a
+    plain `kill` (logout, shutdown, task manager) would be ignored. Let GLib deliver them instead."""
+    if not sys.platform.startswith("linux"):
+        return
+    try:
+        import signal
+        from gi.repository import GLib
+
+        def quit_now(*_):
+            setup.stop_started()
+            os._exit(0)
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            GLib.unix_signal_add(GLib.PRIORITY_HIGH, sig, quit_now)
+    except Exception:
+        pass
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="oracle app", description="ORACLE desktop window")
     p.add_argument("--no-llm", action="store_true")
@@ -154,6 +176,7 @@ def main(argv=None):
                 win = webview.create_window("ORACLE", url, min_size=(520, 560), background_color="#07060D",
                                             text_select=True, **load_geometry())
                 remember_geometry(win)
+                _quit_on_signals_in_gtk()
                 # Not private: history and appearance settings must survive restarts (in private mode
                 # WebKitGTK has no localStorage at all, and other engines forget it on exit).
                 store = setup.data_dir() / "window-storage"

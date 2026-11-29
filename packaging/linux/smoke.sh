@@ -12,4 +12,7 @@ curl -sf -X POST http://127.0.0.1:47777/api/ask -d '{"question":"derivative of x
 grep -qF '3*x**2' /tmp/answer.json || { echo "window app did not answer"; cat ~/.local/state/oracle/oracle.log; exit 1; }
 sleep 8
 kill -0 $PID || { echo "ORACLE exited after starting"; cat ~/.local/state/oracle/oracle.log; exit 1; }
-kill $PID; echo "smoke test passed"
+kill $PID
+for i in $(seq 20); do kill -0 $PID 2>/dev/null || break; sleep 0.5; done
+kill -0 $PID 2>/dev/null && { echo "ORACLE ignored the stop signal"; kill -9 $PID; exit 1; }
+echo "smoke test passed (and it exits cleanly when asked)"

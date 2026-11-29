@@ -160,10 +160,10 @@ def show(a, silent=False, reasoning=True):
     print()
 
 
-def ask_live(o, q, silent, live, attached=None):
+def ask_live(o, q, silent, live, attached=None, history=None):
     """Ask, streaming model thoughts to the terminal as they arrive."""
     if not live:
-        return o.ask(q, attachments=attached, on_status=lambda m: print(f"  ✧ {m}", file=sys.stderr) if not silent else None)
+        return o.ask(q, attachments=attached, history=history, on_status=lambda m: print(f"  ✧ {m}", file=sys.stderr) if not silent else None)
     state = {"col": 0, "streamed": False}
 
     def status(m):
@@ -187,7 +187,7 @@ def ask_live(o, q, silent, live, attached=None):
                 print(c(DIM, ch), end=""); state["col"] += 1
         sys.stdout.flush()
 
-    a = o.ask(q, on_token=token, on_status=status, attachments=attached)
+    a = o.ask(q, on_token=token, on_status=status, attachments=attached, history=history)
     if state["col"] or state.get("bar"):
         print()
     a._streamed = state["streamed"]
@@ -198,7 +198,9 @@ BANNER = r"""
         ·  ✧  ·    O R A C L E    ·  ✧  ·
      ask, and the engines shall reason
 """
-HELP = """  :why       reasoning for the last answer
+HELP = """  (follow-ups build on earlier answers: "make it darker", "now integrate it", "why?")
+  :new       start a new conversation
+  :why       reasoning for the last answer
   :silent    toggle answer-only mode
   :brief     toggle showing reasoning automatically
   :history   list questions this session
@@ -212,7 +214,7 @@ def repl(o, silent):
         pass
     if not silent:
         print(c(VIOLET, BANNER)); print(c(DIM, "  type :help for commands\n"))
-    last, hist, brief = None, [], True
+    last, hist, brief, turns = None, [], True, []  # turns: this conversation, for follow-ups
     tty = sys.stdin.isatty()
     while True:
         try:
@@ -236,8 +238,14 @@ def repl(o, silent):
         if q == ":why":
             if last: show(last, reasoning=True)
             continue
+        if q == ":new":
+            turns.clear()
+            print(c(DIM, "  new conversation")); continue
         hist.append(q)
-        last = ask_live(o, q, silent and True, live=tty and not silent)
+        last = ask_live(o, q, silent and True, live=tty and not silent, history=list(turns))
+        from .server import result
+        if getattr(last, "solver", "") not in ("stopped",):
+            turns.append(result(q, last))
         show(last, silent, reasoning=brief and not getattr(last, "_streamed", False))
 
 

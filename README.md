@@ -191,6 +191,25 @@ Audio isn't understood yet (it's flagged and skipped). Files up to 512 MB; up to
 characters of document text are read per question. From the terminal: `oracle -a report.pdf
 "summarise this"` (repeat `-a` for more files).
 
+## Conversations
+Every question continues the current conversation, so follow-ups build on what came before:
+
+| After… | Say | ORACLE |
+|---|---|---|
+| a painted image | "make it darker", "add a moon" / "another one" | restyles that image / paints a fresh one |
+| a design | "make the header blue" | revises that page and re-runs the design checks |
+| code | "add type hints", "now make it async" | changes that code and re-tests it |
+| a song | "make it faster", "change the chorus" | re-renders it, keeping what you didn't ask to change |
+| any answer | "why?", "tell me more", "explain point 2" | answers with the conversation in mind |
+| math | "now integrate it" | rewrites it as "integrate x² − 5x + 6" and solves it exactly |
+| an attached PDF | "what about page 3?" | still has the file |
+
+The language model rewrites each follow-up into a self-contained request (shown under *show
+reasoning*). **↪ reply** on any answer aims your next question at that one. Conversations are
+saved and listed in the side panel (☰); click one to reopen and continue it. **✎** or
+`Ctrl`+`Shift`+`O` starts a new one. In the terminal's interactive mode the conversation is
+remembered too (`:new` starts over).
+
 ## Stopping
 While ORACLE works, the send button becomes **■ Stop** (or press **Esc**). Stopping kills
 whatever is running (image, video and song engines, the code sandbox, downloads) and cuts

@@ -83,6 +83,21 @@ class DesignSolver:
                       [f"Design model: {self.model}"], format="design",
                       meta={"kind": "draft", "html": html.strip()})
 
+    def revise(self, request: str, html: str, on_token=None, on_status=None) -> Answer:
+        """Apply a follow-up change ("make the header blue") to an earlier page."""
+        if on_status:
+            on_status(f"revising the page with {self.model}")
+        reply = self._ask("Current page:\n```html\n" + html + "\n```\n\nChange requested: " + request +
+                          "\n\nApply exactly that change, keep everything else (content, structure, quality, "
+                          "accessibility). Return the complete revised document in one ```html block, then one short "
+                          "line per change.", on_token=on_token, temperature=0.3)
+        new = first_html(reply)
+        if not new:
+            return Answer(reply.strip(), f"design:{self.model}", 0.5, ["The model did not return a revised page."],
+                          format="markdown", meta={"kind": "likely"})
+        return Answer(prose(reply), f"design:{self.model}", 0.6, [f"Design model: {self.model}", "Revised the earlier page"],
+                      format="design", meta={"kind": "draft", "html": new.strip()})
+
     def fix(self, question: str, html: str, issues: list) -> dict:
         """Repair a page given machine-found issues. Returns {html, notes}."""
         listing = "\n".join(f"- {i}" for i in issues[:25])

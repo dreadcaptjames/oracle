@@ -135,15 +135,18 @@ def make_handler(oracle):
                 return self._send(404, b"not found", "text/plain")
             try:
                 n = int(self.headers.get("Content-Length", 0))
-                body = json.loads(self.rfile.read(min(n, 100_000)))
+                body = json.loads(self.rfile.read(min(n, 4_000_000)))  # earlier turns can include whole pages
                 q = body["question"].strip()[:20000]
+                history = clean_history(body.get("history"))
+                reply_to = body.get("reply_to")
+                reply_to = reply_to if isinstance(reply_to, int) and history and 0 <= reply_to < len(history) else None
                 web = body.get("web")
                 web = None if web is None else bool(web)
                 attach = [str(x)[:20] for x in body.get("attachments", [])][:12]
             except Exception:
                 return self._send(400, b'{"error":"bad request"}', "application/json")
             if self.path == "/api/stream":
-                return self._stream(q, web, attach)
+                return self._stream(q, web, attach, history, reply_to)
             with lock:
                 a = oracle.ask(q, web=web)
             self._send(200, json.dumps(result(q, a)).encode(), "application/json")
@@ -357,7 +360,7 @@ def make_handler(oracle):
                     job.event.set()
                 raise jobs.Cancelled("the window disconnected")
 
-        def _stream(self, q, web=None, attach=None):
+        def _stream(self, q, web=None, attach=None, history=None, reply_to=None):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
@@ -365,7 +368,8 @@ def make_handler(oracle):
             try:
                 with lock:
                     a = oracle.ask(q, on_token=lambda t: self._event("token", t),
-                                   on_status=lambda m: self._event("status", m), web=web, attachments=attach)
+                                   on_status=lambda m: self._event("status", m), web=web, attachments=attach,
+                                   history=history, reply_to=reply_to)
                 self._event("answer", result(q, a))
             except jobs.Cancelled:
                 self._stopped()
@@ -373,6 +377,22 @@ def make_handler(oracle):
                 pass  # the browser went away
 
     return H
+
+
+def clean_history(raw) -> list:
+    """Earlier turns sent by the window, trimmed to what follow-ups need (and to sane sizes)."""
+    out = []
+    for t in (raw if isinstance(raw, list) else [])[-12:]:
+        if not isinstance(t, dict):
+            continue
+        meta = t.get("meta") if isinstance(t.get("meta"), dict) else {}
+        keep = {k: meta[k] for k in ("kind", "prompt", "negative", "images", "video", "audio", "title", "tags",
+                                     "lyrics", "mode", "attachments", "width", "height", "shape") if k in meta}
+        if isinstance(meta.get("html"), str):
+            keep["html"] = meta["html"][:400_000]
+        out.append({"question": str(t.get("question", ""))[:4000], "answer": str(t.get("raw") or t.get("answer") or "")[:20_000],
+                    "format": str(t.get("format", "text")), "solver": str(t.get("solver", "")), "meta": keep})
+    return out
 
 
 def result(q, a):

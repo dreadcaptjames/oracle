@@ -223,6 +223,23 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .lightbox{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.88);display:grid;place-items:center;cursor:zoom-out;padding:1.5rem}
 .lightbox img{max-width:100%;max-height:100%;border-radius:.5rem;box-shadow:0 1rem 4rem #000}
 
+/* conversations */
+#replying{display:none;align-items:center;gap:.5rem;margin:0 0 .45rem;padding:.3rem .45rem .3rem .75rem;border:1px solid var(--line);
+ border-left:3px solid var(--accent);border-radius:.6rem;background:var(--card-solid);font:.8rem/1.3 var(--sans);color:var(--dim);max-width:100%}
+#replying.on{display:flex}
+#replying b{color:var(--ink);font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0;flex:1}
+#replying button{background:none;border:none;color:var(--dim);width:1.5rem;height:1.5rem;border-radius:50%}
+#replying button:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 10%,transparent)}
+.card.replied{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 45%,transparent)}
+.card.followup{margin-top:calc(var(--gap) * -0.45)}
+.card .q .turn{font:.68rem var(--sans);letter-spacing:.1em;text-transform:uppercase;color:var(--accent2);font-style:normal;margin-right:.5rem}
+#hist li .meta-line{display:block;font-size:.72rem;color:var(--faint);margin-top:.1rem}
+#hist li.current{background:color-mix(in srgb,var(--accent2) 14%,transparent);color:var(--ink)}
+#hist li{white-space:normal}
+#hist li b{display:block;font-weight:400;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.newconv{display:none}
+body.asked .newconv{display:grid}
+
 /* attachments + stop */
 #attach{flex-shrink:0;width:2.6rem;height:2.6rem;border-radius:50%;border:1px solid transparent;background:none;color:var(--dim);
  font-size:1.15rem;display:grid;place-items:center}
@@ -353,10 +370,10 @@ aside.on{transform:none}
 <div id="drop" aria-hidden="true"><div>Drop to attach<small>photos · videos · PDF, Word, text and code files</small></div></div>
 
 <aside id="side" aria-label="Past questions">
-  <div class="panel-head"><h2>Past inquiries</h2><button class="iconbtn" data-close aria-label="Close">✕</button></div>
+  <div class="panel-head"><h2>Conversations</h2><button class="iconbtn" data-close aria-label="Close">✕</button></div>
   <button class="btn" id="newchat">✧ New conversation</button>
   <ul id="hist"></ul>
-  <button class="btn" id="clear">Clear history</button>
+  <button class="btn" id="clear">Delete all conversations</button>
 </aside>
 
 <section id="settings" role="dialog" aria-label="Appearance">
@@ -390,6 +407,7 @@ aside.on{transform:none}
     <div class="brand"><svg width="22" height="22" viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="var(--accent2)" stroke-width="5">
       <polygon points="50,14 82,70 18,70" stroke="var(--accent)"/><polygon points="50,86 18,30 82,30"/></g><circle cx="50" cy="50" r="10" fill="var(--accent)"/></svg><b>ORACLE</b></div>
     <div class="status" id="status" title=""><span class="dot" id="dot"></span><span id="stext">connecting…</span></div>
+    <button class="iconbtn newconv" id="newTop" aria-label="New conversation" title="New conversation (Ctrl+Shift+O)">✎</button>
     <button class="iconbtn" id="openSettings" aria-label="Appearance" title="Appearance">⚙</button>
   </header>
 
@@ -412,6 +430,7 @@ aside.on{transform:none}
 
   <footer class="composer"><div class="col">
     <div id="awaken" role="status" aria-live="polite"><span id="awtext"></span><div class="track indef" id="awtrack"><i id="awbar"></i></div></div>
+    <div id="replying" role="status"><span>↪ Replying to</span><b id="replyq"></b><button type="button" id="replyx" aria-label="Stop replying to this answer">✕</button></div>
     <div id="chips" aria-label="Attachments"></div>
     <form id="f" class="box">
       <button type="button" id="attach" aria-label="Attach photos, videos or files" title="Attach photos, videos or files (or drop / paste them)">📎</button>
@@ -549,7 +568,7 @@ q.addEventListener('input',()=>{grow();const v=q.value.trim();setGo();
  const h=HINTS.find(([r])=>r.test(v));$('#hint').textContent=v?'⟡ '+(h?h[1]:'open reasoning (local model)'):''});
 q.addEventListener('keydown',e=>{
  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();ask()}
- if(e.key==='ArrowUp'&&!q.value){const h=load()[0];if(h){e.preventDefault();q.value=h.question;grow();q.dispatchEvent(new Event('input'))}}});
+ if(e.key==='ArrowUp'&&!q.value){const h=conv.turns[conv.turns.length-1]||(loadConvs()[0]||{turns:[]}).turns.slice(-1)[0];if(h){e.preventDefault();q.value=h.question;grow();q.dispatchEvent(new Event('input'))}}});
 $('#f').onsubmit=e=>{e.preventDefault();busy?stop():ask()};
 
 /* =========================================================== cards */
@@ -572,13 +591,14 @@ function fill(d,r){
   (isAudio?'<div class="aud-slot"></div>':isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
   `<div class="meta"><span class="badge">${esc(label)}</span><span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
    <span>${Math.round(r.confidence*100)}% · ${esc(r.solver)}</span><span class="sp"></span>
-   <button class="link copy">copy</button><button class="link again" title="Ask again">↻ ask again</button>
+   <button class="link copy">copy</button><button class="link again" title="Ask again">↻ ask again</button><button class="link reply" title="Ask a follow-up about this answer">↪ reply</button>
    ${steps?'<button class="link why" aria-expanded="false">show reasoning ▾</button>':''}</div>
   <div class="trace"><div><ol>${steps}</ol></div></div>`;
  const w=d.querySelector('.why');if(w)w.onclick=()=>{const t=d.querySelector('.trace'),o=t.classList.toggle('open');
   w.textContent=o?'hide reasoning ▴':'show reasoning ▾';w.setAttribute('aria-expanded',o)};
  d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(r.raw||r.answer);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy',1200)};
  d.querySelector('.again').onclick=()=>ask(r.question);
+ d.querySelector('.reply').onclick=()=>{const i=conv.turns.indexOf(r);if(i<0)return toast('That answer is from another conversation');setReply(i,d)};
  const srcs=(r.meta&&r.meta.sources)||[];
  if(srcs.length){const cited=new Set((r.meta.cited)||[]),dom=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch(e){return ''}};
   const box=document.createElement('div');box.className='sources';
@@ -838,8 +858,6 @@ async function streamCard(url,body,label){
   if(!final)throw new Error('no answer');fill(d,final);if(final.kind!=='stopped')save(final)}
  catch(e){fill(d,e.name==='AbortError'?stoppedCard(label):{question:label,answer:'That did not work: '+e.message,kind:'unknown',confidence:0,solver:'error',reasoning:[]})}
  document.body.classList.remove('thinking');setBusy(false);toBottom();q.dispatchEvent(new Event('input'))}
-function updateHist(r){const h=load(),i=h.findIndex(x=>x.question===r.question&&x.meta&&x.meta.images&&r.meta.images&&x.meta.images[0].file===r.meta.images[0].file);
- if(i>=0){h[i]=r;localStorage.setItem(KEY,JSON.stringify(h))}}
 
 /* =========================================================== stop */
 let busy=false,ctrl=null;
@@ -902,11 +920,13 @@ async function ask(text){
  if(text==null){atts.forEach(a=>a.preview&&URL.revokeObjectURL(a.preview));atts=[];renderChips()}
  setBusy(true);q.value='';grow();$('#hint').textContent='';
  document.body.classList.add('asked','thinking');
- const d=newCard(question||'(attachments)',attMeta);feed.append(d);toBottom(true);
+ const d=newCard(question||'(attachments)',attMeta);if(conv.turns.length)d.classList.add('followup');
+ const replying=replyTo;feed.append(d);toBottom(true);clearReply();
  const status=d.querySelector('.answer-text'),stream=d.querySelector('.stream');let thought='',final=null;
  try{
   const res=await fetch('/api/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
-   body:JSON.stringify({question,web:S.web!=='off',attachments:attMeta.map(a=>a.id)})});
+   body:JSON.stringify({question,web:S.web!=='off',attachments:attMeta.map(a=>a.id),
+    history:conv.turns.map(slim),reply_to:replying})});
   const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
    let i;while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
@@ -925,16 +945,44 @@ async function ask(text){
   {question,answer:'The oracle could not be reached. Is ORACLE still running?',kind:'unknown',confidence:0,solver:'connection',reasoning:[]})}
  document.body.classList.remove('thinking');setBusy(false);toBottom();q.focus();q.dispatchEvent(new Event('input'))}
 
-/* =========================================================== history */
-const KEY='oracle.history';
-const load=()=>{try{return JSON.parse(localStorage.getItem(KEY)||'[]')}catch(e){return[]}};
-function save(r){const h=load();h.unshift(r);localStorage.setItem(KEY,JSON.stringify(h.slice(0,200)));renderHist()}
-function renderHist(){const ul=$('#hist');ul.innerHTML='';const h=load();
- if(!h.length){ul.innerHTML='<li class="empty">Nothing asked yet.</li>';return}
- for(const r of h){const li=document.createElement('li');li.textContent=r.question;li.title=r.question;
-  li.onclick=()=>{document.body.classList.add('asked');const d=newCard(r.question);fill(d,r);feed.append(d);closePanels();toBottom(true)};ul.append(li)}}
-$('#clear').onclick=()=>{localStorage.removeItem(KEY);renderHist()};
-$('#newchat').onclick=()=>{feed.innerHTML='';document.body.classList.remove('asked');closePanels();q.focus()};
+/* =========================================================== conversations */
+const CKEY='oracle.conversations';
+const newConv=()=>({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:'',created:Date.now(),updated:Date.now(),turns:[]});
+let conv=newConv(),replyTo=null;
+const loadConvs=()=>{try{return JSON.parse(localStorage.getItem(CKEY)||'[]')}catch(e){return[]}};
+function storeConvs(list){ // keep within browser storage limits by dropping the oldest conversations
+ for(let n=list.length;n>=0;n--){try{localStorage.setItem(CKEY,JSON.stringify(list.slice(0,n)));return}catch(e){}}}
+(function migrate(){const old=localStorage.getItem('oracle.history');if(!old)return;
+ try{const turns=JSON.parse(old)||[];const list=loadConvs();
+  for(const t of turns.slice(0,100).reverse())list.unshift({id:'m'+Math.random().toString(36).slice(2,9),title:t.question,
+   created:Date.now(),updated:Date.now(),turns:[t]});storeConvs(list)}catch(e){}
+ localStorage.removeItem('oracle.history')})();
+const slim=t=>({question:t.question,answer:t.answer,raw:t.raw,format:t.format,solver:t.solver,meta:t.meta||{}});
+function persistConv(){if(!conv.turns.length)return;conv.updated=Date.now();
+ conv.title=conv.title||conv.turns[0].question||'Conversation';
+ const list=loadConvs().filter(c=>c.id!==conv.id);list.unshift(conv);storeConvs(list.slice(0,150));renderConvs()}
+function save(r){conv.turns.push(r);persistConv()}
+function updateHist(){persistConv()}
+const ago=t=>{const s=(Date.now()-t)/1000;return s<60?'just now':s<3600?Math.floor(s/60)+' min ago':s<86400?Math.floor(s/3600)+' h ago':
+ s<7*86400?Math.floor(s/86400)+' d ago':new Date(t).toLocaleDateString()};
+function renderConvs(){const ul=$('#hist');ul.innerHTML='';const list=loadConvs();
+ if(!list.length){ul.innerHTML='<li class="empty">No conversations yet.</li>';return}
+ for(const c of list){const li=document.createElement('li');if(c.id===conv.id)li.classList.add('current');
+  li.innerHTML=`<b>${esc(c.title||'Conversation')}</b><span class="meta-line">${c.turns.length} ${c.turns.length===1?'question':'questions'} · ${ago(c.updated)}</span>`;
+  li.title=c.title;li.onclick=()=>{openConv(c);closePanels()};ul.append(li)}}
+function openConv(c){if(busy)return toast('Stop or wait for the current answer first');
+ conv=c;clearReply();feed.innerHTML='';
+ c.turns.forEach((t,i)=>{const d=newCard(t.question,t.meta&&t.meta.attachments);if(i)d.classList.add('followup');fill(d,t);feed.append(d)});
+ document.body.classList.toggle('asked',c.turns.length>0);renderConvs();toBottom(true);q.focus()}
+function startNew(){if(busy)return toast('Stop or wait for the current answer first');
+ conv=newConv();clearReply();feed.innerHTML='';document.body.classList.remove('asked');closePanels();renderConvs();q.focus()}
+function setReply(i,card){replyTo=i;document.querySelectorAll('.card.replied').forEach(c=>c.classList.remove('replied'));
+ if(card)card.classList.add('replied');$('#replyq').textContent=conv.turns[i].question||'(attachments)';$('#replying').classList.add('on');q.focus()}
+function clearReply(){replyTo=null;$('#replying').classList.remove('on');document.querySelectorAll('.card.replied').forEach(c=>c.classList.remove('replied'))}
+$('#replyx').onclick=clearReply;
+$('#clear').onclick=()=>{if(!confirm('Delete all conversations? This cannot be undone.'))return;localStorage.removeItem(CKEY);startNew()};
+$('#newchat').onclick=startNew;$('#newTop').onclick=startNew;
+addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='o'){e.preventDefault();startNew()}});
 
 /* =========================================================== status + first-run setup */
 let wasBusy=false;
@@ -954,7 +1002,7 @@ function refreshStatus(){fetch('/api/status').then(r=>r.json()).then(s=>{$('#dot
  $('#stext').innerHTML=`${s.solvers.length} engines<span class="model">${s.llm?' · '+esc(s.model):' · no local model'}</span>`;
  $('#status').title=s.solvers.join(', ')}).catch(()=>$('#stext').textContent='offline')}
 
-apply();renderHist();refreshStatus();pollSetup();
+apply();renderConvs();refreshStatus();pollSetup();
 </script>
 </body>
 </html>
