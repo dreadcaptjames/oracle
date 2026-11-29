@@ -45,6 +45,19 @@ Download **ORACLE-Setup.exe** (Windows) or **ORACLE-macOS.zip** from the reposit
 If ORACLE ever fails to start it shows a message, and the details are in its log:
 `%LOCALAPPDATA%\ORACLE\oracle.log` (Windows) or `~/Library/Logs/ORACLE/oracle.log` (macOS).
 
+- **CachyOS / Arch Linux:** download `oracle-engine-<version>-1-x86_64.pkg.tar.zst` and run
+  `sudo pacman -U oracle-engine-*.pkg.tar.zst`. pacman installs what it needs (WebKitGTK for the
+  window, GStreamer for playback, ffmpeg, Vulkan loader). ORACLE appears in the app menu, and
+  `oracle` works in a terminal (`oracle "question"`, `oracle` for interactive, `oracle app`,
+  `oracle setup`). Remove with `sudo pacman -R oracle-engine`; your models and history in
+  `~/.local/share/oracle` are kept.
+
+**AMD GPUs on Linux** (e.g. a Radeon RX 7900 XTX) are used automatically: Ollama's ROCm build for
+the language, coding and vision models, the Vulkan build of stable-diffusion.cpp for images and
+video (install `vulkan-radeon`; CachyOS has it by default), and PyTorch's ROCm build for songs.
+ORACLE picks the card with the most video memory, so integrated graphics are ignored. If you
+already run Ollama from pacman (`ollama-rocm`), ORACLE uses it.
+
 To build it yourself: `pip install ".[app]" pyinstaller && pyinstaller packaging/oracle.spec`
 (the result is in `dist/`).
 

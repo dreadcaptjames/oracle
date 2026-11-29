@@ -6,6 +6,10 @@
 <title>ORACLE</title>
 <script>
 /* Apply saved appearance before first paint (no flash of the wrong theme/size). */
+/* Browser storage can be missing (private windows): fall back to memory so the page always works. */
+(function(){try{window.localStorage.setItem('oracle.probe','1');window.localStorage.removeItem('oracle.probe')}catch(e){
+ const m={};Object.defineProperty(window,'localStorage',{configurable:true,value:{getItem:k=>k in m?m[k]:null,
+  setItem:(k,v)=>{m[k]=String(v)},removeItem:k=>{delete m[k]},clear:()=>{for(const k in m)delete m[k]}}})}})();
 (function(){try{const s=JSON.parse(localStorage.getItem('oracle.settings')||'{}');const d=document.documentElement;
  let t=s.theme||'nebula';if(t==='system')t=matchMedia('(prefers-color-scheme: light)').matches?'daylight':'nebula';
  d.dataset.theme=t;d.style.setProperty('--scale',s.scale||1);d.dataset.width=s.width||'comfortable';

@@ -8,6 +8,19 @@ import os
 import sys
 import traceback
 
+# Linux: the bundle uses the system's GTK/WebKit. Undo the bundler's library and data-path
+# overrides so those system libraries (and WebKit's helper processes, and the engines ORACLE
+# starts) find their own files instead of the bundle's.
+if sys.platform.startswith("linux") and getattr(sys, "frozen", False):
+    if "LD_LIBRARY_PATH_ORIG" in os.environ:
+        os.environ["LD_LIBRARY_PATH"] = os.environ.pop("LD_LIBRARY_PATH_ORIG")
+    else:
+        os.environ.pop("LD_LIBRARY_PATH", None)
+    for var in ("GI_TYPELIB_PATH", "GDK_PIXBUF_MODULE_FILE", "GDK_PIXBUF_MODULEDIR", "GTK_DATA_PREFIX",
+                "GTK_EXE_PREFIX", "GTK_PATH", "GSETTINGS_SCHEMA_DIR", "GTK_IM_MODULE_FILE", "GIO_MODULE_DIR"):
+        os.environ.pop(var, None)
+    os.environ.setdefault("PYWEBVIEW_GUI", "gtk")
+
 # The bundled app has no separate Python, so the code sandbox runs this same
 # executable in sandbox mode. Handle that first, before any logging setup.
 if len(sys.argv) >= 3 and sys.argv[1] == "--oracle-sandbox":
@@ -60,6 +73,14 @@ def _log_path():
 
 
 LOG = _log_path()
+# Terminal mode (Linux's /usr/bin/oracle sets ORACLE_CLI=1): the command-line ORACLE, output on screen.
+CLI = os.environ.get("ORACLE_CLI") == "1" and sys.stdout is not None
+if CLI:
+    from oracle.cli import main as cli_main
+    try:
+        sys.exit(cli_main(sys.argv[1:]))
+    except KeyboardInterrupt:
+        sys.exit(130)
 if sys.stdout is None or sys.stderr is None or getattr(sys, "frozen", False):
     _f = open(LOG, "a", encoding="utf-8", buffering=1)
     if sys.stdout is None or getattr(sys, "frozen", False):

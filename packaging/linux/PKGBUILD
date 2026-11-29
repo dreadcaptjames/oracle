@@ -1,0 +1,42 @@
+# Arch / CachyOS package for ORACLE, built by .github/workflows/desktop.yml from the
+# PyInstaller bundle in dist/oracle. Install with:  sudo pacman -U oracle-*.pkg.tar.zst
+pkgname=oracle-engine
+pkgver=${ORACLE_PKGVER:-0.0.0}
+pkgrel=1
+pkgdesc="ORACLE: local reasoning, code, design, images, video and music, on your own GPU"
+arch=('x86_64')
+url="https://github.com/dreadcaptjames/oracle"
+license=('LicenseRef-proprietary')
+# The window uses the system WebKitGTK; video/audio playback uses GStreamer; video uses ffmpeg;
+# the image/video engine talks to AMD GPUs through Vulkan.
+depends=('webkit2gtk-4.1' 'gtk3' 'gobject-introspection-runtime' 'glib2' 'ffmpeg'
+         'gst-plugins-base' 'gst-plugins-good' 'gst-libav' 'vulkan-icd-loader' 'zstd' 'curl')
+optdepends=('vulkan-radeon: AMD GPU acceleration for images and video (RADV)'
+            'ollama-rocm: use the distribution Ollama with AMD GPUs instead of ORACLE downloading its own'
+            'ollama-cuda: use the distribution Ollama with NVIDIA GPUs')
+options=('!strip' '!debug')   # the bundle is already built; stripping can break the embedded Python
+
+package() {
+  install -d "$pkgdir/opt/oracle"
+  cp -a "$startdir/dist/oracle/." "$pkgdir/opt/oracle/"
+  install -Dm755 /dev/stdin "$pkgdir/usr/bin/oracle" <<'SH'
+#!/bin/sh
+# Terminal ORACLE:  oracle "question" · oracle (interactive) · oracle app · oracle setup
+ORACLE_CLI=1 exec /opt/oracle/oracle "$@"
+SH
+  install -Dm644 /dev/stdin "$pkgdir/usr/share/applications/oracle.desktop" <<'DESKTOP'
+[Desktop Entry]
+Type=Application
+Name=ORACLE
+GenericName=AI assistant
+Comment=Local reasoning, code, design, images, video and music
+Exec=/opt/oracle/oracle %F
+Icon=oracle
+Terminal=false
+Categories=Utility;Development;Education;Science;
+Keywords=AI;assistant;LLM;math;code;images;music;
+StartupWMClass=oracle
+DESKTOP
+  install -Dm644 "$startdir/icon.png" "$pkgdir/usr/share/icons/hicolor/256x256/apps/oracle.png"
+  install -Dm644 "$startdir/icon-512.png" "$pkgdir/usr/share/icons/hicolor/512x512/apps/oracle.png"
+}

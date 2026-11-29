@@ -107,3 +107,27 @@ def test_routes_and_reports_failures_without_crashing(monkeypatch):
     monkeypatch.setattr(image_solver.imagegen, "gpu", lambda: {"vendor": "nvidia", "name": "RTX 3070 Ti"})
     a = Oracle(use_llm=False).ask("draw a cat wearing a spacesuit")
     assert a.solver == "image" and "ran out of memory" in a.answer and a.confidence == 0
+
+
+def test_amd_gpu_picks_the_discrete_card(tmp_path, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    for card, vendor, vram, name in (("card0", "0x1002", 512 * 2**20, "Raphael iGPU"),
+                                     ("card1", "0x1002", 24 * 2**30, "AMD Radeon RX 7900 XTX"),
+                                     ("card2", "0x8086", 8 * 2**30, "Intel")):
+        d = tmp_path / card / "device"; d.mkdir(parents=True)
+        (d / "vendor").write_text(vendor + "\n"); (d / "mem_info_vram_total").write_text(str(vram))
+        (d / "product_name").write_text(name); (d / "device").write_text("0x744c")
+    g = imagegen.amd_gpu(str(tmp_path))
+    assert g["vendor"] == "amd" and g["vram_mb"] == 24576 and "7900 XTX" in g["name"]
+
+
+def test_linux_amd_gets_the_vulkan_build(monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
+    monkeypatch.setattr(imagegen.setup, "_arch", lambda: "amd64")
+    assets = ASSETS + [{"name": "sd-master-abc-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip", "browser_download_url": "x"}]
+    assert [a["name"] for a in imagegen._pick_asset(assets, {"vendor": "amd"})] == \
+        ["sd-master-abc-bin-Linux-Ubuntu-24.04-x86_64-vulkan.zip"]
+    assert [a["name"] for a in imagegen._pick_asset(ASSETS, {"vendor": "amd"})] == \
+        ["sd-master-abc-bin-Linux-Ubuntu-24.04-x86_64-rocm.zip"]  # no Vulkan build: ROCm
+    assert [a["name"] for a in imagegen._pick_asset(ASSETS, {"vendor": None})] == \
+        ["sd-master-abc-bin-Linux-Ubuntu-24.04-x86_64.zip"]

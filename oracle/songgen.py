@@ -35,6 +35,7 @@ ENGINE = {
     "python_version": "3.11",
     "torch": ["torch", "torchaudio"],
     "torch_index_nvidia": "https://download.pytorch.org/whl/cu126",
+    "torch_index_amd": "https://download.pytorch.org/whl/rocm6.4",
     "packages": ["https://github.com/ace-step/ACE-Step/archive/refs/heads/main.zip"],
     "checkpoint_repo": "ACE-Step/ACE-Step-v1-3.5B",
     "steps": 60,
@@ -47,8 +48,8 @@ job = json.load(open(sys.argv[1], encoding="utf-8"))
 def say(msg): print("ORACLE " + msg, flush=True)
 say("loading the song model")
 from acestep.pipeline_ace_step import ACEStepPipeline
-kw = dict(checkpoint_dir=job["checkpoints"], dtype="bfloat16" if job["gpu"] == "nvidia" else "float32",
-          torch_compile=False, cpu_offload=job["gpu"] != "apple", overlapped_decode=True)
+kw = dict(checkpoint_dir=job["checkpoints"], dtype="bfloat16" if job["gpu"] in ("nvidia", "amd") else "float32",
+          torch_compile=False, cpu_offload=job.get("vram_mb", 0) < 16000 and job["gpu"] != "apple", overlapped_decode=True)
 sig = inspect.signature(ACEStepPipeline.__init__).parameters
 pipe = ACEStepPipeline(**{k: v for k, v in kw.items() if k in sig})
 call = dict(format="wav", audio_duration=job["duration"], prompt=job["tags"], lyrics=job["lyrics"],
@@ -154,7 +155,8 @@ def ensure_packages(progress=None) -> Path:
     py = ensure_python(progress)
     e = engine()
     g = imagegen.gpu()
-    spec = json.dumps([e["torch"], e["packages"], g["vendor"] == "nvidia"], sort_keys=True)
+    gpu_key = True if g["vendor"] == "nvidia" else "amd" if g["vendor"] == "amd" else False  # (NVIDIA key unchanged)
+    spec = json.dumps([e["torch"], e["packages"], gpu_key], sort_keys=True)  # reinstall if the GPU changes
     stamp = env_dir() / "installed.json"
     if stamp.exists() and json.loads(stamp.read_text()).get("spec") == hashlib.sha1(spec.encode()).hexdigest():
         return py
@@ -162,6 +164,8 @@ def ensure_packages(progress=None) -> Path:
     torch_args = list(e["torch"])
     if g["vendor"] == "nvidia" and sys.platform != "darwin":
         torch_args += ["--index-url", e["torch_index_nvidia"]]
+    elif g["vendor"] == "amd" and sys.platform.startswith("linux"):
+        torch_args += ["--index-url", e["torch_index_amd"]]  # PyTorch for AMD GPUs (ROCm)
     _pip(py, torch_args, progress, "installing PyTorch for your GPU (about 3 GB)")
     _pip(py, list(e["packages"]), progress, f"installing {e['name']}")
     stamp.write_text(json.dumps({"spec": hashlib.sha1(spec.encode()).hexdigest(), "when": time.time()}))
@@ -185,6 +189,7 @@ def generate(tags: str, lyrics: str, duration: float = 90, seed: int | None = No
     (work / "worker.py").write_text(WORKER, encoding="utf-8")
     job = {"tags": tags, "lyrics": lyrics or "[instrumental]", "duration": max(10, min(float(duration), 240)),
            "seed": seed, "steps": e["steps"], "out": str(work), "gpu": imagegen.gpu()["vendor"],
+           "vram_mb": imagegen.gpu().get("vram_mb", 0),
            "checkpoints": str(env_dir() / "checkpoints")}
     (work / "job.json").write_text(json.dumps(job), encoding="utf-8")
     env = dict(os.environ, PYTHONUNBUFFERED="1", HF_HUB_DISABLE_TELEMETRY="1",

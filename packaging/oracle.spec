@@ -15,18 +15,36 @@ STDLIB = sorted(m for m in getattr(sys, "stdlib_module_names", ()) if m not in _
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 icon = os.path.join(SPECPATH, {"darwin": "icon.icns", "win32": "icon.ico"}.get(sys.platform, "icon.png"))
 
+LINUX = sys.platform.startswith("linux")
+# On Linux the window uses the system's WebKitGTK through PyGObject (pacman: webkit2gtk-4.1,
+# python-gobject's C libraries). Only the Python side of gi is bundled; GTK/WebKit and the other
+# system libraries come from the distribution so they stay patched and match WebKit's helper processes.
+GTK_IMPORTS = ["gi", "gi.repository.Gtk", "gi.repository.Gdk", "gi.repository.GLib", "gi.repository.GObject",
+               "gi.repository.Gio", "gi.repository.WebKit2", "webview.platforms.gtk"] if LINUX else []
+
 a = Analysis(
     [os.path.join(SPECPATH, "launch.py")],
     pathex=[ROOT],
     datas=[(os.path.join(ROOT, "oracle", "web", "index.html"), "oracle/web")]
-          + collect_data_files("imageio_ffmpeg", subdir="binaries"),  # ffmpeg for video
-    hiddenimports=collect_submodules("oracle") + ["webview", "imageio_ffmpeg", "tinysoundfont", "pypdf"] + STDLIB,
-    excludes=["tkinter", "matplotlib", "IPython", "pytest", "numpy.testing", "test", "idlelib"],
+          + ([] if sys.platform.startswith("linux") else collect_data_files("imageio_ffmpeg", subdir="binaries")),
+    hiddenimports=collect_submodules("oracle") + ["webview", "tinysoundfont", "pypdf"] + ([] if LINUX else ["imageio_ffmpeg"]) + GTK_IMPORTS + STDLIB,
+    excludes=["tkinter", "matplotlib", "IPython", "pytest", "numpy.testing", "test", "idlelib"]
+             # Linux: Qt isn't used (system WebKitGTK is); ffmpeg comes from the system package
+             + (["PyQt5", "PyQt6", "PySide2", "PySide6", "qtpy", "imageio_ffmpeg", "PIL", "cryptography"] if LINUX else []),
+    hooksconfig={"gi": {"module-versions": {"Gtk": "3.0", "WebKit2": "4.1"}, "icons": [], "themes": [], "languages": []}},
 )
+if LINUX:
+    def _bundled(src):
+        src = str(src)
+        return ("libpython" in src or "/python3" in src or "/site-packages/" in src
+                or not src.startswith(("/usr/lib", "/lib", "/usr/share", "/usr/local/lib/lib")))
+    a.binaries = [b for b in a.binaries if _bundled(b[1])]
+    a.datas = [d for d in a.datas if _bundled(d[1]) and not d[0].endswith(".typelib") and "gi_typelibs" not in d[0]]
+
 pyz = PYZ(a.pure)
-exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="ORACLE", icon=icon,
+exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="oracle" if LINUX else "ORACLE", icon=icon,
           console=False, upx=False)
-coll = COLLECT(exe, a.binaries, a.datas, name="ORACLE", upx=False)
+coll = COLLECT(exe, a.binaries, a.datas, name="oracle" if LINUX else "ORACLE", upx=False)
 
 if sys.platform == "darwin":
     app = BUNDLE(coll, name="ORACLE.app", icon=icon, bundle_identifier="local.oracle.engine",

@@ -77,3 +77,27 @@ def test_recommended_model_scales_with_memory(monkeypatch):
     for ram, want in ((8, "llama3.2:3b"), (16, "llama3.1:8b"), (64, "qwen2.5:14b")):
         monkeypatch.setattr(setup, "total_ram_gb", lambda r=ram: r)
         assert setup.recommended_model() == want
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="Linux AMD add-on")
+def test_amd_linux_also_fetches_rocm_support(tmp_path, monkeypatch):
+    rel = tmp_path / "rel"; rel.mkdir()
+    src = (FAKE_OLLAMA % sys.executable).encode()
+    for name, member, data in (("ollama.tgz", "bin/ollama", src), ("ollama-linux-amd64-rocm.tgz", "lib/ollama/rocm/README", b"rocm")):
+        with tarfile.open(rel / name, "w:gz") as t:
+            info = tarfile.TarInfo(member); info.size = len(data); info.mode = 0o755
+            t.addfile(info, io.BytesIO(data))
+    handler = lambda *a, **k: SimpleHTTPRequestHandler(*a, directory=str(rel), **k)
+    handler.log_message = lambda *a: None
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), handler)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    monkeypatch.setenv("XDG_DATA_HOME", str(tmp_path / "data"))
+    monkeypatch.setenv("ORACLE_OLLAMA_URL", f"http://127.0.0.1:{srv.server_port}/ollama.tgz")
+    import oracle.imagegen
+    monkeypatch.setattr(oracle.imagegen, "amd_gpu", lambda: {"vendor": "amd", "vram_mb": 24576})
+    try:
+        binary = setup.install_ollama()
+        root = setup._portable_root()
+        assert binary.endswith("bin/ollama") and (root / "lib/ollama/rocm/README").read_text() == "rocm"
+    finally:
+        srv.shutdown()

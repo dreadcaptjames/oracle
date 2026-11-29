@@ -70,7 +70,34 @@ def gpu() -> dict:
             pass
     if sys.platform == "darwin" and setup._arch() == "arm64":
         return {"vendor": "apple", "name": "Apple Silicon"}
+    amd = amd_gpu()
+    if amd:
+        return amd
     return {"vendor": None, "name": "CPU only"}
+
+
+def amd_gpu(root: str = "/sys/class/drm") -> dict | None:
+    """Linux: the AMD card with the most video memory (ignores integrated graphics)."""
+    if not sys.platform.startswith("linux"):
+        return None
+    best = None
+    for dev in Path(root).glob("card[0-9]*/device"):
+        try:
+            if (dev / "vendor").read_text().strip().lower() != "0x1002":
+                continue
+            vram = int((dev / "mem_info_vram_total").read_text()) // 2**20
+        except (OSError, ValueError):
+            continue
+        name = ""
+        for f in ("product_name",):
+            try:
+                name = (dev / f).read_text().strip()
+            except OSError:
+                pass
+        if not best or vram > best["vram_mb"]:
+            best = {"vendor": "amd", "name": name or f"AMD Radeon ({vram // 1024} GB)", "vram_mb": vram,
+                    "gfx": (dev / "device").read_text().strip() if (dev / "device").exists() else ""}
+    return best if best and best["vram_mb"] >= 2048 else None  # integrated graphics don't count
 
 
 # ---------------------------------------------------------------- runtime
@@ -95,8 +122,19 @@ def _pick_asset(assets: list, g: dict) -> list:
     if sys.platform == "darwin":
         main = find("bin", "darwin", "arm64") or find("bin", "macos", "arm64")
         return [main] if main else []
-    main = (find("bin", "linux", "x86_64", avoid=("rocm", "vulkan")) if setup._arch() == "amd64"
-            else find("bin", "linux", "arm64"))
+    if setup._arch() != "amd64":
+        main = find("bin", "linux", "arm64")
+        return [main] if main else []
+    if g.get("vendor") == "amd":  # Vulkan runs on every AMD card through Mesa's RADV; ROCm as a fallback
+        main = find("bin", "linux", "x86_64", "vulkan") or find("bin", "linux", "vulkan") or \
+            find("bin", "linux", "x86_64", "rocm") or find("bin", "linux", "rocm")
+        if main:
+            return [main]
+    if g.get("vendor") == "nvidia":
+        main = find("bin", "linux", "x86_64", "cuda") or find("bin", "linux", "cuda")
+        if main:
+            return [main]
+    main = find("bin", "linux", "x86_64", avoid=("rocm", "vulkan", "cuda"))
     return [main] if main else []
 
 

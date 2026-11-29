@@ -116,9 +116,57 @@ jobs:
             ${{ matrix.artifact }}*.zip
             ORACLE-Setup.exe
 
+  # Arch / CachyOS package, built and tested inside an official Arch Linux container.
+  linux:
+    runs-on: ubuntu-latest
+    container: archlinux:latest
+    timeout-minutes: 40
+    steps:
+      - name: System packages (Arch)
+        run: |
+          pacman -Syu --noconfirm --needed base-devel git python python-pip python-gobject webkit2gtk-4.1 gtk3 \
+            gobject-introspection-runtime ffmpeg gst-plugins-base gst-plugins-good gst-libav vulkan-icd-loader \
+            zstd curl xorg-server-xvfb xorg-xauth dbus
+      - uses: actions/checkout@v4
+      - name: Test and build
+        run: |
+          python -m venv --system-site-packages /opt/build-venv
+          /opt/build-venv/bin/pip install --quiet . pyinstaller pytest pywebview
+          /opt/build-venv/bin/pip install --quiet --no-deps tinysoundfont
+          /opt/build-venv/bin/python -m pytest -q
+          /opt/build-venv/bin/pyinstaller packaging/oracle.spec --noconfirm
+      - name: Smoke test the build
+        timeout-minutes: 5
+        env:
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"   # the CI container can't run WebKit's sandbox
+        run: xvfb-run -a dbus-run-session -- bash packaging/linux/smoke.sh "$PWD/dist/oracle/oracle"
+      - name: Build the pacman package
+        run: |
+          ver="${{ inputs.release || github.ref_name }}"; ver="${ver#v}"
+          case "$ver" in [0-9]*) ;; *) ver="0.0.0" ;; esac
+          useradd -m builder
+          cp -a dist packaging/linux/
+          chown -R builder packaging/linux
+          cd packaging/linux && runuser -u builder -- env ORACLE_PKGVER="$ver" makepkg --nodeps --noconfirm
+          ls -la *.pkg.tar.zst
+      - name: Install with pacman and test the installed app
+        timeout-minutes: 5
+        env:
+          WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS: "1"
+        run: |
+          pacman -U --noconfirm packaging/linux/oracle-engine-*.pkg.tar.zst
+          test -x /usr/bin/oracle && test -f /usr/share/applications/oracle.desktop
+          oracle --no-llm -s "15% of 240" | tee /tmp/o.txt && grep -qx "36" /tmp/o.txt
+          xvfb-run -a dbus-run-session -- bash packaging/linux/smoke.sh /opt/oracle/oracle
+          pacman -R --noconfirm oracle-engine && test ! -e /opt/oracle && echo "uninstalls cleanly"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ORACLE-Linux-Arch
+          path: packaging/linux/oracle-engine-*.pkg.tar.zst
+
   release:
     if: startsWith(github.ref, 'refs/tags/v') || inputs.release != ''
-    needs: build
+    needs: [build, linux]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
@@ -134,9 +182,11 @@ jobs:
             Double-clickable ORACLE desktop apps.
 
             **macOS:** unzip, drag `ORACLE.app` to Applications, then the first time right-click it → **Open** → **Open** (the app is unsigned).
+            **CachyOS / Arch Linux:** download `oracle-engine-*.pkg.tar.zst` and install it with `sudo pacman -U oracle-engine-*.pkg.tar.zst` (pacman pulls in WebKitGTK, GStreamer and ffmpeg). ORACLE then appears in your app menu, and `oracle` works in a terminal. Uninstall with `sudo pacman -R oracle-engine`. AMD GPUs are used through ROCm (language models, songs) and Vulkan (images, video).
             **Windows:** download and run **ORACLE-Setup.exe**. It installs ORACLE for your user (no admin needed), adds Start menu and desktop shortcuts, and appears in *Settings → Apps* for uninstalling. If SmartScreen warns (the installer is unsigned), choose **More info → Run anyway**. A portable zip is also attached.
 
             On first launch ORACLE downloads its local reasoning runtime and a model sized to your computer (a one-time download of a few GB), with progress shown in the window. Math, logic and deduction work immediately.
           files: |
             *.zip
             *.exe
+            *.pkg.tar.zst

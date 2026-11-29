@@ -23,6 +23,7 @@ import sys
 import tarfile
 import threading
 import time
+import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path
@@ -150,8 +151,51 @@ def download(url: str, dest: Path, progress=None, label="download"):
     tmp.replace(dest)
 
 
+def _fetch_ollama_archive(name: str, progress, label) -> Path:
+    """Download an Ollama release archive (.tgz, or the newer .tar.zst) and return its path."""
+    base = os.environ.get("ORACLE_OLLAMA_URL")
+    if base:  # tests / mirrors: a full URL to the main archive
+        url = base if name.startswith(("ollama-linux-amd64.", "Ollama-", "ollama-windows")) else \
+            base.rsplit("/", 1)[0] + "/" + name
+        dest = data_dir() / url.rsplit("/", 1)[-1]
+        download(url, dest, progress, label)
+        return dest
+    last = None
+    for ext in ((".tgz", ".tar.zst") if name.endswith(".tgz") else ("",)):
+        candidate = name[:-4] + ext if ext else name
+        try:
+            dest = data_dir() / candidate
+            download(RELEASES + candidate, dest, progress, label)
+            return dest
+        except urllib.error.HTTPError as e:
+            last = e
+            if e.code != 404:
+                raise
+    raise last
+
+
+def _unpack(archive: Path, root: Path):
+    n = archive.name
+    if n.endswith(".tar.zst"):
+        try:
+            with tarfile.open(archive, "r:zst") as t:  # Python 3.14+
+                t.extractall(root, filter="data")
+        except (tarfile.CompressionError, tarfile.ReadError, ValueError):
+            subprocess.run(["tar", "--zstd", "-xf", str(archive), "-C", str(root)], check=True)
+    elif n.endswith((".tgz", ".tar.gz")):
+        with tarfile.open(archive) as t:
+            t.extractall(root, filter="data") if hasattr(tarfile, "data_filter") else t.extractall(root)
+    elif sys.platform == "darwin" and shutil.which("ditto"):
+        subprocess.run(["ditto", "-x", "-k", str(archive), str(root)], check=True)  # keeps app symlinks
+    else:
+        with zipfile.ZipFile(archive) as z:
+            z.extractall(root)
+    archive.unlink(missing_ok=True)
+
+
 def install_ollama(progress=None) -> str:
-    """Download a portable Ollama into ORACLE's data folder. Returns the binary path."""
+    """Download a portable Ollama into ORACLE's data folder. Returns the binary path.
+    On Linux with an AMD GPU the ROCm add-on is unpacked alongside, so models run on the GPU."""
     root = _portable_root()
     if root.exists():
         shutil.rmtree(root)
@@ -162,20 +206,14 @@ def install_ollama(progress=None) -> str:
         asset = f"ollama-windows-{_arch()}.zip"
     else:
         asset = f"ollama-linux-{_arch()}.tgz"
-    archive = data_dir() / asset
     _say(progress, "fetching the reasoning runtime (Ollama)")
-    download(os.environ.get("ORACLE_OLLAMA_URL", RELEASES + asset), archive, progress,
-             "downloading the reasoning runtime")
-    _say(progress, "unpacking the reasoning runtime")
-    if asset.endswith(".tgz"):
-        with tarfile.open(archive) as t:
-            t.extractall(root, filter="data") if hasattr(tarfile, "data_filter") else t.extractall(root)
-    elif sys.platform == "darwin" and shutil.which("ditto"):
-        subprocess.run(["ditto", "-x", "-k", str(archive), str(root)], check=True)  # keeps app symlinks
-    else:
-        with zipfile.ZipFile(archive) as z:
-            z.extractall(root)
-    archive.unlink(missing_ok=True)
+    _unpack(_fetch_ollama_archive(asset, progress, "downloading the reasoning runtime"), root)
+    if sys.platform.startswith("linux") and _arch() == "amd64":
+        from .imagegen import amd_gpu
+        if amd_gpu():
+            _say(progress, "fetching GPU support for your AMD card (ROCm)")
+            _unpack(_fetch_ollama_archive("ollama-linux-amd64-rocm.tgz", progress,
+                                          "downloading AMD GPU support for the reasoning runtime"), root)
     binary = _portable_binary()
     if not binary.is_file():
         raise RuntimeError(f"Ollama archive did not contain {binary.name}")

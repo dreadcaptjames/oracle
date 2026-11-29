@@ -3,3 +3,7 @@ __pycache__/
 .pytest_cache/
 build/
 dist/
+packaging/linux/dist/
+packaging/linux/pkg/
+packaging/linux/src/
+*.pkg.tar.zst
