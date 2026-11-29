@@ -147,6 +147,10 @@ def main(argv=None):
             ensure_webview2()
             try:
                 import webview
+                try:  # source links open in the normal browser, not inside ORACLE's window
+                    webview.settings["OPEN_EXTERNAL_LINKS_IN_BROWSER"] = True
+                except Exception:
+                    pass
                 win = webview.create_window("ORACLE", url, min_size=(520, 560), background_color="#07060D",
                                             text_select=True, **load_geometry())
                 remember_geometry(win)

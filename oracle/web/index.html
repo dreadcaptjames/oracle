@@ -201,6 +201,23 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .fv-stage{flex:1;display:grid;place-items:center;overflow:hidden;background:repeating-conic-gradient(color-mix(in srgb,var(--ink) 4%,transparent) 0 25%,transparent 0 50%) 0 0/16px 16px}
 .fv-stage iframe{border:0;background:#fff;border-radius:.4rem;box-shadow:0 .6rem 2.5rem rgba(0,0,0,.4)}
 
+/* web sources */
+.sources{margin-top:.9rem;padding-top:.7rem;border-top:1px solid var(--line);font:.8rem/1.45 var(--sans)}
+.sources b{font:600 .68rem/1 var(--sans);letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
+.sources ol{list-style:none;padding:0;margin:.5rem 0 0;display:grid;gap:.3rem}
+.sources li{display:flex;gap:.55rem;align-items:baseline;min-width:0}
+.sources .n{flex-shrink:0;min-width:1.6rem;text-align:center;border:1px solid var(--line);border-radius:.4rem;font-size:.7rem;color:var(--dim)}
+.sources li.cited .n{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 50%,transparent)}
+.sources a{color:var(--ink);text-decoration:none;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.sources a:hover{color:var(--accent);text-decoration:underline}
+.sources .dom{color:var(--dim);flex-shrink:0}
+a.cite{display:inline-block;font:600 .68em/1 var(--sans);color:var(--accent);text-decoration:none;vertical-align:super;
+ padding:.1em .3em;border-radius:.3em;background:color-mix(in srgb,var(--accent) 14%,transparent);margin:0 .05em}
+a.cite:hover{background:color-mix(in srgb,var(--accent) 28%,transparent)}
+#webtoggle{background:none;border:1px solid var(--line);border-radius:2rem;padding:.1rem .6rem;color:var(--dim);font:.74rem var(--sans)}
+#webtoggle[aria-pressed=true]{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
+.under .left{display:flex;gap:.7rem;align-items:center;min-width:0}
+
 /* ===================================================================== side panels */
 .scrim{position:fixed;inset:0;z-index:19;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:opacity .25s}
 .scrim.on{opacity:1;pointer-events:auto}
@@ -281,6 +298,10 @@ aside.on{transform:none}
       <input type="range" id="scale" min="0.8" max="1.6" step="0.05" value="1" aria-label="Text size">
       <button id="bigger" aria-label="Larger text">A+</button></div>
     <p class="hint">Also <b>Ctrl</b> + <b>+</b> / <b>−</b> / <b>0</b>, or Ctrl + mouse wheel.</p></div>
+  <div class="group"><div class="lbl">Web search</div><div class="seg" data-key="web">
+    <button data-v="auto">Automatic</button><button data-v="off">Off</button></div>
+    <p class="hint">Automatic searches the web for open questions and cites its sources. Only your question is sent
+    (to DuckDuckGo, or Wikipedia as a fallback), and only while this is on. Math, logic, code and designs never search.</p></div>
   <div class="group"><div class="lbl">Reading width</div><div class="seg" data-key="width">
     <button data-v="comfortable">Comfortable</button><button data-v="wide">Wide</button><button data-v="full">Full</button></div></div>
   <div class="group"><div class="lbl">Reading font</div><div class="seg" data-key="font">
@@ -326,7 +347,7 @@ aside.on{transform:none}
       <textarea id="q" rows="1" placeholder="What do you seek to know?" aria-label="Your question" autofocus></textarea>
       <button id="go" type="submit" aria-label="Ask" disabled>✧</button>
     </form>
-    <div class="under"><span id="hint"></span><span class="keys"><kbd>Enter</kbd> ask · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · <kbd>↑</kbd> last question</span></div>
+    <div class="under"><span class="left"><button type="button" id="webtoggle" aria-pressed="true">🌐 web search on</button><span id="hint"></span></span><span class="keys"><kbd>Enter</kbd> ask · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · <kbd>↑</kbd> last question</span></div>
   </div></footer>
  </div>
 </div>
@@ -337,7 +358,7 @@ const root=document.documentElement, feed=$('#feed'), q=$('#q'), scroller=$('#sc
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 /* =========================================================== settings */
-const SKEY='oracle.settings', DEFAULTS={theme:'nebula',scale:1,width:'comfortable',font:'theme',density:'comfortable',motion:'full'};
+const SKEY='oracle.settings', DEFAULTS={theme:'nebula',scale:1,width:'comfortable',font:'theme',density:'comfortable',motion:'full',web:'auto'};
 let S=Object.assign({},DEFAULTS,JSON.parse(localStorage.getItem(SKEY)||'{}'));
 const THEMES=[['nebula','Nebula','#07060d','#9d7bff','#f2c46d'],['obsidian','Obsidian','#09090b','#a1a1aa','#e4e4e7'],
  ['aurora','Aurora','#03111a','#a78bfa','#5eead4'],['parchment','Parchment','#efe5cf','#7a5c2e','#8b4a1f'],
@@ -350,6 +371,8 @@ function apply(){
  $('#scale').value=S.scale;$('#scalev').textContent=Math.round(S.scale*100)+'%';
  $$('.theme').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.theme));
  $$('.seg').forEach(g=>g.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S[g.dataset.key])));
+ const wt=document.getElementById('webtoggle');if(wt){const on=S.web!=='off';wt.setAttribute('aria-pressed',on);
+  wt.textContent=on?'🌐 web search on':'🌐 web search off';wt.title=on?'Open questions search the web (click to turn off)':'Answers come only from the local model (click to turn on)'}
  localStorage.setItem(SKEY,JSON.stringify(S));startBg();}
 function set(k,v){S[k]=v;apply()}
 for(const [v,name,bg,a2,a1] of THEMES){const b=document.createElement('button');b.className='theme';b.dataset.v=v;
@@ -359,6 +382,7 @@ $$('.seg').forEach(g=>g.addEventListener('click',e=>{const b=e.target.closest('b
 const clampScale=v=>Math.round(Math.min(1.6,Math.max(.8,v))*100)/100;
 $('#scale').oninput=e=>set('scale',+e.target.value);
 $('#smaller').onclick=()=>set('scale',clampScale(S.scale-.1));$('#bigger').onclick=()=>set('scale',clampScale(S.scale+.1));
+$('#webtoggle').onclick=()=>set('web',S.web==='off'?'auto':'off');
 $('#reset').onclick=()=>{S=Object.assign({},DEFAULTS);apply()};
 matchMedia('(prefers-color-scheme: light)').addEventListener('change',()=>S.theme==='system'&&apply());
 addEventListener('keydown',e=>{
@@ -431,7 +455,8 @@ function md(text){
 document.addEventListener('click',e=>{const b=e.target.closest('.cp');if(!b)return;
  navigator.clipboard.writeText(b.closest('.code').querySelector('pre').innerText);b.textContent='copied';setTimeout(()=>b.textContent='copy',1200)});
 const TONE={proven:'k-good',probable:'k-good',tested:'k-good',checked:'k-good',likely:'k-warn',untested:'k-warn',draft:'k-warn',issues:'k-warn',failing:'k-bad',unknown:'k-bad'};
-Object.assign(LABEL,{checked:'DESIGN CHECKED',issues:'NEEDS REVIEW',draft:'CHECKING'});
+Object.assign(LABEL,{checked:'DESIGN CHECKED',issues:'NEEDS REVIEW',draft:'CHECKING',sourced:'SOURCED'});
+TONE.sourced='k-good';
 
 /* =========================================================== hints + examples */
 const EXAMPLES=["solve x^2 - 5x + 6 = 0","integrate exp(-x^2) from -oo to oo","Is 1000003 prime?",
@@ -477,6 +502,15 @@ function fill(d,r){
   w.textContent=o?'hide reasoning ▴':'show reasoning ▾';w.setAttribute('aria-expanded',o)};
  d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(r.raw||r.answer);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy',1200)};
  d.querySelector('.again').onclick=()=>ask(r.question);
+ const srcs=(r.meta&&r.meta.sources)||[];
+ if(srcs.length){const cited=new Set((r.meta.cited)||[]),dom=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch(e){return ''}};
+  const box=document.createElement('div');box.className='sources';
+  box.innerHTML=`<b>Sources</b><ol>${srcs.map(x=>`<li class="${cited.has(x.n)?'cited':''}"><span class="n">${x.n}</span>`+
+   `<a href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" title="${esc(x.url)}">${esc(x.title)}</a><span class="dom">${esc(dom(x.url))}</span></li>`).join('')}</ol>`;
+  d.querySelector('.meta').before(box);
+  const body=d.querySelector('.md,.answer-text');
+  if(body)body.innerHTML=body.innerHTML.replace(/\[(\d+)\](?![^<]*>)/g,(m,n)=>{const x=srcs.find(y=>y.n==n);
+   return x?`<a class="cite" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" title="${esc(x.title)}">${n}</a>`:m})}
  if(isDesign){fillDesign(d,r);d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(r.meta.html);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy',1200)}}}
 
 /* =========================================================== design engine (preview + checks + repair) */
@@ -637,7 +671,7 @@ async function ask(text){
  const d=newCard(question);feed.append(d);toBottom(true);
  const status=d.querySelector('.answer-text'),stream=d.querySelector('.stream');let thought='',final=null;
  try{
-  const res=await fetch('/api/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question})});
+  const res=await fetch('/api/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,web:S.web!=='off'})});
   const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
    let i;while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);

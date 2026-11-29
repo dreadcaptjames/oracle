@@ -2,6 +2,7 @@ from oracle import Oracle
 
 import os
 os.environ["ORACLE_NO_AUTO_SETUP"] = "1"  # tests never download anything
+os.environ["ORACLE_NO_WEB"] = "1"  # ... or search the web (test_search.py uses local stand-ins)
 
 O = Oracle(use_llm=False)
 ask = lambda q: O.ask(q).answer
@@ -38,7 +39,7 @@ def test_streaming_hooks():
     class FakeLLM:
         model = "fake"
         def available(self): return True
-        def solve(self, q, hint=None, on_token=None, on_status=None):
+        def solve(self, q, hint=None, on_token=None, on_status=None, **kw):
             on_status("thinking"); [on_token(t) for t in ("Par", "is")]
             return Answer("Paris", "local-llm:fake", 0.8, [])
     o = Oracle(use_llm=False); o.llm = FakeLLM()

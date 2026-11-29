@@ -81,7 +81,7 @@ oracle --no-llm "p -> q, p entails q"  # symbolic solvers only
 oracle -m qwen2.5 -n 5 "Why is the sky blue?"
 oracle                                  # interactive
 ```
-Environment: `ORACLE_MODEL`, `OLLAMA_HOST`.
+Environment: `ORACLE_MODEL`, `ORACLE_CODE_MODEL`, `OLLAMA_HOST`, `ORACLE_NO_WEB`, `ORACLE_NO_AUTO_SETUP`.
 
 ## Reasoning engines
 | Engine | Method | Examples |
@@ -98,6 +98,24 @@ Environment: `ORACLE_MODEL`, `OLLAMA_HOST`.
 | local-llm | CoT + self-consistency majority vote | anything else |
 
 Each answer reports its solver, confidence, and reasoning trace.
+
+## Web search
+Open questions search the web first, so answers can cover recent events and specifics a
+local model doesn't know. ORACLE searches DuckDuckGo (falling back to Wikipedia; neither
+needs an account or key), reads the top three pages, strips menus, ads and cookie banners,
+and hands the model the article text together with today's date. The answer cites its
+sources inline as [1], [2]…, which are clickable, and lists them under the answer. An
+answer that cites them is labelled **SOURCED**; one that doesn't is plain **LIKELY**.
+
+- Math, logic, deduction, code and designs never search, nor do creative requests
+  ("write a poem…", "translate…").
+- Turn it off with the **🌐 web search** switch under the question box (or in ⚙
+  Appearance), `oracle --no-web`, or `ORACLE_NO_WEB=1`. While it's off, nothing leaves
+  your computer except the one-time model download.
+- Only your question is sent to the search provider. Offline, or if both providers
+  refuse, ORACLE says so and answers from the model's own knowledge.
+- Web pages can be wrong; the model is told to prefer reputable sources and to say when
+  they disagree, and you can always open the sources yourself.
 
 ## Coding
 Ask for code in plain words, or paste code with a question. ORACLE switches to a

@@ -34,6 +34,8 @@ class LocalLLMSolver(Solver):
         return self._gen(prompt, temperature, on_token, system=system, model=model)
 
     def _gen(self, prompt, temperature, on_token=None, system=SYSTEM, model=None):
+        import datetime
+        system = f"Today's date is {datetime.date.today():%A, %d %B %Y}.\n" + system
         body = json.dumps({"model": model or self.model, "system": system, "prompt": prompt,
                            "stream": on_token is not None,
                            "options": {"temperature": temperature, "num_ctx": 8192}}).encode()
@@ -60,9 +62,11 @@ class LocalLLMSolver(Solver):
         except Exception:
             return False
 
-    def solve(self, question, hint=None, on_token=None, on_status=None):
+    def solve(self, question, hint=None, on_token=None, on_status=None, sources=None):
         if not self.available():
             return None
+        if sources:
+            return self._solve_with_sources(question, sources, on_token, on_status)
         prompt = question
         if hint is not None:
             prompt += f"\n\n(A symbolic engine tentatively suggests: {hint.answer}. Verify independently.)"
@@ -86,3 +90,29 @@ class LocalLLMSolver(Solver):
         idx = finals.index(winner)
         return Answer(winner, f"{self.name}:{self.model}", 0.85 * n / len(finals),
                       [f"Self-consistency: {n}/{len(finals)} samples agree.", outs[idx]])
+
+    def _solve_with_sources(self, question, sources, on_token, on_status):
+        """Answer from freshly fetched web pages, citing them. One careful pass:
+        majority voting doesn't apply to multi-sentence cited answers."""
+        from ..search import context_block
+        (on_status or (lambda m: None))(f"reading the sources with {self.model}")
+        prompt = (f"Web pages retrieved just now for this question. They may be incomplete, outdated or wrong: "
+                  f"prefer reputable sources, and say so when they disagree.\n\n{context_block(sources)}\n\n"
+                  f"Question: {question}\n\nAnswer using the sources, citing them inline like [1] or [2][3]. "
+                  "If they don't contain the answer, say that plainly, then answer from your own knowledge and "
+                  "label that part as not from the sources. End with one line: FINAL ANSWER: <the answer in 1-4 "
+                  "sentences, with citations>")
+        try:
+            txt = self._gen(prompt, 0.2, on_token)
+        except Exception:
+            return None
+        m = re.findall(r"FINAL ANSWER:\s*(.+)", txt, re.S)
+        final = (m[-1] if m else txt).strip()
+        cited = sorted({int(n) for n in re.findall(r"\[(\d+)\]", final) if 0 < int(n) <= len(sources)})
+        conf = 0.8 if cited else 0.55
+        note = (f"Answer cites {len(cited)} of {len(sources)} sources." if cited
+                else "The answer does not cite the sources; treat it as the model's own knowledge.")
+        return Answer(final, f"{self.name}:{self.model}+web", conf, [note, txt], format="markdown",
+                      meta={"kind": "sourced" if cited else "likely",
+                            "sources": [{"n": x["n"], "title": x["title"], "url": x["url"]} for x in sources],
+                            "cited": cited})

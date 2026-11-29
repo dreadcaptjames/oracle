@@ -44,7 +44,7 @@ def make_handler(oracle):
             if self.path == "/api/status":
                 llm = oracle.llm
                 ready = bool(llm and llm.available() and setup.has_model(llm.model))
-                st = {"llm": ready, "model": llm.model if llm else None,
+                st = {"llm": ready, "model": llm.model if llm else None, "web": oracle.web,
                       "solvers": [s.name for s in oracle.solvers]}
                 return self._send(200, json.dumps(st).encode(), "application/json")
             if self.path == "/api/setup":
@@ -63,13 +63,16 @@ def make_handler(oracle):
                 return self._send(404, b"not found", "text/plain")
             try:
                 n = int(self.headers.get("Content-Length", 0))
-                q = json.loads(self.rfile.read(min(n, 100_000)))["question"].strip()[:5000]
+                body = json.loads(self.rfile.read(min(n, 100_000)))
+                q = body["question"].strip()[:5000]
+                web = body.get("web")
+                web = None if web is None else bool(web)
             except Exception:
                 return self._send(400, b'{"error":"bad request"}', "application/json")
             if self.path == "/api/stream":
-                return self._stream(q)
+                return self._stream(q, web)
             with lock:
-                a = oracle.ask(q)
+                a = oracle.ask(q, web=web)
             self._send(200, json.dumps(result(q, a)).encode(), "application/json")
 
         def _design_api(self):
@@ -97,7 +100,7 @@ def make_handler(oracle):
             self.wfile.write(f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode())
             self.wfile.flush()
 
-        def _stream(self, q):
+        def _stream(self, q, web=None):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
@@ -105,7 +108,7 @@ def make_handler(oracle):
             try:
                 with lock:
                     a = oracle.ask(q, on_token=lambda t: self._event("token", t),
-                                   on_status=lambda m: self._event("status", m))
+                                   on_status=lambda m: self._event("status", m), web=web)
                 self._event("answer", result(q, a))
             except (BrokenPipeError, ConnectionResetError):
                 pass  # the browser went away

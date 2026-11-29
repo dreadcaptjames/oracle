@@ -28,7 +28,9 @@ class Solver:
 
 class Oracle:
     def __init__(self, use_llm: bool = True, llm_model: Optional[str] = None,
-                 samples: int = 3, auto_setup: bool = True):
+                 samples: int = 3, auto_setup: bool = True, web: Optional[bool] = None):
+        from . import search
+        self.web = search.enabled() if web is None else web
         from . import setup
         self.auto_setup = auto_setup and setup.enabled()
         if self.auto_setup:
@@ -71,6 +73,21 @@ class Oracle:
                       solver="none", confidence=0.0,
                       reasoning=["Run `oracle setup` to see why the local model could not start."])
 
+    def _research(self, question, on_status):
+        """Web sources for an open question, or (None, note) when search is skipped or fails."""
+        from . import search
+        if not search.needs_search(question):
+            return None, None
+        try:
+            found = search.research(question, on_status)
+        except Exception as e:
+            if on_status:
+                on_status("web search unavailable; answering from the model's own knowledge")
+            return None, f"Web search failed ({e}); answered from the model's own knowledge."
+        n = len(found["sources"])
+        read = sum(bool(s["text"]) for s in found["sources"])
+        return found["sources"], f"Searched {found['provider']}: {n} results, read {read} pages."
+
     def _code(self, question, on_token, on_status):
         from .solvers.code import CodeSolver
         model = self.coding_model(on_status)
@@ -92,7 +109,7 @@ class Oracle:
             return {"html": html, "notes": "", "changed": False, "error": "local model unavailable"}
         return DesignSolver(self.llm, model).fix(question, html, issues)
 
-    def ask(self, question: str, on_token=None, on_status=None) -> Answer:
+    def ask(self, question: str, on_token=None, on_status=None, web: Optional[bool] = None) -> Answer:
         """on_token(str) receives live model output; on_status(str) receives progress notes."""
         question = question.strip()
         if self.llm is not None:
@@ -114,7 +131,11 @@ class Oracle:
             if self.auto_setup and not self.llm.available():
                 from . import setup
                 setup.ensure_llm(self.llm.model, on_status)
-            a = self.llm.solve(question, hint=hint, on_token=on_token, on_status=on_status)
+            use_web = self.web if web is None else web
+            sources, web_note = self._research(question, on_status) if use_web else (None, None)
+            a = self.llm.solve(question, hint=hint, on_token=on_token, on_status=on_status, sources=sources)
+            if a is not None and web_note:
+                a.reasoning.insert(0, web_note)
             if a is not None and (not cands or a.confidence > cands[0].confidence):
                 return a
         if cands:

@@ -94,7 +94,15 @@ def show(a, silent=False, reasoning=True):
         for r in a.reasoning:
             for line in str(r).strip().splitlines():
                 print(c(DIM, f"    │ {line if code else pretty(line)}"))
-    elif code:  # always show how the code was checked
+    if a.meta.get("sources"):
+        from .search import domain
+        cited = set(a.meta.get("cited") or [])
+        print(c(DIM, "    Sources:"))
+        for src in a.meta["sources"]:
+            mark = c(GOLD, f"[{src['n']}]") if src["n"] in cited else c(DIM, f"[{src['n']}]")
+            print(f"      {mark} {src['title']} {c(DIM, '· ' + domain(src['url']))}")
+            print(c(DIM, f"          {src['url']}"))
+    if code and not reasoning:  # always show how the code was checked
         for r in a.reasoning:
             if str(r).startswith(("Round", "Discarded", "Coding model")) or "not executed" in str(r):
                 for line in str(r).splitlines():
@@ -198,10 +206,11 @@ def main(argv=None):
     p.add_argument("question", nargs="*")
     p.add_argument("-s", "--silent", action="store_true", help="print only the answer")
     p.add_argument("--no-llm", action="store_true", help="symbolic solvers only")
+    p.add_argument("--no-web", action="store_true", help="never search the web")
     p.add_argument("-m", "--model", help="Ollama model (default $ORACLE_MODEL or llama3.1)")
     p.add_argument("-n", "--samples", type=int, default=3, help="self-consistency samples")
     a = p.parse_args(argv)
-    o = Oracle(use_llm=not a.no_llm, llm_model=a.model, samples=a.samples)
+    o = Oracle(use_llm=not a.no_llm, llm_model=a.model, samples=a.samples, web=False if a.no_web else None)
     if a.question:
         live = sys.stdout.isatty() and not a.silent
         ans = ask_live(o, " ".join(a.question), a.silent, live)
