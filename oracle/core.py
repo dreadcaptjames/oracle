@@ -109,8 +109,85 @@ class Oracle:
             return {"html": html, "notes": "", "changed": False, "error": "local model unavailable"}
         return DesignSolver(self.llm, model).fix(question, html, issues)
 
-    def ask(self, question: str, on_token=None, on_status=None, web: Optional[bool] = None) -> Answer:
-        """on_token(str) receives live model output; on_status(str) receives progress notes."""
+    def ask(self, question: str, on_token=None, on_status=None, web: Optional[bool] = None,
+            attachments: Optional[list] = None) -> Answer:
+        """on_token(str) receives live model output; on_status(str) receives progress notes.
+        attachments: upload ids (see oracle.attachments)."""
+        if attachments:
+            from . import attachments as att
+            items = att.load(attachments)
+            if items:
+                a = self._ask_with(question.strip(), items, on_token, on_status)
+                a.meta["attachments"] = [{k: i[k] for k in ("id", "name", "kind", "url", "size")} for i in items]
+                return a
+        return self._ask_plain(question, on_token, on_status, web)
+
+    def _ask_with(self, question, items, on_token, on_status) -> Answer:
+        """Questions that come with photos, videos or documents."""
+        import re
+        from . import attachments as att
+        from .solvers.code import wants_code
+        from .solvers.design import wants_design
+        from .solvers.image import wants_image
+        notes = [f"{i['name']} is audio, which ORACLE can't listen to yet; it was not used."
+                 for i in items if i["kind"] == "audio"]
+        notes += [f"{i['name']} is a file type ORACLE can't read; it was not used." for i in items if i["kind"] == "other"]
+        media = [i for i in items if i["kind"] in ("image", "video")]
+        images = [i for i in items if i["kind"] == "image"]
+        docs, doc_notes = att.documents_block(items)
+        notes += doc_notes
+        if self.llm is None:
+            return Answer("Attachments need the local model, which is turned off.", "none", 0.0, notes)
+
+        def done(a):
+            a.reasoning = notes + list(a.reasoning)
+            return a
+        q = question or ("What is this?" if media else "Summarise this.")
+        if images and re.search(r"\b(animate|bring (it|this|them) to life|make (it|this) (move|come alive)|"
+                                r"(turn|make) (it|this) into a (video|clip|animation)|video|clip)\b", q, re.I):
+            from .solvers.video import VideoSolver
+            return done(VideoSolver(self.llm).solve(q, on_status=on_status, init_image=str(images[0]["path"])))
+        if images and (wants_image(q) or re.search(
+                r"\b(restyle|re-?style|reimagine|redraw|repaint|variation|in the style of|turn (it|this) into|"
+                r"make (it|this) (look|into)|as an? [\w -]{0,20}(painting|sketch|drawing|illustration|render|photo)|"
+                r"watercolou?r|oil painting|anime|pixel art|cartoon|cyberpunk|ghibli|claymation|line art)\b", q, re.I)):
+            from .solvers.image import ImageSolver
+            return done(ImageSolver(self.llm).solve(q, on_status=on_status, init_image=str(images[0]["path"])))
+        if media and wants_design(q):
+            from .solvers.vision import VisionSolver
+            if on_status:
+                on_status("studying the reference picture")
+            seen = VisionSolver(self.llm, self.auto_setup).describe(media, on_status)
+            notes.append("Reference described by the vision model.")
+            return done(self._design(f"{q}\n\nReference (described from the attached picture):\n{seen}"
+                                     + (f"\n\n{docs}" if docs else ""), on_token, on_status))
+        if media:
+            from .solvers.vision import VisionSolver
+            return done(VisionSolver(self.llm, self.auto_setup).solve(q, media, docs, on_token, on_status))
+        if not docs:
+            return Answer("None of the attachments could be read.", "none", 0.0, notes)
+        full = f"{q}\n\n{docs}"
+        if wants_design(q):
+            return done(self._design(full, on_token, on_status))
+        if wants_code(q) or re.search(r"\b(fix|debug|refactor|review|optimi[sz]e|explain|test|convert|port)\b", q, re.I) \
+                and any(i["path"].suffix.lower() in att.TEXT - {".txt", ".md", ".csv", ".log"} for i in items):
+            return done(self._code(full, on_token, on_status))
+        return done(self._read(q, docs, on_token, on_status))
+
+    def _read(self, question, docs, on_token, on_status) -> Answer:
+        """Answer from attached documents: one careful pass that quotes and cites them."""
+        if self.auto_setup and not self.llm.available():
+            from . import setup
+            setup.ensure_llm(self.llm.model, on_status)
+        if on_status:
+            on_status(f"reading your files with {self.llm.model}")
+        system = ("You are ORACLE, answering from documents the user attached. Use them as the primary source; "
+                  "quote short passages and cite them as (file name, page N) where pages are marked. If they don't "
+                  "contain the answer, say so plainly before adding anything from general knowledge. Use Markdown.")
+        text = self.llm.generate(f"{docs}\n\nQuestion: {question}", system=system, temperature=0.2, on_token=on_token)
+        return Answer(text.strip(), f"local-llm:{self.llm.model}", 0.75, [], format="markdown", meta={"kind": "read"})
+
+    def _ask_plain(self, question: str, on_token=None, on_status=None, web: Optional[bool] = None) -> Answer:
         question = question.strip()
         from .solvers.video import wants_video
         if wants_video(question) and getattr(self, "images", True):

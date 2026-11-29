@@ -130,8 +130,10 @@ def ensure_python(progress=None) -> Path:
 
 def _pip(py: Path, args: list, progress, label: str):
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
-    p = subprocess.Popen([str(py), "-m", "pip", "install", "--disable-pip-version-check", "--no-input"] + args,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, **kw)
+    from . import jobs
+    p = jobs.track(subprocess.Popen([str(py), "-m", "pip", "install", "--disable-pip-version-check", "--no-input"] + args,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+                         start_new_session=sys.platform != "win32", **kw))
     tail = []
     for line in p.stdout:
         line = line.strip()
@@ -142,7 +144,9 @@ def _pip(py: Path, args: list, progress, label: str):
             what = (m.group(2) or "").rsplit("/", 1)[-1][:60]
             size = re.search(r"\(([\d.]+ [kMG]B)\)", line)
             setup._say(progress, f"{label}: {m.group(1).lower()} {what}{' (' + size.group(1) + ')' if size else ''}")
-    if p.wait() != 0:
+    p.wait()
+    jobs.check()
+    if p.returncode != 0:
         raise ImageError(f"installing the song engine failed: {' '.join(tail[-3:])[:500]}")
 
 
@@ -188,8 +192,10 @@ def generate(tags: str, lyrics: str, duration: float = 90, seed: int | None = No
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     setup._say(progress, "starting the song engine")
     t0 = time.time()
-    p = subprocess.Popen([str(py), str(work / "worker.py"), str(work / "job.json")], cwd=str(work), env=env,
-                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, **kw)
+    from . import jobs
+    p = jobs.track(subprocess.Popen([str(py), str(work / "worker.py"), str(work / "job.json")], cwd=str(work), env=env,
+                                    stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+                                    start_new_session=sys.platform != "win32", **kw))
     tail, phase = [], "composing"
     for raw in p.stdout:
         for line in raw.replace("\r", "\n").splitlines():
@@ -208,7 +214,11 @@ def generate(tags: str, lyrics: str, duration: float = 90, seed: int | None = No
                 a, b = int(m.group(1)), int(m.group(2))
                 if 0 < b < 100_000:
                     setup._say(progress, f"{phase}: {a * 100 // b}%")
-    if p.wait() != 0:
+    p.wait()
+    if jobs.cancelled():
+        shutil.rmtree(work, ignore_errors=True)
+    jobs.check()
+    if p.returncode != 0:
         hint = " ".join(tail[-4:])
         if re.search(r"out of memory|CUDA error|cudaMalloc", hint, re.I):
             hint = "the GPU ran out of memory; try a shorter song or close other GPU apps. " + hint

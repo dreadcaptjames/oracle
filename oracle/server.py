@@ -9,7 +9,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
 from pathlib import Path
 
-from . import setup
+from . import jobs, setup
 from .core import Oracle
 from .pretty import kind, pretty
 
@@ -50,6 +50,8 @@ def make_handler(oracle):
                 st = {"llm": ready, "model": llm.model if llm else None, "web": oracle.web,
                       "solvers": [s.name for s in oracle.solvers]}
                 return self._send(200, json.dumps(st).encode(), "application/json")
+            if self.path.startswith("/api/upload/"):
+                return self._upload_file()
             if self.path.startswith("/api/video/file/"):
                 return self._video_file(self.path.rsplit("/", 1)[-1])
             if self.path.startswith("/api/audio/file/"):
@@ -70,6 +72,54 @@ def make_handler(oracle):
             self._send(404, b"not found", "text/plain")
 
         def do_POST(self):
+            if self.path == "/api/cancel":
+                n = jobs.cancel()
+                return self._send(200, json.dumps({"stopped": n}).encode(), "application/json")
+            jobs.begin()
+            try:
+                return self._post()
+            except jobs.Cancelled:
+                try:
+                    self._send(200, b'{"stopped": true}', "application/json")
+                except Exception:
+                    pass
+            finally:
+                jobs.end()
+
+        def _upload_file(self):
+            from urllib.parse import unquote
+            from . import attachments as att
+            parts = self.path.split("/")  # /api/upload/<id>/<name|thumb>
+            if len(parts) < 5:
+                return self._send(404, b"not found", "text/plain")
+            f = att.find(parts[3])
+            if not f:
+                return self._send(404, b"not found", "text/plain")
+            if unquote(parts[4]) == "thumb":
+                if att.kind_of(f.name) == "video":
+                    frames = att.video_frames(f, n=1)
+                    if frames:
+                        return self._send(200, frames[0][1].read_bytes(), "image/jpeg")
+                if att.kind_of(f.name) == "image":
+                    v = att.vision_image(f)
+                    return self._send(200, v.read_bytes(), "image/png" if v.suffix == ".png" else "image/jpeg")
+                return self._send(404, b"no preview", "text/plain")
+            import mimetypes
+            ctype = mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+            if ctype.startswith(("video/", "audio/")):
+                return self._ranged(f, ctype)
+            self._send(200, f.read_bytes(), ctype)
+
+        def _post(self):
+            if self.path == "/api/upload":
+                from urllib.parse import unquote
+                from . import attachments as att
+                try:
+                    n = int(self.headers.get("Content-Length", 0))
+                    info = att.save(unquote(self.headers.get("X-Filename", "file")), self.rfile, n)
+                except att.AttachmentError as e:
+                    return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                return self._send(200, json.dumps(info).encode(), "application/json")
             if self.path == "/api/setup":
                 start_setup(oracle)
                 return self._send(202, b"{}", "application/json")
@@ -86,13 +136,14 @@ def make_handler(oracle):
             try:
                 n = int(self.headers.get("Content-Length", 0))
                 body = json.loads(self.rfile.read(min(n, 100_000)))
-                q = body["question"].strip()[:5000]
+                q = body["question"].strip()[:20000]
                 web = body.get("web")
                 web = None if web is None else bool(web)
+                attach = [str(x)[:20] for x in body.get("attachments", [])][:12]
             except Exception:
                 return self._send(400, b'{"error":"bad request"}', "application/json")
             if self.path == "/api/stream":
-                return self._stream(q, web)
+                return self._stream(q, web, attach)
             with lock:
                 a = oracle.ask(q, web=web)
             self._send(200, json.dumps(result(q, a)).encode(), "application/json")
@@ -112,15 +163,15 @@ def make_handler(oracle):
                 return self._send(404, b"not found", "text/plain")
             return self._ranged(videogen.videos_dir() / name)
 
-        def _ranged(self, f):
+        def _ranged(self, f, ctype=None):
             """Serves media with HTTP range support so players can seek."""
             if not f.is_file():
                 return self._send(404, b"not found", "text/plain")
-            ctype = {".mp4": "video/mp4", ".jpg": "image/jpeg", ".mp3": "audio/mpeg", ".wav": "audio/wav",
-                     ".mid": "audio/midi"}[f.suffix]
+            ctype = ctype or {".mp4": "video/mp4", ".jpg": "image/jpeg", ".mp3": "audio/mpeg", ".wav": "audio/wav",
+                              ".mid": "audio/midi"}[f.suffix]
             size = f.stat().st_size
             m = re.match(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
-            if not m or ctype in ("image/jpeg", "audio/midi"):
+            if not m or not ctype.startswith(("video/", "audio/")) or ctype == "audio/midi":
                 return self._send(200, f.read_bytes(), ctype)
             start = int(m.group(1) or 0)
             end = min(int(m.group(2)) if m.group(2) else size - 1, size - 1)
@@ -160,6 +211,8 @@ def make_handler(oracle):
                             lyrics=(str(body["lyrics"])[:6000] if body.get("lyrics") else None),
                             duration=body.get("duration"), title=(str(body["title"])[:80] if body.get("title") else None))
                     self._event("answer", result(q, a))
+                except jobs.Cancelled:
+                    self._stopped()
                 except (BrokenPipeError, ConnectionResetError):
                     pass
                 return
@@ -203,6 +256,8 @@ def make_handler(oracle):
                         a = VideoSolver(oracle.llm).solve(q, on_status=lambda m: self._event("status", m),
                                                           init_image=str(init) if init else None)
                     self._event("answer", result(q, a))
+                except jobs.Cancelled:
+                    self._stopped()
                 except (BrokenPipeError, ConnectionResetError):
                     pass
                 return
@@ -242,6 +297,8 @@ def make_handler(oracle):
                                                 progress=lambda m: self._event("status", m))
                     self._event("image", {"file": img["path"].replace("\\", "/").rsplit("/", 1)[-1],
                                           "seed": img["seed"], "seconds": img["seconds"]})
+                except jobs.Cancelled:
+                    self._stopped()
                 except (BrokenPipeError, ConnectionResetError):
                     pass
                 except Exception as e:
@@ -284,11 +341,23 @@ def make_handler(oracle):
                 return self._send(404, b"not found", "text/plain")
             self._send(200, json.dumps(out).encode(), "application/json")
 
-        def _event(self, kind, data):
-            self.wfile.write(f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode())
-            self.wfile.flush()
+        def _stopped(self):
+            try:
+                self._event("stopped", {"message": "Stopped."})
+            except Exception:
+                pass
 
-        def _stream(self, q, web=None):
+        def _event(self, kind, data):
+            try:
+                self.wfile.write(f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode())
+                self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError):
+                job = jobs.current()
+                if job:  # nobody is listening any more: stop this request's work
+                    job.event.set()
+                raise jobs.Cancelled("the window disconnected")
+
+        def _stream(self, q, web=None, attach=None):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
@@ -296,8 +365,10 @@ def make_handler(oracle):
             try:
                 with lock:
                     a = oracle.ask(q, on_token=lambda t: self._event("token", t),
-                                   on_status=lambda m: self._event("status", m), web=web)
+                                   on_status=lambda m: self._event("status", m), web=web, attachments=attach)
                 self._event("answer", result(q, a))
+            except jobs.Cancelled:
+                self._stopped()
             except (BrokenPipeError, ConnectionResetError):
                 pass  # the browser went away
 

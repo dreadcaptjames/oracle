@@ -111,7 +111,7 @@ h1{font:400 clamp(1.8rem,4.2vw,2.8rem)/1.1 var(--display);letter-spacing:.55em;p
 .composer{flex-shrink:0;padding:.4rem 1rem max(1rem,env(safe-area-inset-bottom));
  background:linear-gradient(to top,var(--bg) 55%,transparent)}
 .box{position:relative;display:flex;align-items:flex-end;gap:.5rem;background:var(--card);border:1px solid var(--line);border-radius:calc(var(--radius) + .2rem);
- padding:.55rem .55rem .55rem 1.2rem;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:border-color .3s,box-shadow .3s}
+ padding:.55rem .55rem .55rem .55rem;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:border-color .3s,box-shadow .3s}
 .box:focus-within{border-color:color-mix(in srgb,var(--accent) 55%,transparent);box-shadow:0 0 0 .25rem color-mix(in srgb,var(--accent) 8%,transparent),0 0 2.5rem var(--glow)}
 textarea{flex:1;resize:none;background:none;border:none;outline:none;font:1.15rem/1.5 var(--body);padding:.45rem 0;max-height:40vh;min-height:2.6rem}
 textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
@@ -193,7 +193,7 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .dstatus{font:.82rem var(--sans);color:var(--dim);font-style:italic;min-height:1.2em;margin:.4rem 0}
 .dstatus:empty{display:none}
 .rationale{margin-top:.6rem}
-.toast{position:fixed;left:50%;bottom:6rem;transform:translateX(-50%);z-index:40;background:var(--card-solid);border:1px solid var(--line);
+.toast{position:fixed;left:50%;bottom:11rem;transform:translateX(-50%);z-index:40;background:var(--card-solid);border:1px solid var(--line);
  border-radius:.7rem;padding:.55rem 1rem;font:.82rem var(--sans);box-shadow:0 .5rem 2rem rgba(0,0,0,.4);max-width:90vw;overflow-wrap:anywhere;animation:rise .3s ease-out}
 .fullview{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;flex-direction:column}
 .fv-bar{display:flex;align-items:center;gap:.8rem;padding:.7rem 1rem;border-bottom:1px solid var(--line)}
@@ -218,6 +218,36 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .prompt-line b{color:var(--ink);font-weight:600}
 .lightbox{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.88);display:grid;place-items:center;cursor:zoom-out;padding:1.5rem}
 .lightbox img{max-width:100%;max-height:100%;border-radius:.5rem;box-shadow:0 1rem 4rem #000}
+
+/* attachments + stop */
+#attach{flex-shrink:0;width:2.6rem;height:2.6rem;border-radius:50%;border:1px solid transparent;background:none;color:var(--dim);
+ font-size:1.15rem;display:grid;place-items:center}
+#attach:hover{color:var(--accent);border-color:var(--line)}
+#go.stop{background:var(--bad);color:#fff;font-size:.95rem}
+#chips{display:flex;flex-wrap:wrap;gap:.45rem;margin:0 0 .45rem}
+#chips:empty{display:none}
+.chip-a{display:flex;align-items:center;gap:.45rem;max-width:16rem;background:var(--card-solid);border:1px solid var(--line);
+ border-radius:.7rem;padding:.25rem .35rem .25rem .25rem;font:.78rem/1.25 var(--sans);position:relative;overflow:hidden}
+.chip-a.error{border-color:color-mix(in srgb,var(--bad) 55%,transparent)}
+.chip-a .th{width:2.2rem;height:2.2rem;border-radius:.45rem;object-fit:cover;flex-shrink:0;display:grid;place-items:center;
+ background:color-mix(in srgb,var(--accent2) 14%,transparent);font-size:1.05rem}
+.chip-a .nm{min-width:0;display:flex;flex-direction:column}
+.chip-a .nm b{font-weight:500;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--ink)}
+.chip-a .nm span{color:var(--dim);font-size:.7rem}
+.chip-a.error .nm span{color:var(--bad)}
+.chip-a .x{flex-shrink:0;background:none;border:none;color:var(--dim);font-size:.9rem;width:1.5rem;height:1.5rem;border-radius:50%}
+.chip-a .x:hover{color:var(--ink);background:color-mix(in srgb,var(--ink) 10%,transparent)}
+.chip-a .bar{position:absolute;left:0;bottom:0;height:2px;background:linear-gradient(90deg,var(--accent2),var(--accent));transition:width .2s}
+.q-att{display:flex;flex-wrap:wrap;gap:.4rem;margin:-.2rem 0 .6rem}
+.q-att .chip-a{max-width:13rem}
+.q-att a.th-link{display:block;text-decoration:none;color:inherit}
+.q-att a.th-link:hover .chip-a{border-color:var(--accent)}
+#drop{position:fixed;inset:0;z-index:70;display:none;place-items:center;background:color-mix(in srgb,var(--bg) 78%,transparent);
+ backdrop-filter:blur(4px);pointer-events:none}
+#drop.on{display:grid}
+#drop div{border:2px dashed var(--accent);border-radius:1.4rem;padding:2.5rem 3.5rem;font:1.2rem var(--display);color:var(--accent);
+ background:var(--card-solid);text-align:center}
+#drop small{display:block;margin-top:.5rem;font:.8rem var(--sans);color:var(--dim)}
 
 /* music */
 .track{display:flex;gap:.9rem;align-items:center;margin:.3rem 0 .2rem}
@@ -316,6 +346,7 @@ aside.on{transform:none}
 <body>
 <canvas id="bg" aria-hidden="true"></canvas><div class="glow" aria-hidden="true"></div>
 <div class="scrim" id="scrim"></div>
+<div id="drop" aria-hidden="true"><div>Drop to attach<small>photos · videos · PDF, Word, text and code files</small></div></div>
 
 <aside id="side" aria-label="Past questions">
   <div class="panel-head"><h2>Past inquiries</h2><button class="iconbtn" data-close aria-label="Close">✕</button></div>
@@ -377,11 +408,14 @@ aside.on{transform:none}
 
   <footer class="composer"><div class="col">
     <div id="awaken" role="status" aria-live="polite"><span id="awtext"></span><div class="track indef" id="awtrack"><i id="awbar"></i></div></div>
+    <div id="chips" aria-label="Attachments"></div>
     <form id="f" class="box">
+      <button type="button" id="attach" aria-label="Attach photos, videos or files" title="Attach photos, videos or files (or drop / paste them)">📎</button>
+      <input type="file" id="file" multiple hidden>
       <textarea id="q" rows="1" placeholder="What do you seek to know?" aria-label="Your question" autofocus></textarea>
       <button id="go" type="submit" aria-label="Ask" disabled>✧</button>
     </form>
-    <div class="under"><span class="left"><button type="button" id="webtoggle" aria-pressed="true">🌐 web search on</button><span id="hint"></span></span><span class="keys"><kbd>Enter</kbd> ask · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · <kbd>↑</kbd> last question</span></div>
+    <div class="under"><span class="left"><button type="button" id="webtoggle" aria-pressed="true">🌐 web search on</button><span id="hint"></span></span><span class="keys"><kbd>Enter</kbd> ask · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · <kbd>Esc</kbd> stop</span></div>
   </div></footer>
  </div>
 </div>
@@ -423,7 +457,7 @@ addEventListener('keydown',e=>{
  if((e.ctrlKey||e.metaKey)&&['=','+','-','_','0'].includes(e.key)){e.preventDefault();
   set('scale',e.key==='0'?1:clampScale(S.scale+(e.key==='-'||e.key==='_'?-.1:.1)))}
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();q.focus()}
- if(e.key==='Escape')closePanels();});
+ if(e.key==='Escape'){if(document.querySelector('aside.on,#settings.on'))closePanels();else if(busy)stop()}});
 addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();set('scale',clampScale(S.scale+(e.deltaY<0?.05:-.05)))}},{passive:false});
 
 /* panels */
@@ -489,8 +523,8 @@ function md(text){
 document.addEventListener('click',e=>{const b=e.target.closest('.cp');if(!b)return;
  navigator.clipboard.writeText(b.closest('.code').querySelector('pre').innerText);b.textContent='copied';setTimeout(()=>b.textContent='copy',1200)});
 const TONE={proven:'k-good',probable:'k-good',tested:'k-good',checked:'k-good',likely:'k-warn',untested:'k-warn',draft:'k-warn',issues:'k-warn',failing:'k-bad',unknown:'k-bad'};
-Object.assign(LABEL,{song:'SONG',composed:'COMPOSED',checked:'DESIGN CHECKED',issues:'NEEDS REVIEW',draft:'CHECKING',sourced:'SOURCED',image:'IMAGE',video:'VIDEO'});
-TONE.video='k-good';TONE.song='k-good';TONE.composed='k-good';
+Object.assign(LABEL,{stopped:'STOPPED',vision:'SEEN',read:'FROM YOUR FILES',song:'SONG',composed:'COMPOSED',checked:'DESIGN CHECKED',issues:'NEEDS REVIEW',draft:'CHECKING',sourced:'SOURCED',image:'IMAGE',video:'VIDEO'});
+TONE.video='k-good';TONE.stopped='k-warn';TONE.vision='k-warn';TONE.read='k-warn';TONE.song='k-good';TONE.composed='k-good';
 TONE.image='k-good';
 TONE.sourced='k-good';
 
@@ -507,19 +541,21 @@ const HINTS=[[/\b(make|compose|write|create|generate|produce|give me)\b.{0,60}\b
 [/^[\d\s+\-*/^().%!]+$|times|plus|minus|choose|percent/i,"exact arithmetic"]];
 for(const e of EXAMPLES){const b=document.createElement('button');b.className='chip';b.textContent=e;b.onclick=()=>ask(e);$('#ex').append(b)}
 function grow(){q.style.height='auto';q.style.height=q.scrollHeight+'px'}
-q.addEventListener('input',()=>{grow();const v=q.value.trim();$('#go').disabled=!v||busy;
+q.addEventListener('input',()=>{grow();const v=q.value.trim();setGo();
  const h=HINTS.find(([r])=>r.test(v));$('#hint').textContent=v?'⟡ '+(h?h[1]:'open reasoning (local model)'):''});
 q.addEventListener('keydown',e=>{
  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();ask()}
  if(e.key==='ArrowUp'&&!q.value){const h=load()[0];if(h){e.preventDefault();q.value=h.question;grow();q.dispatchEvent(new Event('input'))}}});
-$('#f').onsubmit=e=>{e.preventDefault();ask()};
+$('#f').onsubmit=e=>{e.preventDefault();busy?stop():ask()};
 
 /* =========================================================== cards */
 const nearBottom=()=>scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight<120;
 const toBottom=(force)=>{if(force||nearBottom())scroller.scrollTop=scroller.scrollHeight};
-function newCard(question){const d=document.createElement('article');d.className='card enter pending';
+function attRow(list){if(!list||!list.length)return'';
+ return `<div class="q-att">${list.map(a=>`<a class="th-link" href="${esc(a.url)}" target="_blank" rel="noopener">${chipHTML(Object.assign({state:'ready',supported:true},a),false)}</a>`).join('')}</div>`}
+function newCard(question,list){const d=document.createElement('article');d.className='card enter pending';
  d.addEventListener('animationend',()=>d.classList.remove('enter'),{once:true});
- d.innerHTML=`<div class="q">${esc(question)}</div><div class="answer-text">consulting the exact engines</div><div class="stream"></div>`;
+ d.innerHTML=`<div class="q">${esc(question)}</div>${attRow(list)}<div class="answer-text">consulting the exact engines</div><div class="stream"></div>`;
  return d}
 function fill(d,r){
  const isImage=r.format==='image',isVideo=r.format==='video',isAudio=r.format==='audio';
@@ -528,7 +564,7 @@ function fill(d,r){
  const label=(LABEL[k]||k.toUpperCase())+(r.meta&&r.meta.tests?` · ${r.meta.tests}`:'');
  const long=!isMd&&r.answer.length>140;
  d.className='card '+(TONE[k]||'k-warn')+' '+k+(long?' long':'');
- d.innerHTML=`<div class="q">${esc(r.question)}</div>`+
+ d.innerHTML=`<div class="q">${esc(r.question)}</div>${attRow(r.meta&&r.meta.attachments)}`+
   (isAudio?'<div class="aud-slot"></div>':isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
   `<div class="meta"><span class="badge">${esc(label)}</span><span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
    <span>${Math.round(r.confidence*100)}% · ${esc(r.solver)}</span><span class="sp"></span>
@@ -694,8 +730,9 @@ async function designFlow(d,r,setStatus){
   trace.push(`Round ${round}: ${qa.passed}/${qa.total} design checks passed`+(qa.issues.length?'\n'+qa.issues.map(i=>'✗ '+i).join('\n'):''));
   r.meta=Object.assign({},r.meta,{html,checks:qa});fillDesign(d,r);
   if(!qa.issues.length||round===MAX)break;
+  if(ctrl&&ctrl.signal.aborted){trace.push('Stopped by you before the next repair.');break}
   setStatus(`${qa.issues.length} problem${qa.issues.length>1?'s':''} found; repairing (round ${round+1} of ${MAX})`);
-  const fx=await fetch('/api/design/fix',{method:'POST',headers:{'Content-Type':'application/json'},
+  const fx=await fetch('/api/design/fix',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl&&ctrl.signal,
    body:JSON.stringify({question:r.question,html,issues:qa.issues})}).then(x=>x.json()).catch(()=>({changed:false}));
   if(!fx.changed){trace.push('The model returned no changes; stopping.');break}
   html=fx.html;if(fx.notes)trace.push('Fixes: '+fx.notes)}
@@ -725,18 +762,19 @@ function fillImage(d,r){
  d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(m.prompt);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy prompt',1200)};
  slot.querySelector('.vary').onclick=()=>vary(d,r,2)}
 async function vary(d,r,n){
- if(busy)return;busy=true;document.body.classList.add('thinking');d._pending=n;
+ if(busy)return;setBusy(true);document.body.classList.add('thinking');d._pending=n;
  for(let k=0;k<n;k++){d._painting='painting…';d._pending=n-k;fillImage(d,r);
-  const res=await fetch('/api/image/generate',{method:'POST',headers:{'Content-Type':'application/json'},
-   body:JSON.stringify({prompt:r.meta.prompt,negative:r.meta.negative,width:r.meta.width,height:r.meta.height})});
+  if(ctrl.signal.aborted)break;
+  let res;try{res=await fetch('/api/image/generate',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
+   body:JSON.stringify({prompt:r.meta.prompt,negative:r.meta.negative,width:r.meta.width,height:r.meta.height})})}catch(e){break}
   const rd=res.body.getReader(),dec=new TextDecoder();let buf='',got=null,err=null;
   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
    while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
     const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
     if(ev==='status'){d._painting=data;const sp=d.querySelector('.painting span');if(sp)sp.textContent=data}
     else if(ev==='image')got=data;else if(ev==='error')err=data}}
-  if(got)r.meta.images.push(got);else{toast('Variation failed: '+(err||'unknown error'));break}}
- d._painting=null;d._pending=0;fillImage(d,r);updateHist(r);busy=false;document.body.classList.remove('thinking')}
+  if(got)r.meta.images.push(got);else{if(!ctrl.signal.aborted)toast('Variation failed: '+(err||'unknown error'));break}}
+ d._painting=null;d._pending=0;fillImage(d,r);updateHist(r);setBusy(false);document.body.classList.remove('thinking')}
 function fillAudio(d,r){
  const m=r.meta,au=m.audio,slot=d.querySelector('.aud-slot'),url=x=>'/api/audio/file/'+encodeURIComponent(au.base+'.'+x);
  const fmt=t=>`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
@@ -785,44 +823,103 @@ function fillVideo(d,r){
 /* A new answer card fed by a streaming endpoint (animate, another take). */
 async function streamCard(url,body,label){
  if(busy)return toast('ORACLE is still working on the last request');
- busy=true;$('#go').disabled=true;document.body.classList.add('asked','thinking');
+ setBusy(true);document.body.classList.add('asked','thinking');
  const d=newCard(label);feed.append(d);toBottom(true);const st=d.querySelector('.answer-text');let final=null;
- try{const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+ try{const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:ctrl.signal});
   const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
    while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
     const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
-    if(ev==='status')st.textContent=data;else if(ev==='answer')final=data}}
-  if(!final)throw new Error('no answer');fill(d,final);save(final)}
- catch(e){fill(d,{question:label,answer:'That did not work: '+e.message,kind:'unknown',confidence:0,solver:'video',reasoning:[]})}
- document.body.classList.remove('thinking');busy=false;toBottom();q.dispatchEvent(new Event('input'))}
+    if(ev==='status')st.textContent=data;else if(ev==='answer')final=data;else if(ev==='stopped')final=stoppedCard(label)}}
+  if(!final)throw new Error('no answer');fill(d,final);if(final.kind!=='stopped')save(final)}
+ catch(e){fill(d,e.name==='AbortError'?stoppedCard(label):{question:label,answer:'That did not work: '+e.message,kind:'unknown',confidence:0,solver:'error',reasoning:[]})}
+ document.body.classList.remove('thinking');setBusy(false);toBottom();q.dispatchEvent(new Event('input'))}
 function updateHist(r){const h=load(),i=h.findIndex(x=>x.question===r.question&&x.meta&&x.meta.images&&r.meta.images&&x.meta.images[0].file===r.meta.images[0].file);
  if(i>=0){h[i]=r;localStorage.setItem(KEY,JSON.stringify(h))}}
 
-let busy=false;
+/* =========================================================== stop */
+let busy=false,ctrl=null;
+function setBusy(on){busy=on;if(on)ctrl=new AbortController();setGo()}
+function setGo(){const b=$('#go');
+ if(busy){b.textContent='■';b.classList.add('stop');b.disabled=false;b.setAttribute('aria-label','Stop');b.title='Stop (Esc)'}
+ else{b.textContent='✧';b.classList.remove('stop');b.setAttribute('aria-label','Ask');b.title='';
+  b.disabled=!(q.value.trim()||readyAtts().length)||uploading()}}
+function stop(){if(!busy)return;fetch('/api/cancel',{method:'POST'}).catch(()=>{});if(ctrl)ctrl.abort();toast('Stopped')}
+const stoppedCard=(question,thought,atts)=>({question,answer:'Stopped.',kind:'stopped',confidence:0,solver:'stopped by you',
+ reasoning:thought?['What had been written before you stopped:\n'+thought]:[],meta:{kind:'stopped',attachments:atts||[]}});
+
+/* =========================================================== attachments */
+let atts=[];
+const ICON={image:'🖼',video:'🎬',document:'📄',audio:'🎵',other:'📎'};
+const kindOf=n=>{const e=(n.match(/\.[^.]+$/)||[''])[0].toLowerCase();
+ return /^\.(png|jpe?g|webp|gif|bmp|tiff?)$/.test(e)?'image':/^\.(mp4|mov|webm|mkv|avi|m4v|wmv)$/.test(e)?'video':
+  /^\.(mp3|wav|m4a|ogg|flac|aac|opus|wma)$/.test(e)?'audio':
+  /^\.(pdf|docx|txt|md|markdown|csv|tsv|json|jsonl|xml|ya?ml|toml|ini|cfg|log|html?|s?css|jsx?|tsx?|py|ipynb|java|kt|c|h|cpp|hpp|cc|cs|go|rs|rb|php|swift|sh|bash|ps1|bat|sql|r|lua|dart|vue|svelte|tex|srt|vtt|rtf)$/.test(e)?'document':'other'};
+const size=b=>b<1024?b+' B':b<1048576?(b/1024).toFixed(0)+' KB':(b/1048576).toFixed(1)+' MB';
+const readyAtts=()=>atts.filter(a=>a.state==='ready'&&a.supported);
+const uploading=()=>atts.some(a=>a.state==='uploading');
+function chipHTML(a,removable){
+ const th=a.kind==='image'&&(a.preview||a.url)?`<img class="th" src="${esc(a.preview||'/api/upload/'+a.id+'/thumb')}" alt="">`:
+  a.kind==='video'&&a.id?`<img class="th" src="/api/upload/${a.id}/thumb" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'th',textContent:'🎬'}))">`:
+  `<span class="th">${ICON[a.kind]||'📎'}</span>`;
+ const sub=a.state==='uploading'?`uploading ${Math.round((a.pct||0)*100)}%`:a.state==='error'?esc(a.error||'upload failed'):
+  a.kind==='audio'?'audio isn\'t understood yet':a.kind==='other'?'can\'t read this type':size(a.size||0);
+ return `<div class="chip-a ${a.state==='error'||!a.supported&&a.state==='ready'?'error':''}" title="${esc(a.name)}">${th}
+  <span class="nm"><b>${esc(a.name)}</b><span>${sub}</span></span>${removable?`<button type="button" class="x" aria-label="Remove ${esc(a.name)}">✕</button>`:''}
+  ${a.state==='uploading'?`<i class="bar" style="width:${Math.round((a.pct||0)*100)}%"></i>`:''}</div>`}
+function renderChips(){const box=$('#chips');box.innerHTML=atts.map(a=>chipHTML(a,true)).join('');
+ box.querySelectorAll('.x').forEach((b,i)=>b.onclick=()=>{const a=atts[i];if(a.xhr&&a.state==='uploading')a.xhr.abort();
+  if(a.preview)URL.revokeObjectURL(a.preview);atts.splice(i,1);renderChips()});setGo()}
+function addFiles(files){
+ for(const f of files){const a={name:f.name,kind:kindOf(f.name),size:f.size,state:'uploading',pct:0,supported:true,
+   preview:/^image\//.test(f.type)?URL.createObjectURL(f):null};
+  if(f.size>512*1048576){a.state='error';a.error='larger than 512 MB';atts.push(a);continue}
+  const x=new XMLHttpRequest();a.xhr=x;x.open('POST','/api/upload');x.setRequestHeader('X-Filename',encodeURIComponent(f.name));
+  x.upload.onprogress=e=>{if(e.lengthComputable){a.pct=e.loaded/e.total;renderChips()}};
+  x.onload=()=>{try{const o=JSON.parse(x.responseText);if(x.status===200){Object.assign(a,o,{state:'ready'})}else{a.state='error';a.error=o.error}}
+   catch(e){a.state='error';a.error='upload failed'}renderChips()};
+  x.onerror=()=>{a.state='error';a.error='upload failed';renderChips()};
+  x.send(f);atts.push(a)}
+ renderChips();q.focus()}
+$('#attach').onclick=()=>$('#file').click();
+$('#file').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
+q.addEventListener('paste',e=>{const fs=[...(e.clipboardData&&e.clipboardData.files||[])];
+ if(fs.length){e.preventDefault();addFiles(fs.map((f,i)=>f.name&&f.name!=='image.png'?f:new File([f],`pasted-${Date.now()}-${i}.png`,{type:f.type})))}});
+let dragDepth=0;
+addEventListener('dragenter',e=>{if([...e.dataTransfer.types].includes('Files')){dragDepth++;$('#drop').classList.add('on')}});
+addEventListener('dragleave',()=>{if(--dragDepth<=0){dragDepth=0;$('#drop').classList.remove('on')}});
+addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files'))e.preventDefault()});
+addEventListener('drop',e=>{if(!e.dataTransfer.files.length)return;e.preventDefault();dragDepth=0;$('#drop').classList.remove('on');addFiles([...e.dataTransfer.files])});
+
 async function ask(text){
- const question=(text??q.value).trim();if(!question||busy)return;
- busy=true;$('#go').disabled=true;q.value='';grow();$('#hint').textContent='';
+ const question=(text??q.value).trim(),sending=text==null?readyAtts():[];
+ if(busy||uploading()||(!question&&!sending.length))return;
+ const attMeta=sending.map(a=>({id:a.id,name:a.name,kind:a.kind,url:a.url,size:a.size}));
+ if(text==null){atts.forEach(a=>a.preview&&URL.revokeObjectURL(a.preview));atts=[];renderChips()}
+ setBusy(true);q.value='';grow();$('#hint').textContent='';
  document.body.classList.add('asked','thinking');
- const d=newCard(question);feed.append(d);toBottom(true);
+ const d=newCard(question||'(attachments)',attMeta);feed.append(d);toBottom(true);
  const status=d.querySelector('.answer-text'),stream=d.querySelector('.stream');let thought='',final=null;
  try{
-  const res=await fetch('/api/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question,web:S.web!=='off'})});
+  const res=await fetch('/api/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
+   body:JSON.stringify({question,web:S.web!=='off',attachments:attMeta.map(a=>a.id)})});
   const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
    let i;while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
     const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
     if(ev==='token'){thought+=data;stream.classList.add('on');stream.innerHTML=esc(thought)+'<span class="cur"></span>';stream.scrollTop=stream.scrollHeight;toBottom()}
     else if(ev==='status'){status.textContent=data}
-    else if(ev==='answer'){final=data}}}
+    else if(ev==='answer'){final=data}
+    else if(ev==='stopped'){final=stoppedCard(question,thought,attMeta)}}}
   if(!final)throw new Error('no answer');
   if(thought&&final.kind==='likely'&&!final.reasoning.length)final.reasoning=[thought];
   if(final.format==='design'&&final.meta&&final.meta.kind==='draft'){
    fill(d,final);const st=()=>d.querySelector('.dstatus');
    final=await designFlow(d,final,m=>{const e=st();if(e)e.textContent=m})}
-  fill(d,final);save(final)}
- catch(e){fill(d,{question,answer:'The oracle could not be reached. Is ORACLE still running?',kind:'unknown',confidence:0,solver:'connection',reasoning:[]})}
- document.body.classList.remove('thinking');busy=false;toBottom();q.focus();q.dispatchEvent(new Event('input'))}
+  fill(d,final);if(final.kind!=='stopped')save(final)}
+ catch(e){fill(d,e.name==='AbortError'?stoppedCard(question,thought,attMeta):
+  {question,answer:'The oracle could not be reached. Is ORACLE still running?',kind:'unknown',confidence:0,solver:'connection',reasoning:[]})}
+ document.body.classList.remove('thinking');setBusy(false);toBottom();q.focus();q.dispatchEvent(new Event('input'))}
 
 /* =========================================================== history */
 const KEY='oracle.history';

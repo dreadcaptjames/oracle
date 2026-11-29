@@ -73,18 +73,31 @@ class ImageSolver:
             pass
         return base
 
-    def solve(self, question, on_status=None) -> Answer:
+    def solve(self, question, on_status=None, init_image=None) -> Answer:
         say = on_status or (lambda m: None)
         say("writing a detailed image prompt")
         p = self.write_prompt(question)
         shape = shape_of(question) or p["shape"]
         w, h = SIZES.get(shape, SIZES["square"])
+        strength = 0.6
+        if init_image:  # keep the picture's own shape, and the user's sense of how far to go
+            from ..videogen import probe
+            info = probe(__import__("pathlib").Path(init_image))
+            if info.get("width") and info.get("height"):
+                ar = info["width"] / info["height"]
+                w, h = min(SIZES.values(), key=lambda s: abs(s[0] / s[1] - ar))
+            ql = question.lower()
+            strength = 0.4 if re.search(r"\b(subtle|slight|light|gently|a bit|touch up)\b", ql) else \
+                0.8 if re.search(r"\b(completely|totally|dramatic|very different|reimagine)\b", ql) else 0.6
         g = imagegen.gpu()
         trace = [f"Image model: {imagegen.MODEL['name']} · {w}×{h} · on {g.get('name')}",
                  ("Prompt written by the language model:\n" if p["expanded"] else "Prompt (taken from your request):\n")
                  + p["prompt"], "Avoiding: " + p["negative"]]
+        if init_image:
+            trace.append(f"Restyling your picture (strength {strength}: 0 keeps it, 1 ignores it)")
         try:
-            img = imagegen.generate(p["prompt"], p["negative"], w, h, progress=on_status)
+            img = imagegen.generate(p["prompt"], p["negative"], w, h, progress=on_status,
+                                    init_image=init_image, strength=strength)
         except Exception as e:
             return Answer(f"I couldn't paint that: {e}", "image", 0.0, trace, meta={"kind": "unknown"})
         trace.append(f"Painted in {img['seconds']} s (seed {img['seed']}).")

@@ -163,8 +163,9 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
     setup._say(progress, "filming: loading the video model (this takes a minute)")
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     t0 = time.time()
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
-                         cwd=str(work), **kw)
+    from . import jobs
+    p = jobs.track(subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+                                    cwd=str(work), start_new_session=sys.platform != "win32", **kw))
     tail = []
     try:
         for line in p.stdout:
@@ -181,6 +182,9 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
             elif "decod" in line.lower():
                 setup._say(progress, "filming: decoding the frames")
         p.wait(timeout=3600)
+        if jobs.cancelled():
+            shutil.rmtree(work, ignore_errors=True)
+        jobs.check()
     except subprocess.TimeoutExpired:
         p.kill()
         raise ImageError("the video took longer than an hour")

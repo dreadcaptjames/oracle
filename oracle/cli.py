@@ -160,10 +160,10 @@ def show(a, silent=False, reasoning=True):
     print()
 
 
-def ask_live(o, q, silent, live):
+def ask_live(o, q, silent, live, attached=None):
     """Ask, streaming model thoughts to the terminal as they arrive."""
     if not live:
-        return o.ask(q, on_status=lambda m: print(f"  ✧ {m}", file=sys.stderr) if not silent else None)
+        return o.ask(q, attachments=attached, on_status=lambda m: print(f"  ✧ {m}", file=sys.stderr) if not silent else None)
     state = {"col": 0, "streamed": False}
 
     def status(m):
@@ -187,7 +187,7 @@ def ask_live(o, q, silent, live):
                 print(c(DIM, ch), end=""); state["col"] += 1
         sys.stdout.flush()
 
-    a = o.ask(q, on_token=token, on_status=status)
+    a = o.ask(q, on_token=token, on_status=status, attachments=attached)
     if state["col"] or state.get("bar"):
         print()
     a._streamed = state["streamed"]
@@ -257,13 +257,23 @@ def main(argv=None):
     p.add_argument("-s", "--silent", action="store_true", help="print only the answer")
     p.add_argument("--no-llm", action="store_true", help="symbolic solvers only")
     p.add_argument("--no-web", action="store_true", help="never search the web")
+    p.add_argument("-a", "--attach", action="append", default=[], metavar="FILE",
+                   help="attach a photo, video or document (repeatable)")
     p.add_argument("-m", "--model", help="Ollama model (default $ORACLE_MODEL or llama3.1)")
     p.add_argument("-n", "--samples", type=int, default=3, help="self-consistency samples")
     a = p.parse_args(argv)
     o = Oracle(use_llm=not a.no_llm, llm_model=a.model, samples=a.samples, web=False if a.no_web else None)
-    if a.question:
+    attached = []
+    for path in a.attach:
+        from . import attachments as att
+        with open(path, "rb") as fh:
+            info = att.save(os.path.basename(path), fh, os.path.getsize(path))
+        attached.append(info["id"])
+        if not a.silent:
+            print(c(DIM, f"  📎 {info['name']} ({info['kind']})"))
+    if a.question or attached:
         live = sys.stdout.isatty() and not a.silent
-        ans = ask_live(o, " ".join(a.question), a.silent, live)
+        ans = ask_live(o, " ".join(a.question), a.silent, live, attached)
         show(ans, a.silent, reasoning=not getattr(ans, "_streamed", False)); return 0
     from .setup import install_exit_handlers
     install_exit_handlers()

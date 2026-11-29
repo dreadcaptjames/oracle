@@ -48,6 +48,8 @@ def data_dir() -> Path:
 
 
 def _say(progress, msg):
+    from . import jobs
+    jobs.check()  # every progress message is a chance to stop
     if progress:
         progress(msg)
 
@@ -275,6 +277,11 @@ def recommended_model() -> str:
     if ram >= 12:
         return "llama3.1:8b"
     return "llama3.2:3b"
+
+
+def recommended_vision_model() -> str:
+    """Model that can look at pictures, sized to this machine's memory."""
+    return "qwen2.5vl:7b" if total_ram_gb() >= 12 else "qwen2.5vl:3b"
 
 
 def recommended_code_model() -> str:

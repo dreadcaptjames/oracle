@@ -29,16 +29,21 @@ class LocalLLMSolver(Solver):
         self.samples = max(1, samples)
         self.host = (host or os.environ.get("OLLAMA_HOST", "http://localhost:11434")).rstrip("/")
 
-    def generate(self, prompt, system=SYSTEM, model=None, temperature=0.2, on_token=None):
-        """One completion from the local model; streams tokens to on_token if given."""
-        return self._gen(prompt, temperature, on_token, system=system, model=model)
+    def generate(self, prompt, system=SYSTEM, model=None, temperature=0.2, on_token=None, images=None):
+        """One completion from the local model; streams tokens to on_token if given.
+        images: image file paths for a vision model."""
+        return self._gen(prompt, temperature, on_token, system=system, model=model, images=images)
 
-    def _gen(self, prompt, temperature, on_token=None, system=SYSTEM, model=None):
+    def _gen(self, prompt, temperature, on_token=None, system=SYSTEM, model=None, images=None):
         import datetime
         system = f"Today's date is {datetime.date.today():%A, %d %B %Y}.\n" + system
-        body = json.dumps({"model": model or self.model, "system": system, "prompt": prompt,
-                           "stream": on_token is not None,
-                           "options": {"temperature": temperature, "num_ctx": 8192}}).encode()
+        payload = {"model": model or self.model, "system": system, "prompt": prompt,
+                   "stream": on_token is not None,
+                   "options": {"temperature": temperature, "num_ctx": 16384 if images or len(prompt) > 12000 else 8192}}
+        if images:
+            import base64
+            payload["images"] = [base64.b64encode(open(p, "rb").read()).decode() for p in images]
+        body = json.dumps(payload).encode()
         req = urllib.request.Request(f"{self.host}/api/generate", body, {"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=300) as r:
             if on_token is None:
@@ -49,6 +54,8 @@ class LocalLLMSolver(Solver):
                     continue
                 chunk = json.loads(line)
                 tok = chunk.get("response", "")
+                from .. import jobs
+                jobs.check()
                 if tok:
                     parts.append(tok); on_token(tok)
                 if chunk.get("done"):
@@ -72,7 +79,9 @@ class LocalLLMSolver(Solver):
             prompt += f"\n\n(A symbolic engine tentatively suggests: {hint.answer}. Verify independently.)"
         outs, finals = [], []
         status = on_status or (lambda m: None)
+        from .. import jobs
         for i in range(self.samples):
+            jobs.check()
             status(f"reasoning with {self.model}" if i == 0 else
                    f"cross-checking: independent line of reasoning {i + 1} of {self.samples}")
             try:

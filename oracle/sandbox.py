@@ -228,7 +228,8 @@ def run_python(solution: str, tests: str | None = None, timeout: float = 10.0) -
         else:
             kw["preexec_fn"] = _limits(int(timeout) + 1)
             kw["start_new_session"] = True
-        p = subprocess.Popen(interpreter() + [os.path.join(tmp, "harness.py"), result_path], **kw)
+        from . import jobs
+        p = jobs.track(subprocess.Popen(interpreter() + [os.path.join(tmp, "harness.py"), result_path], **kw))
         timed_out = False
         try:
             _, err = p.communicate(timeout=timeout)
@@ -236,6 +237,7 @@ def run_python(solution: str, tests: str | None = None, timeout: float = 10.0) -
             timed_out = True
             _kill_tree(p)
             err = b""
+        jobs.check()
         report = {"compiled": False, "load_error": None, "tests": [], "stdout": ""}
         if os.path.exists(result_path) and os.path.getsize(result_path):
             with open(result_path, encoding="utf-8") as f:

@@ -223,7 +223,7 @@ def free_gpu_memory():
 
 
 def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, height: int = 1024,
-             seed: int | None = None, progress=None) -> dict:
+             seed: int | None = None, progress=None, init_image: str | None = None, strength: float = 0.6) -> dict:
     """Paint one image. Returns {path, seed, seconds}."""
     binary = ensure_runtime(progress)
     model, vae = ensure_model(progress)
@@ -239,11 +239,16 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
         cmd += ["--sampling-method", MODEL["sampler"]]
     if "--vae-tiling" in helptext:
         cmd += ["--vae-tiling"]  # keeps the final decode within 8 GB cards
+    if init_image:  # restyle an existing picture: strength 0 keeps it, 1 ignores it
+        if "--strength" not in helptext:
+            raise ImageError("this build of the image engine can't restyle pictures")
+        cmd += ["-i", str(init_image), "--strength", f"{max(0.15, min(float(strength), 0.95)):.2f}"]
     setup._say(progress, "painting: loading the image model")
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     t0 = time.time()
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
-                         cwd=str(binary.parent), **kw)
+    from . import jobs
+    p = jobs.track(subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+                                    cwd=str(binary.parent), start_new_session=sys.platform != "win32", **kw))
     tail = []
     try:
         for line in p.stdout:
@@ -258,6 +263,7 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
             elif "decod" in line.lower():
                 setup._say(progress, "painting: decoding the image")
         p.wait(timeout=900)
+        jobs.check()
     except subprocess.TimeoutExpired:
         p.kill()
         raise ImageError("the image engine took longer than 15 minutes")

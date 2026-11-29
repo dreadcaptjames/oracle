@@ -160,6 +160,29 @@ Python, PyTorch for your GPU, ACE-Step) and fetches its model, several GB in tot
 with progress shown; nothing else on your computer is touched. Download locations can be
 corrected without a new release via `music/song-engine.json`.
 
+## Attachments
+Add photos, videos and files to a question with **📎**, by dragging them onto the window,
+or by pasting (Ctrl+V). Each shows as a chip you can remove before asking.
+
+| Attach | Ask | ORACLE |
+|---|---|---|
+| a photo or screenshot | "what does this say?", "what's wrong with this chart?" | looks at it with a local vision model (Qwen2.5-VL, fetched on first use) |
+| a photo | "turn this into a watercolor painting", "make it cyberpunk" | restyles it with the image engine, keeping its composition ("subtle" or "completely" change how far) |
+| a photo | "animate this" | turns it into a short video |
+| a screenshot | "design a page like this" | describes it with the vision model, then builds it with the design engine |
+| a video | "what happens in this video?" | samples 6 frames across the clip for the vision model |
+| PDF, Word, text, CSV, JSON, code… | "summarise this", "what changed in Q2?" | reads them and answers with citations (file, page) |
+| code files | "fix the bug", "refactor this" | the coding engine works on them and tests the result |
+
+Audio isn't understood yet (it's flagged and skipped). Files up to 512 MB; up to ~120,000
+characters of document text are read per question. From the terminal: `oracle -a report.pdf
+"summarise this"` (repeat `-a` for more files).
+
+## Stopping
+While ORACLE works, the send button becomes **■ Stop** (or press **Esc**). Stopping kills
+whatever is running (image, video and song engines, the code sandbox, downloads) and cuts
+off the model mid-answer; the card keeps what had been written so far.
+
 ## Web search
 Open questions search the web first, so answers can cover recent events and specifics a
 local model doesn't know. ORACLE searches DuckDuckGo (falling back to Wikipedia; neither
