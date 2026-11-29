@@ -18,7 +18,7 @@ oracle serve            # opens http://127.0.0.1:7777 in your browser
 ```
 A dark, starlit interface: one question box, answers marked **PROVEN** (exact solver) or
 **LIKELY** (local model), a confidence bar, folding step-by-step reasoning, readable math
-(x², √π, ∞), live hints showing which engine will handle your question, and saved history.
+(x², √π, ∞), the model's reasoning streamed live as it thinks, live hints showing which engine will handle your question, and saved history.
 It only listens on your own machine and needs no extra packages.
 
 ![ORACLE in the browser](docs/answers.png)

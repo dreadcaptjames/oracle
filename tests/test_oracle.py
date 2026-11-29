@@ -28,3 +28,17 @@ def test_units(): assert ask("how many feet in a mile") == "1 mile = 5280 feet"
 def test_temp(): assert ask("100 C to F") == "100 °C = 212 °F"
 def test_unknown_individual(): assert ask("All dogs are animals. Is Rex a dog?").startswith("Cannot")
 def test_csp_caret(): assert ask("find a, b, c between 1 and 5 such that a^2 + b^2 == c^2 and a < b") == "a=3, b=4, c=5"
+
+
+def test_streaming_hooks():
+    from oracle.core import Answer
+    class FakeLLM:
+        def solve(self, q, hint=None, on_token=None, on_status=None):
+            on_status("thinking"); [on_token(t) for t in ("Par", "is")]
+            return Answer("Paris", "local-llm:fake", 0.8, [])
+    o = Oracle(use_llm=False); o.llm = FakeLLM()
+    toks, notes = [], []
+    a = o.ask("capital of France?", on_token=toks.append, on_status=notes.append)
+    assert a.answer == "Paris" and "".join(toks) == "Paris" and "thinking" in notes
+    # exact engines answer without consulting the model
+    toks.clear(); assert o.ask("2+2", on_token=toks.append).answer == "4" and not toks

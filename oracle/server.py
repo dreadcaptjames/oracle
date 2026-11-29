@@ -34,21 +34,43 @@ def make_handler(oracle):
             self._send(404, b"not found", "text/plain")
 
         def do_POST(self):
-            if self.path != "/api/ask":
+            if self.path not in ("/api/ask", "/api/stream"):
                 return self._send(404, b"not found", "text/plain")
             try:
                 n = int(self.headers.get("Content-Length", 0))
                 q = json.loads(self.rfile.read(min(n, 100_000)))["question"].strip()[:5000]
             except Exception:
                 return self._send(400, b'{"error":"bad request"}', "application/json")
+            if self.path == "/api/stream":
+                return self._stream(q)
             with lock:
                 a = oracle.ask(q)
-            body = {"question": q, "answer": pretty(a.answer), "raw": a.answer, "solver": a.solver,
-                    "confidence": a.confidence, "kind": kind(a),
-                    "reasoning": [pretty(str(r)) for r in a.reasoning]}
-            self._send(200, json.dumps(body).encode(), "application/json")
+            self._send(200, json.dumps(result(q, a)).encode(), "application/json")
+
+        def _event(self, kind, data):
+            self.wfile.write(f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode())
+            self.wfile.flush()
+
+        def _stream(self, q):
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            try:
+                with lock:
+                    a = oracle.ask(q, on_token=lambda t: self._event("token", t),
+                                   on_status=lambda m: self._event("status", m))
+                self._event("answer", result(q, a))
+            except (BrokenPipeError, ConnectionResetError):
+                pass  # the browser went away
 
     return H
+
+
+def result(q, a):
+    return {"question": q, "answer": pretty(a.answer), "raw": a.answer, "solver": a.solver,
+            "confidence": a.confidence, "kind": kind(a),
+            "reasoning": [pretty(str(r)) for r in a.reasoning]}
 
 
 def main(argv=None):

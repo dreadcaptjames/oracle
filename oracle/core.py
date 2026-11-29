@@ -47,8 +47,11 @@ class Oracle:
         out.sort(key=lambda a: a.confidence, reverse=True)
         return out
 
-    def ask(self, question: str) -> Answer:
+    def ask(self, question: str, on_token=None, on_status=None) -> Answer:
+        """on_token(str) receives live model output; on_status(str) receives progress notes."""
         question = question.strip()
+        if on_status:
+            on_status("consulting the exact engines")
         cands = self.candidates(question)
         # Exact solvers are trusted; LLM is consulted only when they abstain
         # or are uncertain.
@@ -56,7 +59,7 @@ class Oracle:
             return cands[0]
         if self.llm is not None:
             hint = cands[0] if cands else None
-            a = self.llm.solve(question, hint=hint)
+            a = self.llm.solve(question, hint=hint, on_token=on_token, on_status=on_status)
             if a is not None and (not cands or a.confidence > cands[0].confidence):
                 return a
         if cands:

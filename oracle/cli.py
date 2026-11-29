@@ -36,6 +36,35 @@ def show(a, silent=False, reasoning=True):
     print()
 
 
+def ask_live(o, q, silent, live):
+    """Ask, streaming model thoughts to the terminal as they arrive."""
+    if not live:
+        return o.ask(q)
+    state = {"col": 0, "streamed": False}
+
+    def status(m):
+        if state["col"]:
+            print(); state["col"] = 0
+        print(c(VIOLET, f"  ✧ {m}…"), flush=True)
+
+    def token(t):
+        if not state["streamed"]:
+            state["streamed"] = True
+            print(c(DIM, "    │ "), end="")
+        for ch in t:
+            if ch == "\n":
+                print("\n" + c(DIM, "    │ "), end=""); state["col"] = 0
+            else:
+                print(c(DIM, ch), end=""); state["col"] += 1
+        sys.stdout.flush()
+
+    a = o.ask(q, on_token=token, on_status=status)
+    if state["col"]:
+        print()
+    a._streamed = state["streamed"]
+    return a
+
+
 BANNER = r"""
         ·  ✧  ·    O R A C L E    ·  ✧  ·
      ask, and the engines shall reason
@@ -79,12 +108,8 @@ def repl(o, silent):
             if last: show(last, reasoning=True)
             continue
         hist.append(q)
-        if tty and not silent:
-            print(c(DIM, "  … consulting the engines"), end="\r", flush=True)
-        last = o.ask(q)
-        if tty and not silent:
-            print(" " * 40, end="\r")
-        show(last, silent, reasoning=brief)
+        last = ask_live(o, q, silent and True, live=tty and not silent)
+        show(last, silent, reasoning=brief and not getattr(last, "_streamed", False))
 
 
 def main(argv=None):
@@ -101,7 +126,9 @@ def main(argv=None):
     a = p.parse_args(argv)
     o = Oracle(use_llm=not a.no_llm, llm_model=a.model, samples=a.samples)
     if a.question:
-        show(o.ask(" ".join(a.question)), a.silent); return 0
+        live = sys.stdout.isatty() and not a.silent
+        ans = ask_live(o, " ".join(a.question), a.silent, live)
+        show(ans, a.silent, reasoning=not getattr(ans, "_streamed", False)); return 0
     return repl(o, a.silent)
 
 

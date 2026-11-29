@@ -28,12 +28,25 @@ class LocalLLMSolver(Solver):
         self.samples = max(1, samples)
         self.host = (host or os.environ.get("OLLAMA_HOST", "http://localhost:11434")).rstrip("/")
 
-    def _gen(self, prompt, temperature):
-        body = json.dumps({"model": self.model, "system": SYSTEM, "prompt": prompt, "stream": False,
+    def _gen(self, prompt, temperature, on_token=None):
+        body = json.dumps({"model": self.model, "system": SYSTEM, "prompt": prompt,
+                           "stream": on_token is not None,
                            "options": {"temperature": temperature}}).encode()
         req = urllib.request.Request(f"{self.host}/api/generate", body, {"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=300) as r:
-            return json.loads(r.read())["response"]
+            if on_token is None:
+                return json.loads(r.read())["response"]
+            parts = []
+            for line in r:  # Ollama streams one JSON object per line
+                if not line.strip():
+                    continue
+                chunk = json.loads(line)
+                tok = chunk.get("response", "")
+                if tok:
+                    parts.append(tok); on_token(tok)
+                if chunk.get("done"):
+                    break
+            return "".join(parts)
 
     def available(self):
         try:
@@ -42,16 +55,19 @@ class LocalLLMSolver(Solver):
         except Exception:
             return False
 
-    def solve(self, question, hint=None):
+    def solve(self, question, hint=None, on_token=None, on_status=None):
         if not self.available():
             return None
         prompt = question
         if hint is not None:
             prompt += f"\n\n(A symbolic engine tentatively suggests: {hint.answer}. Verify independently.)"
         outs, finals = [], []
+        status = on_status or (lambda m: None)
         for i in range(self.samples):
+            status(f"reasoning with {self.model}" if i == 0 else
+                   f"cross-checking: independent line of reasoning {i + 1} of {self.samples}")
             try:
-                txt = self._gen(prompt, 0.2 if i == 0 else 0.8)
+                txt = self._gen(prompt, 0.2 if i == 0 else 0.8, on_token if i == 0 else None)
             except Exception:
                 continue
             outs.append(txt)

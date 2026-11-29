@@ -85,6 +85,11 @@ border:1px solid var(--line);color:var(--violet);font-size:11px;display:grid;pla
 .copy{background:none;border:none;color:var(--dim);cursor:pointer;font:12px ui-sans-serif,system-ui}
 .copy:hover{color:var(--gold)}
 .pending .a{color:var(--dim);font-size:18px;font-style:italic;text-shadow:none}
+.stream{margin-top:12px;max-height:260px;overflow-y:auto;font:13.5px/1.6 ui-monospace,"SF Mono",Menlo,monospace;
+color:#b9aee0;white-space:pre-wrap;border-left:2px solid rgba(157,123,255,.35);padding-left:14px;display:none}
+.stream.on{display:block}
+.stream .cur{display:inline-block;width:7px;height:14px;background:var(--gold);vertical-align:-2px;margin-left:1px;animation:blink 1s steps(2) infinite}
+@keyframes blink{50%{opacity:0}}
 .pending .a::after{content:"";animation:dots 1.4s steps(4) infinite}
 @keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
 @media (max-width:760px){aside{position:fixed;height:100%}aside:not(.hidden){box-shadow:0 0 40px #000}.a{font-size:21px}}
@@ -167,10 +172,23 @@ function card(r){
 async function ask(text){
  const question=(text??q.value).trim();if(!question)return;
  q.value='';q.style.height='auto';$('#hint').textContent='';document.body.classList.add('asked','thinking');
- const p=document.createElement('div');p.className='card pending';p.innerHTML=`<div class="q">${esc(question)}</div><div class="a">the engines are reasoning</div>`;
+ const p=document.createElement('div');p.className='card pending';
+ p.innerHTML=`<div class="q">${esc(question)}</div><div class="a">consulting the exact engines</div><div class="stream"></div>`;
  feed.append(p);
- try{const r=await (await fetch('/api/ask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question})})).json();
-  p.replaceWith(card(r));save(r)}
+ const status=p.querySelector('.a'),stream=p.querySelector('.stream');let thought='',final=null;
+ const paint=()=>{stream.innerHTML=esc(thought)+'<span class="cur"></span>';stream.scrollTop=stream.scrollHeight};
+ try{
+  const res=await fetch('/api/stream',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({question})});
+  const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
+  for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
+   let i;while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
+    const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
+    if(ev==='token'){thought+=data;stream.classList.add('on');paint()}
+    else if(ev==='status'){status.textContent=data}
+    else if(ev==='answer'){final=data}}}
+  if(!final)throw new Error('no answer');
+  if(thought&&final.kind==='likely'&&!final.reasoning.length)final.reasoning=[thought];
+  p.replaceWith(card(final));save(final)}
  catch(e){p.replaceWith(card({question,answer:'The oracle could not be reached. Is `oracle serve` still running?',kind:'unknown',confidence:0,solver:'connection',reasoning:[]}))}
  document.body.classList.remove('thinking');q.focus()}
 
