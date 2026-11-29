@@ -90,6 +90,43 @@ def ensure_webview2():
         _log(f"WebView2 install failed ({e}); will fall back to the browser if needed")
 
 
+def _geometry_file():
+    return setup.data_dir() / "window.json"
+
+
+def load_geometry():
+    """Last window size/position, if it still fits a reasonable screen."""
+    import json
+    try:
+        g = json.loads(_geometry_file().read_text())
+        w, h = int(g["width"]), int(g["height"])
+        if 520 <= w <= 10000 and 560 <= h <= 10000:
+            out = {"width": w, "height": h}
+            if "x" in g and "y" in g and -200 <= int(g["x"]) <= 8000 and -50 <= int(g["y"]) <= 8000:
+                out.update(x=int(g["x"]), y=int(g["y"]))
+            return out
+    except Exception:
+        pass
+    return {"width": 1100, "height": 820}
+
+
+def remember_geometry(window):
+    import json
+
+    def save(*_):
+        try:
+            g = {"width": window.width, "height": window.height, "x": window.x, "y": window.y}
+            if all(isinstance(v, int) for v in g.values()):
+                _geometry_file().write_text(json.dumps(g))
+        except Exception:
+            pass
+    for ev in ("resized", "moved", "closing"):
+        try:
+            getattr(window.events, ev).__iadd__(save)
+        except Exception:
+            pass
+
+
 def main(argv=None):
     p = argparse.ArgumentParser(prog="oracle app", description="ORACLE desktop window")
     p.add_argument("--no-llm", action="store_true")
@@ -110,8 +147,9 @@ def main(argv=None):
             ensure_webview2()
             try:
                 import webview
-                webview.create_window("ORACLE", url, width=1100, height=820, min_size=(520, 560),
-                                      background_color="#07060D", text_select=True)
+                win = webview.create_window("ORACLE", url, min_size=(520, 560), background_color="#07060D",
+                                            text_select=True, **load_geometry())
+                remember_geometry(win)
                 webview.start()
                 shown = True
             except Exception as e:

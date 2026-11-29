@@ -49,9 +49,22 @@ To build it yourself: `pip install ".[app]" pyinstaller && pyinstaller packaging
 (the result is in `dist/`).
 
 Prefer a browser tab? `oracle serve` opens the same interface at http://127.0.0.1:7777.
-A dark, starlit interface: one question box, answers marked **PROVEN** (exact solver) or
-**LIKELY** (local model), a confidence bar, folding step-by-step reasoning, readable math
-(x², √π, ∞), the model's reasoning streamed live as it thinks, live hints showing which engine will handle your question, and saved history.
+One question box docked at the bottom, answers marked **PROVEN** (exact solver),
+**TESTED** (code that passed its tests) or **LIKELY** (local model), a confidence bar,
+folding step-by-step reasoning, readable math (x², √π, ∞), the model's reasoning streamed
+live, hints showing which engine will handle your question, and saved history.
+
+**Appearance** (⚙, top right), remembered between launches:
+- **Themes:** Nebula (starlit violet and gold), Obsidian (minimal black), Aurora (moving
+  teal light), Parchment (warm light, serif), Daylight (clean light), Phosphor (green
+  terminal with scanlines), or Match system (light or dark with your OS)
+- **Text size** 80–160%: slider, `Ctrl` `+`/`−`/`0`, or `Ctrl` + mouse wheel. Everything
+  also scales with the window, so large monitors get larger text
+- **Reading width** (comfortable, wide, full), **reading font** (serif, sans, mono),
+  **spacing** (comfortable, compact) and **motion** (full, calm, still)
+
+The desktop window remembers its size and position. Shortcuts: `Enter` ask,
+`Shift`+`Enter` new line, `↑` recall last question, `Ctrl`+`K` focus the box, `Esc` close panels.
 It only listens on your own machine and needs no extra packages.
 
 ![ORACLE](docs/answers.png)
