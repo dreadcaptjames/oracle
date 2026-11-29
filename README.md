@@ -33,13 +33,17 @@ To turn off all automatic fetching, set `ORACLE_NO_AUTO_SETUP=1`.
 oracle app                # opens ORACLE in its own window
 ```
 ### Double-clickable app (no terminal)
-Download **ORACLE-macOS.zip** or **ORACLE-Windows.zip** from the repository's
+Download **ORACLE-Setup.exe** (Windows) or **ORACLE-macOS.zip** from the repository's
 [Releases](../../releases) page, unzip, and open:
 
 - **macOS:** drag `ORACLE.app` to Applications. The app is unsigned, so the first time
   right-click it → **Open** → **Open**.
-- **Windows:** open the `ORACLE` folder and run `ORACLE.exe`. If SmartScreen warns,
-  choose **More info → Run anyway**.
+- **Windows:** run `ORACLE-Setup.exe`. It installs for your user without admin rights, adds
+  Start menu and desktop shortcuts, launches ORACLE, and registers an uninstaller under
+  *Settings → Apps*. The installer is unsigned, so if SmartScreen warns choose **More info → Run anyway**.
+
+If ORACLE ever fails to start it shows a message, and the details are in its log:
+`%LOCALAPPDATA%\ORACLE\oracle.log` (Windows) or `~/Library/Logs/ORACLE/oracle.log` (macOS).
 
 To build it yourself: `pip install ".[app]" pyinstaller && pyinstaller packaging/oracle.spec`
 (the result is in `dist/`).

@@ -35,7 +35,12 @@ def _port():
 
 
 def _log(m):
-    print(f"✧ {m}", file=sys.stderr, flush=True)
+    stream = sys.stderr or sys.stdout
+    if stream is not None:  # windowed apps can have neither
+        try:
+            print(f"✧ {m}", file=stream, flush=True)
+        except Exception:
+            pass
 
 
 def ensure_window_toolkit() -> bool:

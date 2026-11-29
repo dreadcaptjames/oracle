@@ -40,6 +40,103 @@ jobs:
         run: pytest -q
       - name: Build
         run: pyinstaller packaging/oracle.spec --noconfirm
+
+      # Launch the built app for real: the local server must answer and the
+      # process must still be alive afterwards (a crash fails the build).
+      - name: Smoke test (macOS)
+        if: runner.os == 'macOS'
+        env:
+          ORACLE_NO_AUTO_SETUP: "1"
+        run: |
+          dist/ORACLE.app/Contents/MacOS/ORACLE &
+          PID=$!
+          for i in $(seq 60); do curl -sf http://127.0.0.1:47777/api/status && break; sleep 1; done
+          curl -sf -X POST http://127.0.0.1:47777/api/ask -d '{"question":"derivative of x^3"}' | tee answer.json
+          grep -q '3·x²' answer.json
+          sleep 10; kill -0 $PID || { echo "app exited"; cat ~/Library/Logs/ORACLE/oracle.log; exit 1; }
+          kill $PID; cat ~/Library/Logs/ORACLE/oracle.log || true
+      - name: Smoke test (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ORACLE_NO_AUTO_SETUP: "1"
+        run: ./packaging/windows/smoke.ps1 -Exe dist/ORACLE/ORACLE.exe
+
+      - name: Build installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          if (-not (Get-Command iscc -ErrorAction SilentlyContinue)) { choco install innosetup -y --no-progress }
+          $iscc = (Get-Command iscc -ErrorAction SilentlyContinue).Source
+          if (-not $iscc) { $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" }
+          $ver = "${{ inputs.release || github.ref_name }}" -replace '^v',''
+          if ($ver -notmatch '^\d') { $ver = "0.0.0" }
+          & $iscc "/DAppVersion=$ver" packaging/windows/oracle.iss
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          Copy-Item dist/ORACLE-Setup.exe ORACLE-Setup.exe
+      - name: Test installer (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          ORACLE_NO_AUTO_SETUP: "1"
+        run: |
+          $p = Start-Process ./ORACLE-Setup.exe -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES','/CURRENTUSER','/NORESTART','/TASKS=desktopicon' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { throw "installer exit code $($p.ExitCode)" }
+          $exe = "$env:LOCALAPPDATA\Programs\ORACLE\ORACLE.exe"
+          if (-not (Test-Path $exe)) { throw "not installed at $exe" }
+          if (-not (Test-Path "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\ORACLE.lnk")) { throw "no Start menu shortcut" }
+          ./packaging/windows/smoke.ps1 -Exe $exe
+          $u = Start-Process "$env:LOCALAPPDATA\Programs\ORACLE\unins000.exe" -ArgumentList '/VERYSILENT','/SUPPRESSMSGBOXES' -PassThru -Wait
+          Start-Sleep 3
+          if (Test-Path $exe) { throw "uninstaller left ORACLE.exe behind" }
+
+      - name: Package (macOS)
+        if: runner.os == 'macOS'
+        run: cd dist && ditto -c -k --keepParent ORACLE.app ../${{ matrix.artifact }}.zip
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        run: Compress-Archive -Path dist/ORACLE -DestinationPath ${{ matrix.artifact }}-portable.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            ${{ matrix.artifact }}*.zip
+            ORACLE-Setup.exe
+
+  release:
+        description: "Release version to tag and publish (e.g. v0.1.0); leave empty to only build"
+        required: false
+        default: ""
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            artifact: ORACLE-macOS
+          - os: windows-latest
+            artifact: ORACLE-Windows
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install
+        run: |
+          python -m pip install --upgrade pip
+          pip install . pywebview pyinstaller pytest
+      - name: Test
+        run: pytest -q
+      - name: Build
+        run: pyinstaller packaging/oracle.spec --noconfirm
       - name: Package (macOS)
         if: runner.os == 'macOS'
         run: cd dist && ditto -c -k --keepParent ORACLE.app ../${{ matrix.artifact }}.zip
@@ -69,7 +166,9 @@ jobs:
             Double-clickable ORACLE desktop apps.
 
             **macOS:** unzip, drag `ORACLE.app` to Applications, then the first time right-click it → **Open** → **Open** (the app is unsigned).
-            **Windows:** unzip, open the `ORACLE` folder and run `ORACLE.exe`; if SmartScreen warns, choose **More info → Run anyway**.
+            **Windows:** download and run **ORACLE-Setup.exe**. It installs ORACLE for your user (no admin needed), adds Start menu and desktop shortcuts, and appears in *Settings → Apps* for uninstalling. If SmartScreen warns (the installer is unsigned), choose **More info → Run anyway**. A portable zip is also attached.
 
             On first launch ORACLE downloads its local reasoning runtime and a model sized to your computer (a one-time download of a few GB), with progress shown in the window. Math, logic and deduction work immediately.
-          files: "*.zip"
+          files: |
+            *.zip
+            *.exe
