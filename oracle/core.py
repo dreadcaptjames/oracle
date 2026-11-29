@@ -1,0 +1,68 @@
+"""Core orchestration: route a question through every solver, rank answers."""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+from typing import List, Optional
+
+
+@dataclass
+class Answer:
+    answer: str
+    solver: str
+    confidence: float  # 0..1
+    reasoning: List[str] = field(default_factory=list)
+
+    def __str__(self) -> str:
+        return self.answer
+
+
+class Solver:
+    """Base class. `solve` returns an Answer or None if not applicable."""
+    name = "base"
+
+    def solve(self, question: str) -> Optional[Answer]:  # pragma: no cover
+        raise NotImplementedError
+
+
+class Oracle:
+    def __init__(self, use_llm: bool = True, llm_model: Optional[str] = None,
+                 samples: int = 3):
+        from .solvers import default_solvers
+        self.solvers: List[Solver] = default_solvers()
+        self.llm = None
+        if use_llm:
+            from .solvers.llm import LocalLLMSolver
+            self.llm = LocalLLMSolver(model=llm_model, samples=samples)
+
+    def candidates(self, question: str) -> List[Answer]:
+        out: List[Answer] = []
+        for s in self.solvers:
+            try:
+                a = s.solve(question)
+            except Exception as e:  # a solver failing must never sink the oracle
+                a = None
+                _ = e
+            if a is not None:
+                out.append(a)
+        out.sort(key=lambda a: a.confidence, reverse=True)
+        return out
+
+    def ask(self, question: str) -> Answer:
+        question = question.strip()
+        cands = self.candidates(question)
+        # Exact solvers are trusted; LLM is consulted only when they abstain
+        # or are uncertain.
+        if cands and cands[0].confidence >= 0.9:
+            return cands[0]
+        if self.llm is not None:
+            hint = cands[0] if cands else None
+            a = self.llm.solve(question, hint=hint)
+            if a is not None and (not cands or a.confidence > cands[0].confidence):
+                return a
+        if cands:
+            return cands[0]
+        return Answer(
+            "I cannot determine that with the reasoning engines available. "
+            "Install Ollama (https://ollama.com) and a model for open-ended questions.",
+            solver="none", confidence=0.0,
+            reasoning=["No symbolic solver matched; no local LLM reachable."])

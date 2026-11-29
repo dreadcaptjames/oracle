@@ -1,0 +1,67 @@
+"""Open-ended reasoning via a local LLM (Ollama), with self-consistency voting.
+
+Runs entirely on the user's machine. Strategy:
+  1. Sample several independent chain-of-thought solutions.
+  2. Extract each FINAL ANSWER and majority-vote (self-consistency).
+  3. Confidence = agreement ratio (capped below exact-solver certainty).
+"""
+import collections
+import json
+import os
+import re
+import urllib.request
+
+from ..core import Answer, Solver
+
+SYSTEM = (
+    "You are ORACLE, a rigorous reasoning engine. Think step by step. Decompose the problem, "
+    "consider deductive, inductive, abductive, mathematical and causal reasoning as relevant, "
+    "check your work for errors, and state uncertainty honestly - never invent facts. "
+    "End with one line exactly of the form: FINAL ANSWER: <concise answer>")
+
+
+class LocalLLMSolver(Solver):
+    name = "local-llm"
+
+    def __init__(self, model=None, samples=3, host=None):
+        self.model = model or os.environ.get("ORACLE_MODEL", "llama3.1")
+        self.samples = max(1, samples)
+        self.host = (host or os.environ.get("OLLAMA_HOST", "http://localhost:11434")).rstrip("/")
+
+    def _gen(self, prompt, temperature):
+        body = json.dumps({"model": self.model, "system": SYSTEM, "prompt": prompt, "stream": False,
+                           "options": {"temperature": temperature}}).encode()
+        req = urllib.request.Request(f"{self.host}/api/generate", body, {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=300) as r:
+            return json.loads(r.read())["response"]
+
+    def available(self):
+        try:
+            urllib.request.urlopen(f"{self.host}/api/tags", timeout=2).read()
+            return True
+        except Exception:
+            return False
+
+    def solve(self, question, hint=None):
+        if not self.available():
+            return None
+        prompt = question
+        if hint is not None:
+            prompt += f"\n\n(A symbolic engine tentatively suggests: {hint.answer}. Verify independently.)"
+        outs, finals = [], []
+        for i in range(self.samples):
+            try:
+                txt = self._gen(prompt, 0.2 if i == 0 else 0.8)
+            except Exception:
+                continue
+            outs.append(txt)
+            m = re.findall(r"FINAL ANSWER:\s*(.+)", txt)
+            finals.append((m[-1] if m else txt.strip().splitlines()[-1]).strip())
+        if not finals:
+            return None
+        votes = collections.Counter(f.lower().rstrip(".") for f in finals)
+        best, n = votes.most_common(1)[0]
+        winner = next(f for f in finals if f.lower().rstrip(".") == best)
+        idx = finals.index(winner)
+        return Answer(winner, f"{self.name}:{self.model}", 0.85 * n / len(finals),
+                      [f"Self-consistency: {n}/{len(finals)} samples agree.", outs[idx]])
