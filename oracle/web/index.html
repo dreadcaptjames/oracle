@@ -201,6 +201,24 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .fv-stage{flex:1;display:grid;place-items:center;overflow:hidden;background:repeating-conic-gradient(color-mix(in srgb,var(--ink) 4%,transparent) 0 25%,transparent 0 50%) 0 0/16px 16px}
 .fv-stage iframe{border:0;background:#fff;border-radius:.4rem;box-shadow:0 .6rem 2.5rem rgba(0,0,0,.4)}
 
+/* images */
+.gallery{display:grid;gap:.6rem;grid-template-columns:repeat(auto-fill,minmax(min(100%,16rem),1fr));margin:.2rem 0 .3rem}
+.gallery.one{grid-template-columns:1fr;justify-items:center}
+.gallery figure{margin:0;position:relative;border-radius:.8rem;overflow:hidden;border:1px solid var(--line);background:var(--code-bg)}
+.gallery.one figure{max-width:min(100%,40rem)}
+.gallery img{display:block;width:100%;height:auto;cursor:zoom-in}
+.gallery figcaption{position:absolute;left:0;right:0;bottom:0;display:flex;gap:.4rem;justify-content:flex-end;padding:.4rem;
+ background:linear-gradient(transparent,rgba(0,0,0,.55));opacity:0;transition:opacity .2s}
+.gallery figure:hover figcaption,.gallery figure:focus-within figcaption{opacity:1}
+.gallery figcaption button{background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:.45rem;padding:.2rem .55rem;font:.74rem var(--sans)}
+.gallery .painting{display:grid;place-items:center;aspect-ratio:var(--ar,1);color:var(--dim);font:.8rem var(--sans);text-align:center;padding:1rem;
+ background:linear-gradient(110deg,transparent 30%,color-mix(in srgb,var(--accent2) 10%,transparent) 50%,transparent 70%) 0 0/200% 100%;animation:shine 1.6s linear infinite}
+@keyframes shine{to{background-position:-200% 0}}
+.prompt-line{font:.82rem/1.5 var(--sans);color:var(--dim);margin-top:.4rem}
+.prompt-line b{color:var(--ink);font-weight:600}
+.lightbox{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.88);display:grid;place-items:center;cursor:zoom-out;padding:1.5rem}
+.lightbox img{max-width:100%;max-height:100%;border-radius:.5rem;box-shadow:0 1rem 4rem #000}
+
 /* web sources */
 .sources{margin-top:.9rem;padding-top:.7rem;border-top:1px solid var(--line);font:.8rem/1.45 var(--sans)}
 .sources b{font:600 .68rem/1 var(--sans);letter-spacing:.16em;text-transform:uppercase;color:var(--dim)}
@@ -455,15 +473,16 @@ function md(text){
 document.addEventListener('click',e=>{const b=e.target.closest('.cp');if(!b)return;
  navigator.clipboard.writeText(b.closest('.code').querySelector('pre').innerText);b.textContent='copied';setTimeout(()=>b.textContent='copy',1200)});
 const TONE={proven:'k-good',probable:'k-good',tested:'k-good',checked:'k-good',likely:'k-warn',untested:'k-warn',draft:'k-warn',issues:'k-warn',failing:'k-bad',unknown:'k-bad'};
-Object.assign(LABEL,{checked:'DESIGN CHECKED',issues:'NEEDS REVIEW',draft:'CHECKING',sourced:'SOURCED'});
+Object.assign(LABEL,{checked:'DESIGN CHECKED',issues:'NEEDS REVIEW',draft:'CHECKING',sourced:'SOURCED',image:'IMAGE'});
+TONE.image='k-good';
 TONE.sourced='k-good';
 
 /* =========================================================== hints + examples */
 const EXAMPLES=["solve x^2 - 5x + 6 = 0","integrate exp(-x^2) from -oo to oo","Is 1000003 prime?",
 "All men are mortal. Socrates is a man. Is Socrates mortal?","Is (p -> q) | (q -> p) a tautology?",
 "find a, b, c between 1 and 20 such that a^2 + b^2 == c^2 and a < b","convert 26.2 miles to km","15% of 240",
-"write a python function that returns the nth prime"];
-const HINTS=[[/\b(design|redesign|mock ?up|wireframe|landing page|website|web ?page|dashboard|logo|icon|banner|poster|\bui\b|interface|navbar|login (page|form)|pricing (page|table)|html|css)\b/i,"design engine · live preview + checks"],[/```|\b(write|implement|create|build|fix|debug|refactor|give me)\b.{0,40}\b(code|function|program|script|class|algorithm|regex|query)\b|\b(in|using) (python|javascript|typescript|java|rust|go|c\+\+|c#|ruby|php|sql|bash)\b/i,"coding engine"],
+"write a python function that returns the nth prime","paint a lighthouse at dusk, oil painting"];
+const HINTS=[[/\b(generate|create|make|draw|paint|render|illustrate|sketch|give me|show me)\b.{0,60}\b(image|picture|photo|illustration|painting|drawing|artwork|wallpaper|portrait|sketch|concept art|album cover|pixel art)s?\b|^\s*(draw|paint|illustrate|sketch)\b/i,"image engine · paints on your GPU"],[/\b(design|redesign|mock ?up|wireframe|landing page|website|web ?page|dashboard|logo|icon|banner|poster|\bui\b|interface|navbar|login (page|form)|pricing (page|table)|html|css)\b/i,"design engine · live preview + checks"],[/```|\b(write|implement|create|build|fix|debug|refactor|give me)\b.{0,40}\b(code|function|program|script|class|algorithm|regex|query)\b|\b(in|using) (python|javascript|typescript|java|rust|go|c\+\+|c#|ruby|php|sql|bash)\b/i,"coding engine"],
 [/such that/i,"constraint search"],[/\b(all|no|every)\b.*\?/i,"categorical deduction"],
 [/tautology|satisfiable|entails?|contradiction|equivalent/i,"propositional logic"],
 [/deriv|d\/d|integra|limit|simplify|factor\s+[a-z(]|expand/i,"symbolic calculus"],[/=/,"equation solver"],
@@ -486,13 +505,14 @@ function newCard(question){const d=document.createElement('article');d.className
  d.innerHTML=`<div class="q">${esc(question)}</div><div class="answer-text">consulting the exact engines</div><div class="stream"></div>`;
  return d}
 function fill(d,r){
+ const isImage=r.format==='image';
  const isMd=r.format==='markdown'||r.format==='design',isDesign=r.format==='design',k=(r.meta&&r.meta.kind)||r.kind||'unknown';
  const steps=(r.reasoning||[]).map(s=>isMd?`<li class="md-step">${md(s)}</li>`:`<li>${esc(s)}</li>`).join('');
  const label=(LABEL[k]||k.toUpperCase())+(r.meta&&r.meta.tests?` · ${r.meta.tests}`:'');
  const long=!isMd&&r.answer.length>140;
  d.className='card '+(TONE[k]||'k-warn')+' '+k+(long?' long':'');
  d.innerHTML=`<div class="q">${esc(r.question)}</div>`+
-  (isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
+  (isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
   `<div class="meta"><span class="badge">${esc(label)}</span><span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
    <span>${Math.round(r.confidence*100)}% · ${esc(r.solver)}</span><span class="sp"></span>
    <button class="link copy">copy</button><button class="link again" title="Ask again">↻ ask again</button>
@@ -511,6 +531,7 @@ function fill(d,r){
   const body=d.querySelector('.md,.answer-text');
   if(body)body.innerHTML=body.innerHTML.replace(/\[(\d+)\](?![^<]*>)/g,(m,n)=>{const x=srcs.find(y=>y.n==n);
    return x?`<a class="cite" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" title="${esc(x.title)}">${n}</a>`:m})}
+ if(isImage){fillImage(d,r);d.querySelector('.copy').textContent='copy prompt'}
  if(isDesign){fillDesign(d,r);d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(r.meta.html);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy',1200)}}}
 
 /* =========================================================== design engine (preview + checks + repair) */
@@ -662,6 +683,42 @@ async function designFlow(d,r,setStatus){
  const ok=!qa.issues.length;
  return Object.assign({},r,{reasoning:trace,confidence:ok?.9:.55,
   meta:Object.assign({},r.meta,{html,checks:qa,kind:ok?'checked':'issues',tests:`${qa.passed}/${qa.total}`})})}
+
+/* =========================================================== image engine */
+const imgUrl=f=>'/api/image/file/'+encodeURIComponent(f);
+function lightbox(src){const o=document.createElement('div');o.className='lightbox';o.innerHTML=`<img src="${src}" alt="">`;
+ const close=()=>{o.remove();removeEventListener('keydown',k,true)},k=e=>{if(e.key==='Escape'){e.stopPropagation();close()}};
+ o.onclick=close;addEventListener('keydown',k,true);document.body.append(o)}
+function fillImage(d,r){
+ const m=r.meta,slot=d.querySelector('.img-slot'),ar=(m.width/m.height)||1;
+ const figs=m.images.map(i=>`<figure><img src="${imgUrl(i.file)}" alt="${esc(m.prompt)}" loading="lazy" style="aspect-ratio:${m.width}/${m.height}">
+  <figcaption><button data-act="save" data-f="${esc(i.file)}">save</button><button data-act="open" data-f="${esc(i.file)}">open</button></figcaption></figure>`).join('');
+ slot.innerHTML=`<div class="gallery ${m.images.length===1&&!d._painting?'one':''}" style="--ar:${ar}">${figs}${d._painting?
+   `<div class="painting" style="aspect-ratio:${m.width}/${m.height}"><span>${esc(d._painting)}</span></div>`.repeat(d._pending||1):''}</div>
+  <p class="prompt-line"><b>Prompt</b> ${esc(m.prompt)}</p>
+  <div class="dtools"><button class="btn vary"${d._painting?' disabled':''}>✧ 2 variations</button>
+   <span class="hint">${m.width}×${m.height} · ${m.images.length} image${m.images.length>1?'s':''}</span></div>`;
+ slot.querySelectorAll('img').forEach(im=>im.onclick=()=>lightbox(im.src));
+ slot.querySelectorAll('figcaption button').forEach(b=>b.onclick=async()=>{
+  const o=await fetch('/api/image/'+b.dataset.act,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:b.dataset.f})}).then(x=>x.json());
+  if(b.dataset.act==='save'){b.textContent='saved ✓';toast('Saved to '+o.path)}});
+ d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(m.prompt);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy prompt',1200)};
+ slot.querySelector('.vary').onclick=()=>vary(d,r,2)}
+async function vary(d,r,n){
+ if(busy)return;busy=true;document.body.classList.add('thinking');d._pending=n;
+ for(let k=0;k<n;k++){d._painting='painting…';d._pending=n-k;fillImage(d,r);
+  const res=await fetch('/api/image/generate',{method:'POST',headers:{'Content-Type':'application/json'},
+   body:JSON.stringify({prompt:r.meta.prompt,negative:r.meta.negative,width:r.meta.width,height:r.meta.height})});
+  const rd=res.body.getReader(),dec=new TextDecoder();let buf='',got=null,err=null;
+  for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
+   while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
+    const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
+    if(ev==='status'){d._painting=data;const sp=d.querySelector('.painting span');if(sp)sp.textContent=data}
+    else if(ev==='image')got=data;else if(ev==='error')err=data}}
+  if(got)r.meta.images.push(got);else{toast('Variation failed: '+(err||'unknown error'));break}}
+ d._painting=null;d._pending=0;fillImage(d,r);updateHist(r);busy=false;document.body.classList.remove('thinking')}
+function updateHist(r){const h=load(),i=h.findIndex(x=>x.question===r.question&&x.meta&&x.meta.images&&r.meta.images&&x.meta.images[0].file===r.meta.images[0].file);
+ if(i>=0){h[i]=r;localStorage.setItem(KEY,JSON.stringify(h))}}
 
 let busy=false;
 async function ask(text){

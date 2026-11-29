@@ -1,0 +1,264 @@
+"""Image generation: a local diffusion model, fetched and run automatically.
+
+Runtime: stable-diffusion.cpp (a single native program; CUDA build for NVIDIA GPUs,
+CPU/Metal builds elsewhere), downloaded into ORACLE's data folder from its latest
+GitHub release. Model: SDXL-Lightning 4-step (1024x1024 in 4 steps) plus the
+fp16-safe SDXL VAE, downloaded once from Hugging Face with resumable downloads.
+
+Before painting, any language models loaded in Ollama are unloaded so the image
+model has the GPU's memory to itself (an 8 GB card cannot hold both).
+"""
+from __future__ import annotations
+
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+import zipfile
+from pathlib import Path
+
+from . import setup
+
+SD_RELEASES = os.environ.get("ORACLE_SD_RELEASES",
+                             "https://api.github.com/repos/leejet/stable-diffusion.cpp/releases/latest")
+MODEL = {
+    "name": "SDXL-Lightning (4-step)",
+    "file": "sdxl_lightning_4step.safetensors",
+    "url": os.environ.get("ORACLE_IMAGE_MODEL_URL",
+                          "https://huggingface.co/ByteDance/SDXL-Lightning/resolve/main/sdxl_lightning_4step.safetensors"),
+    "vae_file": "sdxl_vae_fp16_fix.safetensors",
+    "vae_url": os.environ.get("ORACLE_IMAGE_VAE_URL",
+                              "https://huggingface.co/madebyollin/sdxl-vae-fp16-fix/resolve/main/sdxl_vae.safetensors"),
+    "steps": 4, "cfg": 1.0, "sampler": "euler",
+}
+DEFAULT_NEGATIVE = "blurry, low quality, jpeg artifacts, deformed, extra fingers, watermark, text, signature"
+
+
+class ImageError(Exception):
+    pass
+
+
+def root() -> Path:
+    d = setup.data_dir() / "image"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def images_dir() -> Path:
+    d = root() / "out"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def gpu() -> dict:
+    """{'vendor': 'nvidia', 'name': ..., 'vram_mb': ...} or {'vendor': 'apple'} or {'vendor': None}."""
+    smi = shutil.which("nvidia-smi") or (r"C:\Windows\System32\nvidia-smi.exe" if sys.platform == "win32" else None)
+    if smi and Path(smi).exists():
+        try:
+            kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+            out = subprocess.run([smi, "--query-gpu=name,memory.total", "--format=csv,noheader,nounits"],
+                                 capture_output=True, text=True, timeout=10, **kw).stdout.strip().splitlines()
+            if out:
+                name, mem = [x.strip() for x in out[0].rsplit(",", 1)]
+                return {"vendor": "nvidia", "name": name, "vram_mb": int(float(mem))}
+        except Exception:
+            pass
+    if sys.platform == "darwin" and setup._arch() == "arm64":
+        return {"vendor": "apple", "name": "Apple Silicon"}
+    return {"vendor": None, "name": "CPU only"}
+
+
+# ---------------------------------------------------------------- runtime
+
+def _pick_asset(assets: list, g: dict) -> list:
+    """Release assets to download for this machine (the program, plus CUDA runtime on Windows+NVIDIA)."""
+    names = {a["name"]: a for a in assets}
+
+    def find(*must, avoid=()):
+        for n in names:
+            low = n.lower()
+            if low.endswith(".zip") and all(m in low for m in must) and not any(x in low for x in avoid):
+                return names[n]
+    if sys.platform == "win32":
+        if g["vendor"] == "nvidia":
+            main = find("bin", "win", "cuda12", "x64") or find("bin", "win", "cuda", "x64")
+            cudart = find("cudart", "win", "x64")
+            if main:
+                return [main] + ([cudart] if cudart and "cudart" not in main["name"].lower() else [])
+        main = find("bin", "win", "avx2", "x64") or find("bin", "win", "x64", avoid=("cuda", "rocm", "vulkan", "cudart"))
+        return [main] if main else []
+    if sys.platform == "darwin":
+        main = find("bin", "darwin", "arm64") or find("bin", "macos", "arm64")
+        return [main] if main else []
+    main = (find("bin", "linux", "x86_64", avoid=("rocm", "vulkan")) if setup._arch() == "amd64"
+            else find("bin", "linux", "arm64"))
+    return [main] if main else []
+
+
+def find_binary() -> Path | None:
+    base = root() / "runtime"
+    if not base.exists():
+        return None
+    for name in ("sd-cli.exe", "sd.exe", "sd-cli", "sd"):
+        for p in sorted(base.rglob(name)):
+            if p.is_file():
+                return p
+    return None
+
+
+def ensure_runtime(progress=None) -> Path:
+    b = find_binary()
+    if b:
+        return b
+    g = gpu()
+    setup._say(progress, "finding the image engine (stable-diffusion.cpp)")
+    req = urllib.request.Request(SD_RELEASES, headers={"User-Agent": "oracle-engine", "Accept": "application/vnd.github+json"})
+    rel = json.loads(urllib.request.urlopen(req, timeout=30).read())
+    picks = _pick_asset(rel.get("assets", []), g)
+    if not picks:
+        raise ImageError("no stable-diffusion.cpp build for this computer in release "
+                         f"{rel.get('tag_name')}: " + ", ".join(a["name"] for a in rel.get("assets", []))[:400])
+    dest = root() / "runtime"
+    shutil.rmtree(dest, ignore_errors=True)
+    dest.mkdir(parents=True)
+    for a in picks:
+        z = root() / a["name"]
+        download(a["browser_download_url"], z, progress, f"downloading the image engine ({a['name']})")
+        with zipfile.ZipFile(z) as f:
+            f.extractall(dest)
+        z.unlink(missing_ok=True)
+    b = find_binary()
+    if not b:
+        raise ImageError("the image engine archive did not contain an sd program")
+    if sys.platform != "win32":
+        b.chmod(0o755)
+    if sys.platform == "win32":  # CUDA runtime DLLs must sit next to the program
+        for dll in dest.rglob("*.dll"):
+            if dll.parent != b.parent and not (b.parent / dll.name).exists():
+                shutil.copy2(dll, b.parent / dll.name)
+    return b
+
+
+def download(url: str, dest: Path, progress=None, label="downloading"):
+    """Resumable download (these files are several GB)."""
+    part = dest.with_suffix(dest.suffix + ".part")
+    have = part.stat().st_size if part.exists() else 0
+    headers = {"User-Agent": "oracle-engine"}
+    if have:
+        headers["Range"] = f"bytes={have}-"
+    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as r:
+        if have and r.status != 206:  # server ignored the range: start over
+            have = 0
+        total = int(r.headers.get("Content-Length") or 0) + have
+        done, last = have, 0.0
+        with open(part, "ab" if have else "wb") as f:
+            while True:
+                chunk = r.read(1 << 20)
+                if not chunk:
+                    break
+                f.write(chunk); done += len(chunk)
+                if time.time() - last > 0.5:
+                    last = time.time()
+                    pct = f" ({done * 100 // total}%)" if total else ""
+                    setup._say(progress, f"{label}: {setup._human(done)}"
+                                         f"{' of ' + setup._human(total) if total else ''}{pct}")
+    if total and part.stat().st_size < total:
+        raise ImageError(f"download of {dest.name} was cut short; it will resume next time")
+    part.replace(dest)
+
+
+def ensure_model(progress=None) -> tuple:
+    d = root() / "models"
+    d.mkdir(parents=True, exist_ok=True)
+    model, vae = d / MODEL["file"], d / MODEL["vae_file"]
+    if not model.exists():
+        download(MODEL["url"], model, progress, f"downloading the image model ({MODEL['name']})")
+    if not vae.exists():
+        download(MODEL["vae_url"], vae, progress, "downloading the image decoder")
+    return model, vae
+
+
+def status() -> dict:
+    d = root() / "models"
+    return {"gpu": gpu(), "runtime": bool(find_binary()), "model": (d / MODEL["file"]).exists(),
+            "model_name": MODEL["name"]}
+
+
+# ---------------------------------------------------------------- painting
+
+_HELP_CACHE: dict = {}
+
+
+def _supported(binary: Path) -> str:
+    if str(binary) not in _HELP_CACHE:
+        try:
+            kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+            r = subprocess.run([str(binary), "--help"], capture_output=True, text=True, timeout=30, **kw)
+            _HELP_CACHE[str(binary)] = (r.stdout or "") + (r.stderr or "")
+        except Exception:
+            _HELP_CACHE[str(binary)] = ""
+    return _HELP_CACHE[str(binary)]
+
+
+def free_gpu_memory():
+    """Unload language models from Ollama so the image model gets the whole GPU."""
+    try:
+        loaded = json.loads(urllib.request.urlopen(setup.host() + "/api/ps", timeout=5).read()).get("models", [])
+        for m in loaded:
+            body = json.dumps({"model": m["name"], "keep_alive": 0}).encode()
+            urllib.request.urlopen(urllib.request.Request(setup.host() + "/api/generate", body,
+                                                          {"Content-Type": "application/json"}), timeout=30).read()
+    except Exception:
+        pass
+
+
+def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, height: int = 1024,
+             seed: int | None = None, progress=None) -> dict:
+    """Paint one image. Returns {path, seed, seconds}."""
+    binary = ensure_runtime(progress)
+    model, vae = ensure_model(progress)
+    free_gpu_memory()
+    seed = random.randint(1, 2**31 - 1) if seed is None else int(seed)
+    out = images_dir() / f"oracle-{time.strftime('%Y%m%d-%H%M%S')}-{seed}.png"
+    helptext = _supported(binary)
+    cmd = [str(binary), "-m", str(model), "-p", prompt, "-n", negative, "-W", str(width), "-H", str(height),
+           "--steps", str(MODEL["steps"]), "--cfg-scale", str(MODEL["cfg"]), "-s", str(seed), "-o", str(out)]
+    if "--vae " in helptext or "--vae\t" in helptext or "--vae <" in helptext or "--vae [" in helptext:
+        cmd += ["--vae", str(vae)]
+    if "--sampling-method" in helptext:
+        cmd += ["--sampling-method", MODEL["sampler"]]
+    if "--vae-tiling" in helptext:
+        cmd += ["--vae-tiling"]  # keeps the final decode within 8 GB cards
+    setup._say(progress, "painting: loading the image model")
+    kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+    t0 = time.time()
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
+                         cwd=str(binary.parent), **kw)
+    tail = []
+    try:
+        for line in p.stdout:
+            line = line.rstrip()
+            if line:
+                tail = (tail + [line])[-12:]
+            m = re.search(r"(\d+)\s*/\s*(\d+)", line)
+            if m and ("|" in line or "step" in line.lower() or "it/s" in line or "s/it" in line):
+                a, b = int(m.group(1)), int(m.group(2))
+                if 0 < b <= 200:
+                    setup._say(progress, f"painting: step {a} of {b} ({a * 100 // b}%)")
+            elif "decod" in line.lower():
+                setup._say(progress, "painting: decoding the image")
+        p.wait(timeout=900)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        raise ImageError("the image engine took longer than 15 minutes")
+    if p.returncode != 0 or not out.exists():
+        hint = " ".join(tail[-4:])
+        if re.search(r"out of memory|cudaMalloc|CUDA error", hint, re.I):
+            hint = "the GPU ran out of memory. Close other GPU-heavy apps (games, browsers with video) and retry. " + hint
+        raise ImageError(f"the image engine failed (exit {p.returncode}): {hint[:600]}")
+    return {"path": str(out), "seed": seed, "seconds": round(time.time() - t0, 1)}

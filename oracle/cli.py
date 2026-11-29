@@ -19,7 +19,7 @@ GOLD, VIOLET, DIM, GREEN, AMBER, RED = "38;5;221", "38;5;141", "2", "38;5;114", 
 BADGE = {"proven": (GREEN, "PROVEN"), "probable": (GREEN, "DEDUCED"),
          "likely": (AMBER, "LIKELY"), "unknown": (RED, "UNKNOWN"),
          "tested": (GREEN, "TESTED"), "untested": (AMBER, "UNTESTED"), "failing": (RED, "FAILING TESTS"),
-         "draft": (AMBER, "UNCHECKED"), "checked": (GREEN, "DESIGN CHECKED"), "issues": (AMBER, "NEEDS REVIEW")}
+         "draft": (AMBER, "UNCHECKED"), "image": (GREEN, "IMAGE"), "checked": (GREEN, "DESIGN CHECKED"), "issues": (AMBER, "NEEDS REVIEW")}
 CODE_KW = set("""def class return if elif else for while in not and or is None True False import from as with try
 except finally raise lambda yield pass break continue async await assert function const let var new this public
 private static void int float double bool boolean string struct enum impl fn mut match pub use null true false
@@ -75,7 +75,23 @@ def show_design(a, silent):
     print(c(DIM, "      the ORACLE window (oracle app) for a live preview and automatic design checks.\n"))
 
 
+def show_image(a, silent):
+    from . import imagegen
+    paths = [str(imagegen.images_dir() / i["file"]) for i in a.meta["images"]]
+    if silent:
+        print("\n".join(paths)); return
+    print(f"\n  {c(GOLD, '◉')} {c('1;' + GOLD, 'Image painted')}")
+    for pth in paths:
+        print(f"    {pth}")
+    print(c(DIM, f"    Prompt: {a.meta['prompt']}"))
+    i, m = a.meta["images"][0], a.meta
+    detail = "%s×%s · %s s · seed %s · %s" % (m["width"], m["height"], i["seconds"], i["seed"], a.solver)
+    print(f"    {c(GREEN, 'IMAGE')} {c(DIM, detail)}\n")
+
+
 def show(a, silent=False, reasoning=True):
+    if a.format == "image":
+        return show_image(a, silent)
     if a.format == "design":
         return show_design(a, silent)
     code = a.format == "markdown"

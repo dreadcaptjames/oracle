@@ -1,10 +1,13 @@
 """Local browser interface. Standard library only; binds to 127.0.0.1."""
 import argparse
 import json
+import re
+import shutil
 import threading
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
+from pathlib import Path
 
 from . import setup
 from .core import Oracle
@@ -47,6 +50,11 @@ def make_handler(oracle):
                 st = {"llm": ready, "model": llm.model if llm else None, "web": oracle.web,
                       "solvers": [s.name for s in oracle.solvers]}
                 return self._send(200, json.dumps(st).encode(), "application/json")
+            if self.path.startswith("/api/image/file/"):
+                return self._image_file(self.path.rsplit("/", 1)[-1])
+            if self.path == "/api/image/status":
+                from . import imagegen
+                return self._send(200, json.dumps(imagegen.status()).encode(), "application/json")
             if self.path == "/api/setup":
                 st = setup.status(oracle.llm.model) if oracle.llm else {"enabled": False}
                 st.update(SETUP)
@@ -59,6 +67,8 @@ def make_handler(oracle):
                 return self._send(202, b"{}", "application/json")
             if self.path.startswith("/api/design/"):
                 return self._design_api()
+            if self.path.startswith("/api/image/"):
+                return self._image_api()
             if self.path not in ("/api/ask", "/api/stream"):
                 return self._send(404, b"not found", "text/plain")
             try:
@@ -74,6 +84,56 @@ def make_handler(oracle):
             with lock:
                 a = oracle.ask(q, web=web)
             self._send(200, json.dumps(result(q, a)).encode(), "application/json")
+
+        def _image_file(self, name):
+            from . import imagegen
+            if not re.fullmatch(r"[\w.-]+\.png", name):
+                return self._send(404, b"not found", "text/plain")
+            f = imagegen.images_dir() / name
+            if not f.is_file():
+                return self._send(404, b"not found", "text/plain")
+            self._send(200, f.read_bytes(), "image/png")
+
+        def _image_api(self):
+            from . import imagegen
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(min(n, 100_000)))
+            except Exception:
+                return self._send(400, b'{"error":"bad request"}', "application/json")
+            if self.path == "/api/image/generate":  # variations: same prompt, new seed (streamed progress)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                try:
+                    with lock:
+                        img = imagegen.generate(str(body["prompt"])[:2000],
+                                                str(body.get("negative") or imagegen.DEFAULT_NEGATIVE)[:1000],
+                                                int(body.get("width", 1024)), int(body.get("height", 1024)),
+                                                progress=lambda m: self._event("status", m))
+                    self._event("image", {"file": img["path"].replace("\\", "/").rsplit("/", 1)[-1],
+                                          "seed": img["seed"], "seconds": img["seconds"]})
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                except Exception as e:
+                    self._event("error", str(e))
+                return
+            name = str(body.get("file", ""))
+            src = imagegen.images_dir() / name
+            if not re.fullmatch(r"[\w.-]+\.png", name) or not src.is_file():
+                return self._send(404, b'{"error":"no such image"}', "application/json")
+            if self.path == "/api/image/save":
+                home = Path.home()
+                dest_dir = next((d for d in (home / "Pictures", home / "OneDrive" / "Pictures") if d.is_dir()), home) / "ORACLE"
+                dest_dir.mkdir(parents=True, exist_ok=True)
+                dest = dest_dir / name
+                shutil.copy2(src, dest)
+                return self._send(200, json.dumps({"path": str(dest)}).encode(), "application/json")
+            if self.path == "/api/image/open":
+                webbrowser.open(src.as_uri())
+                return self._send(200, json.dumps({"path": str(src)}).encode(), "application/json")
+            self._send(404, b"not found", "text/plain")
 
         def _design_api(self):
             from .solvers.design import save_design
@@ -117,7 +177,7 @@ def make_handler(oracle):
 
 
 def result(q, a):
-    code = a.format in ("markdown", "design")
+    code = a.format in ("markdown", "design", "image")
     fmt = (lambda t: t) if code else pretty
     return {"question": q, "answer": fmt(a.answer), "raw": a.answer, "solver": a.solver,
             "confidence": a.confidence, "kind": kind(a), "format": a.format, "meta": a.meta,

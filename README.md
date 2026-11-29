@@ -95,9 +95,29 @@ Environment: `ORACLE_MODEL`, `ORACLE_CODE_MODEL`, `OLLAMA_HOST`, `ORACLE_NO_WEB`
 | constraint-search | backtracking CSP with pruning | `find x, y between 1 and 20 such that x + y = 15 and x * y = 56` |
 | code | coding model writes code and tests, runs them in a sandbox, repairs until they pass | `write a python function that returns the nth prime`, `fix this code: …`, `implement binary search in Rust` |
 | design | page/interface/graphic as self-contained HTML, live preview, visual + accessibility checks, repair | `design a landing page for a coffee subscription`, `make a login form`, `create a logo for ORACLE` |
+| image | prompt writing + SDXL-Lightning on your GPU | `paint a lighthouse at dusk, oil painting` |
 | local-llm | CoT + self-consistency majority vote | anything else |
 
 Each answer reports its solver, confidence, and reasoning trace.
+
+## Images
+Ask for a picture ("paint a lighthouse at dusk, oil painting", "generate a phone wallpaper of
+the northern lights") and ORACLE paints it on your own GPU:
+
+- The language model first expands your request into a detailed image prompt (subject,
+  composition, lighting, palette, medium) and picks the shape: square, portrait,
+  landscape or wide.
+- The image engine is [stable-diffusion.cpp](https://github.com/leejet/stable-diffusion.cpp);
+  the model is **SDXL-Lightning** (1024-px images in 4 steps). Both download automatically
+  the first time (about 7.5 GB, resumable), with progress shown.
+- Before painting, language models are unloaded from the GPU so an 8 GB card has room.
+- In the window: live step-by-step progress, click to view full size, **2 variations**
+  (same prompt, new seeds), **save** to `Pictures/ORACLE`, **copy prompt**. Pictures are
+  kept in history. In the terminal the image is saved and its path printed.
+
+Speed: on an NVIDIA RTX 30-series card expect a few seconds per image. Apple Silicon is
+slower but usable; a computer without a supported GPU paints on the CPU, which takes
+minutes per image. Logos and icons still come from the design engine as crisp SVG.
 
 ## Web search
 Open questions search the web first, so answers can cover recent events and specifics a
