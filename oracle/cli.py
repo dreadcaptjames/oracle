@@ -17,7 +17,44 @@ _COLOR = sys.stdout.isatty() and os.environ.get("NO_COLOR") is None
 def c(code, s): return f"\033[{code}m{s}\033[0m" if _COLOR else s
 GOLD, VIOLET, DIM, GREEN, AMBER, RED = "38;5;221", "38;5;141", "2", "38;5;114", "38;5;215", "38;5;203"
 BADGE = {"proven": (GREEN, "PROVEN"), "probable": (GREEN, "DEDUCED"),
-         "likely": (AMBER, "LIKELY"), "unknown": (RED, "UNKNOWN")}
+         "likely": (AMBER, "LIKELY"), "unknown": (RED, "UNKNOWN"),
+         "tested": (GREEN, "TESTED"), "untested": (AMBER, "UNTESTED"), "failing": (RED, "FAILING TESTS")}
+CODE_KW = set("""def class return if elif else for while in not and or is None True False import from as with try
+except finally raise lambda yield pass break continue async await assert function const let var new this public
+private static void int float double bool boolean string struct enum impl fn mut match pub use null true false
+SELECT FROM WHERE JOIN ON GROUP BY ORDER LIMIT INSERT UPDATE DELETE""".split())
+
+
+def _hl_line(line):
+    import re
+    if not _COLOR:
+        return line
+    out, pos = "", 0
+    for m in re.finditer(r"(#.*$|//.*$|\"(?:\\.|[^\"\\])*\"|'(?:\\.|[^'\\])*'|\b\d+(?:\.\d+)?\b|\b\w+\b)", line):
+        out += line[pos:m.start()]; t = m.group(0); pos = m.end()
+        if t.startswith(("#", "//")):
+            out += c("2;3", t)
+        elif t[0] in "'\"":
+            out += c(GOLD, t)
+        elif t[0].isdigit():
+            out += c(GREEN, t)
+        elif t in CODE_KW:
+            out += c(VIOLET, t)
+        else:
+            out += t
+    return out + line[pos:]
+
+
+def print_markdown(text, indent="    "):
+    """Code blocks framed and highlighted; prose as-is (never math-prettified)."""
+    in_code = False
+    for line in text.splitlines():
+        if line.startswith("```"):
+            in_code = not in_code
+            lang = line[3:].strip()
+            print(indent + c(DIM, ("╭─ " + lang if lang else "╭─") if in_code else "╰─"))
+            continue
+        print(indent + (c(DIM, "│ ") + _hl_line(line) if in_code else line))
 
 
 def bar(conf, width=12):
@@ -26,15 +63,27 @@ def bar(conf, width=12):
 
 
 def show(a, silent=False, reasoning=True):
+    code = a.format == "markdown"
     if silent:
-        print(pretty(a.answer)); return
-    col, label = BADGE[kind(a)]
-    print(f"\n  {c(GOLD, '◉')} {c('1;' + GOLD, pretty(a.answer))}")
+        print(a.answer if code else pretty(a.answer)); return
+    col, label = BADGE.get(kind(a), (AMBER, kind(a).upper()))
+    if a.meta.get("tests"):
+        label += f" · {a.meta['tests']}"
+    if code:
+        print(f"\n  {c(GOLD, '◉')}")
+        print_markdown(a.answer)
+    else:
+        print(f"\n  {c(GOLD, '◉')} {c('1;' + GOLD, pretty(a.answer))}")
     print(f"    {c(col, label)} {c(col, bar(a.confidence))} {c(DIM, f'{a.confidence:.0%} · {a.solver}')}")
     if reasoning and a.reasoning:
         for r in a.reasoning:
             for line in str(r).strip().splitlines():
-                print(c(DIM, f"    │ {pretty(line)}"))
+                print(c(DIM, f"    │ {line if code else pretty(line)}"))
+    elif code:  # always show how the code was checked
+        for r in a.reasoning:
+            if str(r).startswith(("Round", "Discarded", "Coding model")) or "not executed" in str(r):
+                for line in str(r).splitlines():
+                    print(c(DIM, f"    │ {line}"))
     print()
 
 

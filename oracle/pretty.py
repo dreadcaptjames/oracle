@@ -15,6 +15,8 @@ def pretty(s: str) -> str:
 
 
 def kind(answer) -> str:
+    if getattr(answer, "meta", None) and answer.meta.get("kind"):
+        return answer.meta["kind"]
     if answer.solver == "none":
         return "unknown"
     if answer.solver.startswith("local-llm"):

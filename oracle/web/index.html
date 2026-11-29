@@ -101,6 +101,21 @@ font:13px ui-sans-serif,system-ui;color:var(--dim);display:none;box-shadow:0 10p
 #awaken .track.indef i{animation:slide 1.6s ease-in-out infinite}
 @keyframes slide{0%{margin-left:-30%}100%{margin-left:100%}}
 #awaken button{float:right;background:none;border:1px solid var(--line);color:var(--ink);border-radius:8px;padding:2px 10px;cursor:pointer;font:12px ui-sans-serif,system-ui}
+.a.md{font-size:16px;line-height:1.65;color:var(--ink);text-shadow:none;white-space:normal}
+.a.md p{margin:.4em 0}
+.md code.inl{font:13.5px ui-monospace,"SF Mono",Menlo,Consolas,monospace;background:rgba(157,123,255,.12);padding:1px 6px;border-radius:5px;color:#e6dcff}
+.code{margin:.6em 0;border:1px solid var(--line);border-radius:12px;overflow:hidden;background:#0b0916}
+.code-head{display:flex;justify-content:space-between;align-items:center;padding:6px 12px;border-bottom:1px solid var(--line);
+font:11px ui-sans-serif,system-ui;letter-spacing:.12em;text-transform:uppercase;color:var(--dim)}
+.code-head button{background:none;border:none;color:var(--dim);cursor:pointer;font:12px ui-sans-serif,system-ui;letter-spacing:0;text-transform:none}
+.code-head button:hover{color:var(--gold)}
+.code pre{margin:0;padding:14px 16px;overflow-x:auto;font:13.5px/1.6 ui-monospace,"SF Mono",Menlo,Consolas,monospace;color:#ddd6f3;white-space:pre}
+.tk-k{color:#c4a1ff}.tk-s{color:#f2c46d}.tk-c{color:#6f6890;font-style:italic}.tk-n{color:#7fd8a0}.tk-f{color:#8ec5ff}
+.trace .md-step{font:13px/1.6 ui-sans-serif,system-ui;white-space:pre-wrap}
+.trace .md-step .code{margin:.4em 0}
+.tested .badge{color:var(--green);background:rgba(127,216,160,.1);border:1px solid rgba(127,216,160,.3)}
+.untested .badge{color:var(--amber);background:rgba(240,168,104,.1);border:1px solid rgba(240,168,104,.3)}
+.failing .badge{color:var(--red);background:rgba(239,122,133,.1);border:1px solid rgba(239,122,133,.3)}
 .pending .a::after{content:"";animation:dots 1.4s steps(4) infinite}
 @keyframes dots{0%{content:""}25%{content:"."}50%{content:".."}75%{content:"..."}}
 @media (max-width:760px){aside{position:fixed;height:100%}aside:not(.hidden){box-shadow:0 0 40px #000}.a{font-size:21px}}
@@ -144,14 +159,43 @@ font:13px ui-sans-serif,system-ui;color:var(--dim);display:none;box-shadow:0 10p
 const $=s=>document.querySelector(s), feed=$('#feed'), q=$('#q');
 const EXAMPLES=["solve x^2 - 5x + 6 = 0","integrate exp(-x^2) from -oo to oo","Is 1000003 prime?",
 "All men are mortal. Socrates is a man. Is Socrates mortal?","Is (p -> q) | (q -> p) a tautology?",
-"find a, b, c between 1 and 20 such that a^2 + b^2 == c^2 and a < b","convert 26.2 miles to km","15% of 240"];
-const HINTS=[[/such that/i,"constraint search"],[/\b(all|no|every)\b.*\?/i,"categorical deduction"],
+"find a, b, c between 1 and 20 such that a^2 + b^2 == c^2 and a < b","convert 26.2 miles to km","15% of 240","write a python function that returns the nth prime"];
+const HINTS=[[/```|\b(write|implement|create|build|fix|debug|refactor|give me)\b.{0,40}\b(code|function|program|script|class|algorithm|regex|query)\b|\b(in|using) (python|javascript|typescript|java|rust|go|c\+\+|c#|ruby|php|sql|bash)\b/i,"coding engine"],[/such that/i,"constraint search"],[/\b(all|no|every)\b.*\?/i,"categorical deduction"],
 [/tautology|satisfiable|entails?|contradiction|equivalent/i,"propositional logic"],
 [/deriv|d\/d|integra|limit|simplify|factor\s+[a-z(]|expand/i,"symbolic calculus"],[/=/,"equation solver"],
 [/prime|gcd|lcm|fibonacci|factor\s*\d/i,"number theory"],[/\d\s*[a-z]+\s+(to|in)\s+[a-z]/i,"unit conversion"],
 [/^[\d\s+\-*/^().%!]+$|times|plus|minus|choose|percent/i,"exact arithmetic"]];
 const esc=s=>s.replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-const LABEL={proven:"PROVEN",probable:"DEDUCED",likely:"LIKELY",unknown:"UNKNOWN"};
+const LABEL={proven:"PROVEN",probable:"DEDUCED",likely:"LIKELY",unknown:"UNKNOWN",
+ tested:"TESTED",untested:"UNTESTED",failing:"FAILING TESTS"};
+
+// --- tiny markdown + code highlighter (no external libraries: everything stays local)
+const KW=new Set(("def class return if elif else for while in not and or is None True False import from as with try except "+
+ "finally raise lambda yield pass break continue global nonlocal async await assert del self function const let var new this "+
+ "typeof instanceof switch case default public private protected static void int float double char bool boolean string "+
+ "struct enum impl fn mut match pub use mod trait where null undefined true false nil end then do done fi echo package func "+
+ "interface extends implements throws throw catch select group by order having insert update delete join on into values "+
+ "create table and limit").split(" "));
+function hl(code,lang){
+ const re=/(#[^\n]*|\/\/[^\n]*|\/\*[\s\S]*?\*\/|--[^\n]*|"""[\s\S]*?"""|'''[\s\S]*?'''|"(?:\\.|[^"\\\n])*"|'(?:\\.|[^'\\\n])*'|`(?:\\.|[^`\\])*`|\b\d+(?:\.\d+)?\b|\b[A-Za-z_]\w*\b)/g;
+ let out='',last=0,m;
+ while((m=re.exec(code))){
+  const t=m[0];out+=esc(code.slice(last,m.index));last=re.lastIndex;let cls='';
+  if(t[0]==='#'&&!/^(python|py|bash|sh|ruby|r|yaml|perl|powershell)$/.test(lang)){out+=esc(t[0]);re.lastIndex=m.index+1;last=re.lastIndex;continue}
+  if(t.startsWith('--')&&lang!=='sql'&&lang!=='lua'&&lang!=='haskell'){out+=esc('-');re.lastIndex=m.index+1;last=re.lastIndex;continue}
+  if(/^(#|\/\/|\/\*|--)/.test(t))cls='c';else if(/^["'`]/.test(t))cls='s';else if(/^\d/.test(t))cls='n';
+  else if(KW.has(t)||(lang==='sql'&&KW.has(t.toLowerCase())))cls='k';else if(code[re.lastIndex]==='(')cls='f';
+  out+=cls?`<span class="tk-${cls}">${esc(t)}</span>`:esc(t)}
+ return out+esc(code.slice(last))}
+function inline(t){return esc(t).replace(/`([^`\n]+)`/g,'<code class="inl">$1</code>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>')}
+function md(text){
+ let html='',last=0,m;const re=/```([\w#+.-]*)[^\n]*\n([\s\S]*?)```/g;
+ const para=t=>t.trim()?t.trim().split(/\n{2,}/).map(p=>`<p>${inline(p).replace(/\n/g,'<br>')}</p>`).join(''):'';
+ while((m=re.exec(text))){html+=para(text.slice(last,m.index));last=re.lastIndex;const lang=(m[1]||'code').toLowerCase();
+  html+=`<div class="code"><div class="code-head"><span>${esc(lang)}</span><button class="cp">copy</button></div><pre><code>${hl(m[2].replace(/\n$/,''),lang)}</code></pre></div>`}
+ return html+para(text.slice(last))}
+document.addEventListener('click',e=>{const b=e.target.closest('.cp');if(!b)return;
+ navigator.clipboard.writeText(b.closest('.code').querySelector('pre').innerText);b.textContent='copied';setTimeout(()=>b.textContent='copy',1200)});
 
 // starfield
 const cv=$('#sky'),cx=cv.getContext('2d');let stars=[];
@@ -171,9 +215,11 @@ $('#f').onsubmit=e=>{e.preventDefault();ask()};
 
 function card(r){
  const d=document.createElement('div');d.className='card '+r.kind;
- const steps=r.reasoning.map(s=>`<li>${esc(s)}</li>`).join('');
- d.innerHTML=`<div class="q">${esc(r.question)}</div><div class="a">${esc(r.answer)}</div>
- <div class="meta"><span class="badge">${LABEL[r.kind]}</span><span class="conf"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
+ const isMd=r.format==='markdown';
+ const steps=r.reasoning.map(s=>isMd?`<li class="md-step">${md(s)}</li>`:`<li>${esc(s)}</li>`).join('');
+ const label=(LABEL[r.kind]||r.kind.toUpperCase())+(r.meta&&r.meta.tests?` · ${r.meta.tests}`:'');
+ d.innerHTML=`<div class="q">${esc(r.question)}</div><div class="a${isMd?' md':''}">${isMd?md(r.answer):esc(r.answer)}</div>
+ <div class="meta"><span class="badge">${esc(label)}</span><span class="conf"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
  <span>${Math.round(r.confidence*100)}% · ${esc(r.solver)}</span><button class="copy">copy</button>
  ${steps?'<button class="why">show reasoning ▾</button>':''}</div><div class="trace"><ol>${steps}</ol></div>`;
  const w=d.querySelector('.why');if(w)w.onclick=()=>{const t=d.querySelector('.trace');t.classList.toggle('open');

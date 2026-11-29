@@ -29,10 +29,14 @@ class LocalLLMSolver(Solver):
         self.samples = max(1, samples)
         self.host = (host or os.environ.get("OLLAMA_HOST", "http://localhost:11434")).rstrip("/")
 
-    def _gen(self, prompt, temperature, on_token=None):
-        body = json.dumps({"model": self.model, "system": SYSTEM, "prompt": prompt,
+    def generate(self, prompt, system=SYSTEM, model=None, temperature=0.2, on_token=None):
+        """One completion from the local model; streams tokens to on_token if given."""
+        return self._gen(prompt, temperature, on_token, system=system, model=model)
+
+    def _gen(self, prompt, temperature, on_token=None, system=SYSTEM, model=None):
+        body = json.dumps({"model": model or self.model, "system": system, "prompt": prompt,
                            "stream": on_token is not None,
-                           "options": {"temperature": temperature}}).encode()
+                           "options": {"temperature": temperature, "num_ctx": 8192}}).encode()
         req = urllib.request.Request(f"{self.host}/api/generate", body, {"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=300) as r:
             if on_token is None:

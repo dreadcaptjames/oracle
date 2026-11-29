@@ -5,6 +5,13 @@ import sys
 
 from PyInstaller.utils.hooks import collect_submodules
 
+# Standard-library modules that generated code may import inside the sandbox.
+_SKIP = {"tkinter", "turtle", "turtledemo", "idlelib", "test", "lib2to3", "ensurepip", "venv", "pydoc_data",
+         "distutils", "msilib", "nis", "spwd", "crypt", "ossaudiodev", "antigravity", "this", "__phello__",
+         "_tkinter", "xxsubtype", "_testcapi", "_testinternalcapi", "_testbuffer", "_testimportmultiple",
+         "_testmultiphase", "_xxtestfuzz", "_ctypes_test", "_testclinic", "_testsinglephase", "_xxinterpchannels"}
+STDLIB = sorted(m for m in getattr(sys, "stdlib_module_names", ()) if m not in _SKIP and not m.startswith("_test"))
+
 ROOT = os.path.abspath(os.path.join(SPECPATH, ".."))
 icon = os.path.join(SPECPATH, {"darwin": "icon.icns", "win32": "icon.ico"}.get(sys.platform, "icon.png"))
 
@@ -12,8 +19,8 @@ a = Analysis(
     [os.path.join(SPECPATH, "launch.py")],
     pathex=[ROOT],
     datas=[(os.path.join(ROOT, "oracle", "web", "index.html"), "oracle/web")],
-    hiddenimports=collect_submodules("oracle") + ["webview"],
-    excludes=["tkinter", "matplotlib", "IPython", "pytest", "numpy.testing"],
+    hiddenimports=collect_submodules("oracle") + ["webview"] + STDLIB,
+    excludes=["tkinter", "matplotlib", "IPython", "pytest", "numpy.testing", "test", "idlelib"],
 )
 pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="ORACLE", icon=icon,

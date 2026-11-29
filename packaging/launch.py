@@ -8,6 +8,29 @@ import os
 import sys
 import traceback
 
+# The bundled app has no separate Python, so the code sandbox runs this same
+# executable in sandbox mode. Handle that first, before any logging setup.
+if len(sys.argv) >= 3 and sys.argv[1] == "--oracle-sandbox":
+    import runpy
+    sys.argv = sys.argv[2:]
+    runpy.run_path(sys.argv[0], run_name="__main__")
+    sys.exit(0)
+
+# Self-test used by CI: proves the sandbox works inside the packaged app.
+if len(sys.argv) >= 2 and sys.argv[1] == "--oracle-selftest":
+    from oracle.sandbox import run_python
+    r = run_python("import heapq, statistics, fractions, decimal, json, re, collections, itertools\n"
+                   "def top(xs, k):\n    return heapq.nlargest(k, xs)\n",
+                   "def test_top():\n    assert top([3, 1, 4, 1, 5], 2) == [5, 4]\n"
+                   "def test_blocked():\n    import socket\n    try:\n        socket.create_connection(('example.com', 80))\n"
+                   "        assert False\n    except PermissionError:\n        pass\n")
+    ok = r.get("passed") == 2 and not r.get("load_error")
+    out = os.environ.get("ORACLE_SELFTEST_OUT")
+    if out:
+        with open(out, "w") as f:
+            f.write(repr(r))
+    sys.exit(0 if ok else 3)
+
 
 def _log_path():
     if sys.platform == "win32":

@@ -277,6 +277,16 @@ def recommended_model() -> str:
     return "llama3.2:3b"
 
 
+def recommended_code_model() -> str:
+    """Coding-specialised model sized to this machine's memory."""
+    ram = total_ram_gb()
+    if ram >= 30:
+        return "qwen2.5-coder:14b"
+    if ram >= 12:
+        return "qwen2.5-coder:7b"
+    return "qwen2.5-coder:3b"
+
+
 def pull_model(name: str, progress=None):
     body = json.dumps({"model": name, "stream": True}).encode()
     req = urllib.request.Request(host() + "/api/pull", body, {"Content-Type": "application/json"})

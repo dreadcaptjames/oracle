@@ -57,6 +57,8 @@ jobs:
           echo
           grep -qF '3*x**2' answer.json
           sleep 10; kill -0 $PID || { echo "app exited"; cat ~/Library/Logs/ORACLE/oracle.log; exit 1; }
+          ORACLE_SELFTEST_OUT=selftest.txt dist/ORACLE.app/Contents/MacOS/ORACLE --oracle-selftest || { cat selftest.txt; exit 1; }
+          echo "code sandbox works inside the app"
           kill $PID; cat ~/Library/Logs/ORACLE/oracle.log || true
       - name: Smoke test (Windows)
         if: runner.os == 'Windows'
@@ -64,7 +66,12 @@ jobs:
         shell: pwsh
         env:
           ORACLE_NO_AUTO_SETUP: "1"
-        run: ./packaging/windows/smoke.ps1 -Exe dist/ORACLE/ORACLE.exe
+        run: |
+          ./packaging/windows/smoke.ps1 -Exe dist/ORACLE/ORACLE.exe
+          $env:ORACLE_SELFTEST_OUT = "$PWD\selftest.txt"
+          $p = Start-Process dist/ORACLE/ORACLE.exe -ArgumentList '--oracle-selftest' -PassThru -Wait
+          if ($p.ExitCode -ne 0) { Get-Content selftest.txt -ErrorAction SilentlyContinue; throw "code sandbox self-test failed ($($p.ExitCode))" }
+          Write-Host "code sandbox works inside the app"
 
       - name: Build installer (Windows)
         if: runner.os == 'Windows'

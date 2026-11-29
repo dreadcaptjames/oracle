@@ -80,9 +80,29 @@ Environment: `ORACLE_MODEL`, `OLLAMA_HOST`.
 | categorical-deduction | forward chaining, transitivity, modus tollens | `All men are mortal. Socrates is a man. Is Socrates mortal?` |
 | unit-conversion | length, mass, time, volume, speed, data, temperature | `convert 5 km to miles`, `how many feet in a mile`, `100 F to C` |
 | constraint-search | backtracking CSP with pruning | `find x, y between 1 and 20 such that x + y = 15 and x * y = 56` |
+| code | coding model writes code and tests, runs them in a sandbox, repairs until they pass | `write a python function that returns the nth prime`, `fix this code: …`, `implement binary search in Rust` |
 | local-llm | CoT + self-consistency majority vote | anything else |
 
 Each answer reports its solver, confidence, and reasoning trace.
+
+## Coding
+Ask for code in plain words, or paste code with a question. ORACLE switches to a
+coding model (`qwen2.5-coder`, sized to your memory and fetched automatically the
+first time; override with `ORACLE_CODE_MODEL`), then for **Python**:
+
+1. writes the solution (you watch it appear)
+2. writes independent tests for it
+3. runs both in a sandbox, reporting each test
+4. sends any failures or crashes back to the model to fix, up to 3 rounds
+
+Answers are labelled **TESTED · 5/5** only when every test passes, **FAILING TESTS**
+if they still fail after 3 rounds, and **UNTESTED** for other languages, which ORACLE
+writes but does not run. Expand *show reasoning* to see the tests and each round.
+
+The sandbox is a separate process in an empty temporary folder with a 10-second limit,
+memory and CPU limits (Linux/macOS), and blocks network access, starting programs,
+`ctypes`, and writing or deleting files outside its folder. It is a strong safety net for
+model-written code, not a guarantee against deliberately malicious code.
 
 ## Honest limits
 Exact solvers are certain within their domain. LLM answers are only as good as the local

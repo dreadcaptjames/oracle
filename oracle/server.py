@@ -91,9 +91,11 @@ def make_handler(oracle):
 
 
 def result(q, a):
-    return {"question": q, "answer": pretty(a.answer), "raw": a.answer, "solver": a.solver,
-            "confidence": a.confidence, "kind": kind(a),
-            "reasoning": [pretty(str(r)) for r in a.reasoning]}
+    code = a.format == "markdown"
+    fmt = (lambda t: t) if code else pretty
+    return {"question": q, "answer": fmt(a.answer), "raw": a.answer, "solver": a.solver,
+            "confidence": a.confidence, "kind": kind(a), "format": a.format, "meta": a.meta,
+            "reasoning": [str(r) if code else pretty(str(r)) for r in a.reasoning]}
 
 
 def main(argv=None):
