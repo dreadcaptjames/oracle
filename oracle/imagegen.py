@@ -260,27 +260,79 @@ def free_gpu_memory():
         pass
 
 
+def ensure_vae(progress=None) -> Path:
+    d = root() / "models"
+    d.mkdir(parents=True, exist_ok=True)
+    vae = d / MODEL["vae_file"]
+    if not vae.exists():
+        download(MODEL["vae_url"], vae, progress, "downloading the image decoder")
+    return vae
+
+
+def _flag(helptext: str, flag: str) -> bool:
+    return re.search(re.escape(flag) + r"[\s,=\[<{]", helptext) is not None
+
+
+def samplers_supported(binary: Path | None = None) -> list:
+    from .imagemodels import SAMPLERS
+    binary = binary or find_binary()
+    if not binary:
+        return SAMPLERS
+    m = re.search(r"--sampling-method[^{]*\{([^}]*)\}", _supported(binary))
+    return [x.strip() for x in m.group(1).split(",") if x.strip()] if m else SAMPLERS
+
+
 def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, height: int = 1024,
-             seed: int | None = None, progress=None, init_image: str | None = None, strength: float = 0.6) -> dict:
-    """Paint one image. Returns {path, seed, seconds}."""
+             seed: int | None = None, progress=None, init_image: str | None = None, strength: float = 0.6,
+             model_id: str | None = None, steps: int | None = None, cfg: float | None = None,
+             sampler: str | None = None, clip_skip: int | None = None, loras: list | None = None) -> dict:
+    """Paint one image with the chosen model and settings (unset ones come from the model's preset).
+    loras: [{"id": ..., "weight": 0.8}]. Returns {path, seed, seconds, settings}."""
+    from . import imagemodels
+    m = imagemodels.get(model_id)
+    preset = imagemodels.PRESETS[m["preset"]]
     binary = ensure_runtime(progress)
-    model, vae = ensure_model(progress)
+    if m.get("builtin"):
+        model, vae = ensure_model(progress)
+    else:
+        model = imagemodels.models_dir() / m["file"]
+        vae = ensure_vae(progress) if m["arch"] == "sdxl" else None  # fp16-safe SDXL decoder: no black images
     free_gpu_memory()
-    seed = random.randint(1, 2**31 - 1) if seed is None else int(seed)
+    seed = random.randint(1, 2**31 - 1) if seed in (None, "", -1) else int(seed)
+    steps = int(steps or preset["steps"])
+    cfg = float(cfg if cfg not in (None, "") else preset["cfg"])
+    sampler = sampler or preset["sampler"]
+    clip_skip = int(clip_skip if clip_skip not in (None, "") else preset["clip_skip"])
+    width, height = (max(256, min(int(v) // 64 * 64, 2048)) for v in (width, height))
     out = images_dir() / f"oracle-{time.strftime('%Y%m%d-%H%M%S')}-{seed}.png"
     helptext = _supported(binary)
-    cmd = [str(binary), "-m", str(model), "-p", prompt, "-n", negative, "-W", str(width), "-H", str(height),
-           "--steps", str(MODEL["steps"]), "--cfg-scale", str(MODEL["cfg"]), "-s", str(seed), "-o", str(out)]
-    if "--vae " in helptext or "--vae\t" in helptext or "--vae <" in helptext or "--vae [" in helptext:
+    full_prompt = prompt
+    lora_used = []
+    for l in loras or []:
+        lm = imagemodels._load()["loras"].get(str(l.get("id")))
+        if lm and (imagemodels.loras_dir() / lm["file"]).exists():
+            w = max(-2.0, min(float(l.get("weight", 0.8)), 2.0))
+            full_prompt += f" <lora:{Path(lm['file']).stem}:{w:g}>"
+            lora_used.append({"id": lm["id"], "name": lm["name"], "weight": w})
+    cmd = [str(binary), "-m", str(model), "-p", full_prompt, "-n", negative, "-W", str(width), "-H", str(height),
+           "--steps", str(steps), "--cfg-scale", f"{cfg:g}", "-s", str(seed), "-o", str(out)]
+    if vae and _flag(helptext, "--vae"):
         cmd += ["--vae", str(vae)]
-    if "--sampling-method" in helptext:
-        cmd += ["--sampling-method", MODEL["sampler"]]
-    if "--vae-tiling" in helptext:
+    if _flag(helptext, "--sampling-method"):
+        cmd += ["--sampling-method", sampler]
+    if clip_skip and _flag(helptext, "--clip-skip"):
+        cmd += ["--clip-skip", str(clip_skip)]
+    if lora_used and _flag(helptext, "--lora-model-dir"):
+        cmd += ["--lora-model-dir", str(imagemodels.loras_dir())]
+    if _flag(helptext, "--vae-tiling"):
         cmd += ["--vae-tiling"]  # keeps the final decode within 8 GB cards
     if init_image:  # restyle an existing picture: strength 0 keeps it, 1 ignores it
-        if "--strength" not in helptext:
+        if not _flag(helptext, "--strength"):
             raise ImageError("this build of the image engine can't restyle pictures")
         cmd += ["-i", str(init_image), "--strength", f"{max(0.15, min(float(strength), 0.95)):.2f}"]
+    settings = {"model_id": m["id"], "model": m["name"], "preset": m["preset"], "steps": steps, "cfg": cfg,
+                "sampler": sampler, "clip_skip": clip_skip, "width": width, "height": height, "seed": seed,
+                "loras": lora_used, "prompt": prompt, "negative": negative}
     setup._say(progress, "painting: loading the image model")
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     t0 = time.time()
@@ -310,4 +362,4 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
         if re.search(r"out of memory|cudaMalloc|CUDA error", hint, re.I):
             hint = "the GPU ran out of memory. Close other GPU-heavy apps (games, browsers with video) and retry. " + hint
         raise ImageError(f"the image engine failed (exit {p.returncode}): {hint[:600]}")
-    return {"path": str(out), "seed": seed, "seconds": round(time.time() - t0, 1)}
+    return {"path": str(out), "seed": seed, "seconds": round(time.time() - t0, 1), "settings": settings}

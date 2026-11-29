@@ -286,3 +286,15 @@ claiming omniscience. If the local model can't be set up, it says so instead of 
 ```bash
 pytest -q
 ```
+
+## Your own image models and the image studio
+
+ORACLE paints with SDXL-Lightning out of the box. To add another model (for example **WAI-Illustrious**, NoobAI, Pony, any SDXL or SD 1.5 checkpoint, or LoRAs):
+
+1. Open ⚙ Settings → **Image models**.
+2. Paste a Civitai or Hugging Face link and press **Add**, or use **Add file…** with a `.safetensors` you already have (or drop files into the models folder via **Open folder** and press **Rescan**).
+3. Pick it as the default with the radio button. ORACLE detects the family and uses matching settings (Illustrious: Danbooru-tag prompts, 28 steps, CFG 6, Euler a, CLIP skip 2); change the preset from the drop-down if needed.
+
+Some Civitai downloads need an API key (civitai.com → Account settings → API keys). Paste it into the key field; it is stored only on your computer.
+
+**Control before painting:** set *Pictures → Show the studio first*. Image requests then open a studio card with the written prompt, negative prompt, model, size, steps, CFG, sampler, CLIP skip, seed, batch, LoRAs (with weights) and restyle strength; edit anything and press 🎨 Paint. On any finished picture, **⚙ adjust** reopens the studio with that picture's exact settings and seed. Variations and follow-ups keep the picture's model and settings.

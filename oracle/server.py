@@ -62,6 +62,12 @@ def make_handler(oracle):
                 return self._ranged(music.music_dir() / name)
             if self.path.startswith("/api/image/file/"):
                 return self._image_file(self.path.rsplit("/", 1)[-1])
+            if self.path == "/api/image/models":
+                from . import imagegen, imagemodels
+                out = imagemodels.listing()
+                out["samplers"] = imagegen.samplers_supported()
+                out["folder"] = str(imagemodels.models_dir())
+                return self._send(200, json.dumps(out).encode(), "application/json")
             if self.path == "/api/image/status":
                 from . import imagegen
                 return self._send(200, json.dumps(imagegen.status()).encode(), "application/json")
@@ -125,6 +131,8 @@ def make_handler(oracle):
                 return self._send(202, b"{}", "application/json")
             if self.path.startswith("/api/design/"):
                 return self._design_api()
+            if self.path.startswith("/api/image/models/") or self.path in ("/api/image/plan", "/api/image/paint"):
+                return self._studio_api()
             if self.path.startswith("/api/image/"):
                 return self._image_api()
             if self.path.startswith("/api/video/"):
@@ -140,13 +148,14 @@ def make_handler(oracle):
                 history = clean_history(body.get("history"))
                 reply_to = body.get("reply_to")
                 reply_to = reply_to if isinstance(reply_to, int) and history and 0 <= reply_to < len(history) else None
+                image_mode = "plan" if body.get("image_mode") == "plan" else None
                 web = body.get("web")
                 web = None if web is None else bool(web)
                 attach = [str(x)[:20] for x in body.get("attachments", [])][:12]
             except Exception:
                 return self._send(400, b'{"error":"bad request"}', "application/json")
             if self.path == "/api/stream":
-                return self._stream(q, web, attach, history, reply_to)
+                return self._stream(q, web, attach, history, reply_to, image_mode)
             with lock:
                 a = oracle.ask(q, web=web)
             self._send(200, json.dumps(result(q, a)).encode(), "application/json")
@@ -280,6 +289,91 @@ def make_handler(oracle):
                 return self._send(200, json.dumps({"path": str(src)}).encode(), "application/json")
             self._send(404, b"not found", "text/plain")
 
+        def _studio_api(self):
+            """Image models (add / remove / default / Civitai key) and the image studio (plan, paint)."""
+            from . import attachments as att, imagegen, imagemodels
+            from .solvers.image import ImageSolver
+            if self.path == "/api/image/models/upload":  # a .safetensors file picked in the window
+                from urllib.parse import unquote
+                n = int(self.headers.get("Content-Length", 0))
+                name = att.safe_name(unquote(self.headers.get("X-Filename", "model.safetensors")))
+                tmp = imagemodels.models_dir() / f".upload-{name}"
+                try:
+                    with open(tmp, "wb") as f:
+                        left = n
+                        while left > 0:
+                            chunk = self.rfile.read(min(1 << 20, left))
+                            if not chunk:
+                                break
+                            f.write(chunk); left -= len(chunk)
+                    final = tmp.with_name(name)
+                    tmp.replace(final)
+                    out = imagemodels.add_file(final, move=True)
+                except Exception as e:
+                    tmp.unlink(missing_ok=True)
+                    return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                return self._send(200, json.dumps(out).encode(), "application/json")
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(min(n, 1_000_000)) or b"{}")
+            except Exception:
+                return self._send(400, b'{"error":"bad request"}', "application/json")
+            if self.path in ("/api/image/models/add", "/api/image/paint"):  # long: stream progress
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                try:
+                    with lock:
+                        if self.path == "/api/image/models/add":
+                            out = imagemodels.add_from_url(str(body.get("url", "")), progress=lambda m: self._event("status", m))
+                            self._event("done", out)
+                        else:
+                            st = dict(body.get("settings") or {})
+                            init = st.get("init_image")
+                            if init:  # only pictures ORACLE painted or the user attached
+                                p = Path(str(init)).resolve()
+                                ok = any(str(p).startswith(str(d.resolve())) for d in (imagegen.images_dir(), att.uploads_dir()))
+                                st["init_image"] = str(p) if ok and p.is_file() else None
+                            st["prompt"] = str(st.get("prompt", ""))[:4000]
+                            st["negative"] = str(st.get("negative", ""))[:2000]
+                            a = ImageSolver(oracle.llm).paint(st, on_status=lambda m: self._event("status", m))
+                            self._event("answer", result(str(body.get("question") or st.get("question") or st["prompt"])[:2000], a))
+                except jobs.Cancelled:
+                    self._stopped()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                except Exception as e:
+                    try:
+                        self._event("error", str(e))
+                    except Exception:
+                        pass
+                return
+            try:
+                if self.path == "/api/image/plan":
+                    with lock:
+                        st = ImageSolver(oracle.llm).plan(str(body.get("question", ""))[:4000],
+                                                          model_id=body.get("model_id") or None,
+                                                          base=body.get("base") if isinstance(body.get("base"), dict) else None)
+                    out = st
+                elif self.path == "/api/image/models/default":
+                    imagemodels.set_default(str(body.get("id"))); out = {"ok": True}
+                elif self.path == "/api/image/models/remove":
+                    imagemodels.remove(str(body.get("id")), str(body.get("kind", "model"))); out = {"ok": True}
+                elif self.path == "/api/image/models/preset":
+                    imagemodels.set_preset(str(body.get("id")), str(body.get("preset"))); out = {"ok": True}
+                elif self.path == "/api/image/models/rescan":
+                    out = {"added": imagemodels.rescan()}
+                elif self.path == "/api/image/models/token":
+                    imagemodels.set_civitai_token(str(body.get("civitai", ""))[:200]); out = {"ok": True}
+                elif self.path == "/api/image/models/open":
+                    webbrowser.open(imagemodels.models_dir().as_uri()); out = {"ok": True}
+                else:
+                    return self._send(404, b"not found", "text/plain")
+            except imagemodels.ModelError as e:
+                return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+            self._send(200, json.dumps(out).encode(), "application/json")
+
         def _image_api(self):
             from . import imagegen
             try:
@@ -294,10 +388,14 @@ def make_handler(oracle):
                 self.end_headers()
                 try:
                     with lock:
-                        img = imagegen.generate(str(body["prompt"])[:2000],
-                                                str(body.get("negative") or imagegen.DEFAULT_NEGATIVE)[:1000],
+                        st = body.get("settings") if isinstance(body.get("settings"), dict) else {}
+                        img = imagegen.generate(str(body["prompt"])[:4000],
+                                                str(body.get("negative") or imagegen.DEFAULT_NEGATIVE)[:2000],
                                                 int(body.get("width", 1024)), int(body.get("height", 1024)),
-                                                progress=lambda m: self._event("status", m))
+                                                progress=lambda m: self._event("status", m),
+                                                model_id=st.get("model_id"), steps=st.get("steps"), cfg=st.get("cfg"),
+                                                sampler=st.get("sampler"), clip_skip=st.get("clip_skip"),
+                                                loras=st.get("loras"))
                     self._event("image", {"file": img["path"].replace("\\", "/").rsplit("/", 1)[-1],
                                           "seed": img["seed"], "seconds": img["seconds"]})
                 except jobs.Cancelled:
@@ -360,7 +458,7 @@ def make_handler(oracle):
                     job.event.set()
                 raise jobs.Cancelled("the window disconnected")
 
-        def _stream(self, q, web=None, attach=None, history=None, reply_to=None):
+        def _stream(self, q, web=None, attach=None, history=None, reply_to=None, image_mode=None):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
@@ -369,7 +467,7 @@ def make_handler(oracle):
                 with lock:
                     a = oracle.ask(q, on_token=lambda t: self._event("token", t),
                                    on_status=lambda m: self._event("status", m), web=web, attachments=attach,
-                                   history=history, reply_to=reply_to)
+                                   history=history, reply_to=reply_to, image_mode=image_mode)
                 self._event("answer", result(q, a))
             except jobs.Cancelled:
                 self._stopped()
@@ -396,7 +494,7 @@ def clean_history(raw) -> list:
 
 
 def result(q, a):
-    code = a.format in ("markdown", "design", "image", "video", "audio")
+    code = a.format in ("markdown", "design", "image", "video", "audio", "image_plan")
     fmt = (lambda t: t) if code else pretty
     return {"question": q, "answer": fmt(a.answer), "raw": a.answer, "solver": a.solver,
             "confidence": a.confidence, "kind": kind(a), "format": a.format, "meta": a.meta,

@@ -67,7 +67,7 @@ def test_make_it_darker_restyles_the_latest_picture(painted, monkeypatch):
     from oracle.solvers import image as image_solver
     got = []
     monkeypatch.setattr(image_solver.ImageSolver, "solve",
-                        lambda self, q, on_status=None, init_image=None: got.append((q, init_image)) or Answer("x", "image", 1, []))
+                        lambda self, q, on_status=None, init_image=None, base=None: got.append((q, init_image)) or Answer("x", "image", 1, []))
     o = Oracle(use_llm=False, web=False)
     o.llm = RewritingLLM({"make it darker": ("a lighthouse at dusk, much darker night sky", True),
                           "another one": ("another image of a lighthouse at dusk", False)})

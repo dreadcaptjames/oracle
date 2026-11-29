@@ -111,12 +111,13 @@ class Oracle:
 
     def ask(self, question: str, on_token=None, on_status=None, web: Optional[bool] = None,
             attachments: Optional[list] = None, history: Optional[list] = None,
-            reply_to: Optional[int] = None) -> Answer:
+            reply_to: Optional[int] = None, image_mode: Optional[str] = None) -> Answer:
         """on_token(str) receives live model output; on_status(str) receives progress notes.
         attachments: upload ids (see oracle.attachments).
         history: earlier turns of this conversation (answers as returned to the window), oldest first;
         reply_to: index into history of the turn the user is replying to, if any."""
         self._context = ""
+        self._image_mode = image_mode  # "plan": stop before painting so the image studio can be shown
         if history:
             from . import conversation as conv
             if on_status:
@@ -171,8 +172,7 @@ class Oracle:
                 r"\b(restyle|re-?style|reimagine|redraw|repaint|variation|in the style of|turn (it|this) into|"
                 r"make (it|this) (look|into)|as an? [\w -]{0,20}(painting|sketch|drawing|illustration|render|photo)|"
                 r"watercolou?r|oil painting|anime|pixel art|cartoon|cyberpunk|ghibli|claymation|line art)\b", q, re.I)):
-            from .solvers.image import ImageSolver
-            return done(ImageSolver(self.llm).solve(q, on_status=on_status, init_image=str(images[0]["path"])))
+            return done(self._image(q, on_status, init_image=str(images[0]["path"])))
         if media and wants_design(q):
             from .solvers.vision import VisionSolver
             if on_status:
@@ -194,6 +194,18 @@ class Oracle:
             return done(self._code(full, on_token, on_status))
         return done(self._read(q, docs, on_token, on_status))
 
+    def _image(self, question, on_status, init_image=None, base=None):
+        from .solvers.image import ImageSolver
+        solver = ImageSolver(self.llm)
+        if getattr(self, "_image_mode", None) == "plan":
+            try:
+                st = solver.plan(question, on_status, init_image=init_image, base=base)
+            except Exception as e:
+                return Answer(f"I couldn't plan that picture: {e}", "image", 0.0, [], meta={"kind": "unknown"})
+            return Answer(st["prompt"], "image:studio", 0.5, ["Waiting for you to adjust the settings and paint."],
+                          format="image_plan", meta={"kind": "plan", "settings": st})
+        return solver.solve(question, on_status=on_status, init_image=init_image, base=base)
+
     def _continue(self, kind, f, on_token, on_status):
         """Change (or redo) the result of an earlier turn."""
         from pathlib import Path
@@ -202,9 +214,10 @@ class Oracle:
             from . import imagegen
             from .solvers.image import ImageSolver
             last = imagegen.images_dir() / Path(str(meta["images"][-1].get("file", ""))).name
+            base = meta.get("settings")  # keep the model, sampler, LoRAs… of the earlier picture
             if f.again or not last.is_file():
-                return ImageSolver(self.llm).solve(f.standalone, on_status=on_status)
-            return ImageSolver(self.llm).solve(f.standalone, on_status=on_status, init_image=str(last))
+                return self._image(f.standalone, on_status, base=base)
+            return self._image(f.standalone, on_status, init_image=str(last), base=base)
         if kind == "video":
             from .solvers.video import VideoSolver
             return VideoSolver(self.llm).solve(f.standalone, on_status=on_status)
@@ -251,8 +264,7 @@ class Oracle:
             return MusicSolver(self.llm).solve(question, on_status=on_status)
         from .solvers.image import wants_image
         if wants_image(question) and getattr(self, "images", True):
-            from .solvers.image import ImageSolver
-            return ImageSolver(self.llm).solve(question, on_status=on_status)
+            return self._image(question, on_status)
         if self.llm is not None:
             from .solvers.code import wants_code
             from .solvers.design import wants_design

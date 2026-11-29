@@ -180,6 +180,16 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 
 /* design engine */
 .design{margin-top:.2rem}
+.imgmodels{display:grid;gap:.35rem;margin:.3rem 0 .5rem}.imgmodels .mrow{display:flex;align-items:center;gap:.45rem;font:.8rem var(--sans)}
+.imgmodels .mrow .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.imgmodels select{font:.72rem var(--sans)}
+.pbadge{font:.66rem var(--sans);padding:.05rem .4rem;border:1px solid var(--line);border-radius:1rem;color:var(--dim)}
+.addrow{display:flex;gap:.4rem;flex-wrap:wrap;margin:.3rem 0}.addrow input{flex:1;min-width:8rem}
+.studio{display:grid;gap:.6rem;font:.82rem var(--sans)}.studio label{display:grid;gap:.2rem;color:var(--dim)}
+.studio .row{display:grid;grid-template-columns:repeat(auto-fill,minmax(7.5rem,1fr));gap:.5rem}
+.studio textarea{min-height:4.5rem;resize:vertical;width:100%}.studio input,.studio select{width:100%;min-width:0;box-sizing:border-box}
+.studio input,.studio select,.studio textarea,.addrow input{background:var(--code-bg);color:var(--fg);border:1px solid var(--line);border-radius:.45rem;padding:.3rem .45rem;font:inherit}
+.studio .loras{display:flex;flex-wrap:wrap;gap:.4rem}.studio .lchip{display:flex;align-items:center;gap:.3rem;border:1px solid var(--line);border-radius:1rem;padding:.15rem .5rem}
+.studio .lchip input{width:3.6rem}.studio .sizes button[aria-pressed=true]{border-color:var(--accent)}
 .dtools{display:flex;flex-wrap:wrap;align-items:center;gap:.5rem .7rem;margin-bottom:.7rem}
 .dtools .seg button{padding:.3rem .7rem;font-size:.76rem}
 .dtools .sp{flex:1}
@@ -377,7 +387,7 @@ aside.on{transform:none}
 </aside>
 
 <section id="settings" role="dialog" aria-label="Appearance">
-  <div class="panel-head"><h2>Appearance</h2><button class="iconbtn" data-close aria-label="Close">✕</button></div>
+  <div class="panel-head"><h2>Settings</h2><button class="iconbtn" data-close aria-label="Close">✕</button></div>
   <div class="group"><div class="lbl">Theme</div><div class="themes" id="themes"></div></div>
   <div class="group"><label for="scale">Text size <span id="scalev">100%</span></label>
     <div class="size"><button id="smaller" aria-label="Smaller text">A−</button>
@@ -397,6 +407,17 @@ aside.on{transform:none}
   <div class="group"><div class="lbl">Motion</div><div class="seg" data-key="motion">
     <button data-v="full">Full</button><button data-v="reduced">Calm</button><button data-v="off">Still</button></div>
     <p class="hint">Calm keeps the look but stops movement; Still also removes the glow.</p></div>
+  <div class="group"><div class="lbl">Pictures</div><div class="seg" data-key="imageStudio">
+    <button data-v="off">Paint right away</button><button data-v="on">Show the studio first</button></div>
+    <p class="hint">The studio lets you check and change the prompt, model, size, steps, seed and LoRAs before painting.</p></div>
+  <div class="group"><div class="lbl">Image models</div><div id="imgmodels" class="imgmodels"><p class="hint">Loading…</p></div>
+    <div class="addrow"><input id="modelurl" placeholder="Civitai or Hugging Face link" aria-label="Model link"><button class="btn" id="modeladd">Add</button></div>
+    <p class="hint" id="modelprog"></p>
+    <div class="addrow"><button class="btn" id="modelfile">Add file…</button><button class="btn" id="modelopen">Open folder</button><button class="btn" id="modelrescan">Rescan</button>
+     <input type="file" id="modelpick" accept=".safetensors" hidden></div>
+    <p class="hint">SDXL-based checkpoints (Illustrious, NoobAI, Pony, WAI…) and SD 1.5 work, plus their LoRAs. Files you drop in the folder appear after Rescan.</p>
+    <div class="addrow"><input id="civkey" type="password" placeholder="Civitai API key (optional)" aria-label="Civitai API key"><button class="btn" id="civsave">Save</button></div>
+    <p class="hint">Some Civitai downloads need a key (civitai.com → Account settings → API keys). It stays on this computer.</p></div>
   <div class="group"><button class="btn" id="reset">Reset appearance</button></div>
 </section>
 
@@ -449,7 +470,7 @@ const root=document.documentElement, feed=$('#feed'), q=$('#q'), scroller=$('#sc
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 /* =========================================================== settings */
-const SKEY='oracle.settings', DEFAULTS={theme:'nebula',scale:1,width:'comfortable',font:'theme',density:'comfortable',motion:'full',web:'auto'};
+const SKEY='oracle.settings', DEFAULTS={theme:'nebula',scale:1,width:'comfortable',font:'theme',density:'comfortable',motion:'full',web:'auto',imageStudio:'off'};
 let S=Object.assign({},DEFAULTS,JSON.parse(localStorage.getItem(SKEY)||'{}'));
 const THEMES=[['nebula','Nebula','#07060d','#9d7bff','#f2c46d'],['obsidian','Obsidian','#09090b','#a1a1aa','#e4e4e7'],
  ['aurora','Aurora','#03111a','#a78bfa','#5eead4'],['parchment','Parchment','#efe5cf','#7a5c2e','#8b4a1f'],
@@ -512,7 +533,7 @@ function startBg(){cancelAnimationFrame(raf);raf=requestAnimationFrame(frame)}
 addEventListener('resize',()=>{sizeBg();startBg()});sizeBg();
 
 /* =========================================================== markdown + highlighting */
-const LABEL={proven:"PROVEN",probable:"DEDUCED",likely:"LIKELY",unknown:"UNKNOWN",
+const LABEL={plan:"STUDIO",proven:"PROVEN",probable:"DEDUCED",likely:"LIKELY",unknown:"UNKNOWN",
  tested:"TESTED",untested:"UNTESTED",failing:"FAILING TESTS"};
 // --- tiny markdown + code highlighter (no external libraries: everything stays local)
 const KW=new Set(("def class return if elif else for while in not and or is None True False import from as with try except "+
@@ -545,7 +566,7 @@ function md(text){
 
 document.addEventListener('click',e=>{const b=e.target.closest('.cp');if(!b)return;
  navigator.clipboard.writeText(b.closest('.code').querySelector('pre').innerText);b.textContent='copied';setTimeout(()=>b.textContent='copy',1200)});
-const TONE={proven:'k-good',probable:'k-good',tested:'k-good',checked:'k-good',likely:'k-warn',untested:'k-warn',draft:'k-warn',issues:'k-warn',failing:'k-bad',unknown:'k-bad'};
+const TONE={plan:'k-good',proven:'k-good',probable:'k-good',tested:'k-good',checked:'k-good',likely:'k-warn',untested:'k-warn',draft:'k-warn',issues:'k-warn',failing:'k-bad',unknown:'k-bad'};
 Object.assign(LABEL,{stopped:'STOPPED',vision:'SEEN',read:'FROM YOUR FILES',song:'SONG',composed:'COMPOSED',checked:'DESIGN CHECKED',issues:'NEEDS REVIEW',draft:'CHECKING',sourced:'SOURCED',image:'IMAGE',video:'VIDEO'});
 TONE.video='k-good';TONE.stopped='k-warn';TONE.vision='k-warn';TONE.read='k-warn';TONE.song='k-good';TONE.composed='k-good';
 TONE.image='k-good';
@@ -581,14 +602,14 @@ function newCard(question,list){const d=document.createElement('article');d.clas
  d.innerHTML=`<div class="q">${esc(question)}</div>${attRow(list)}<div class="answer-text">consulting the exact engines</div><div class="stream"></div>`;
  return d}
 function fill(d,r){
- const isImage=r.format==='image',isVideo=r.format==='video',isAudio=r.format==='audio';
+ const isPlan=r.format==='image_plan',isImage=r.format==='image',isVideo=r.format==='video',isAudio=r.format==='audio';
  const isMd=r.format==='markdown'||r.format==='design',isDesign=r.format==='design',k=(r.meta&&r.meta.kind)||r.kind||'unknown';
  const steps=(r.reasoning||[]).map(s=>isMd?`<li class="md-step">${md(s)}</li>`:`<li>${esc(s)}</li>`).join('');
  const label=(LABEL[k]||k.toUpperCase())+(r.meta&&r.meta.tests?` · ${r.meta.tests}`:'');
  const long=!isMd&&r.answer.length>140;
  d.className='card '+(TONE[k]||'k-warn')+' '+k+(long?' long':'');
  d.innerHTML=`<div class="q">${esc(r.question)}</div>${attRow(r.meta&&r.meta.attachments)}`+
-  (isAudio?'<div class="aud-slot"></div>':isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
+  (isPlan?'<div class="studio-slot"></div>':isAudio?'<div class="aud-slot"></div>':isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
   `<div class="meta"><span class="badge">${esc(label)}</span><span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
    <span>${Math.round(r.confidence*100)}% · ${esc(r.solver)}</span><span class="sp"></span>
    <button class="link copy">copy</button><button class="link again" title="Ask again">↻ ask again</button><button class="link reply" title="Ask a follow-up about this answer">↪ reply</button>
@@ -608,6 +629,7 @@ function fill(d,r){
   const body=d.querySelector('.md,.answer-text');
   if(body)body.innerHTML=body.innerHTML.replace(/\[(\d+)\](?![^<]*>)/g,(m,n)=>{const x=srcs.find(y=>y.n==n);
    return x?`<a class="cite" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" title="${esc(x.title)}">${n}</a>`:m})}
+ if(isPlan){fillStudio(d,r);d.querySelector('.copy').textContent='copy prompt'}
  if(isImage){fillImage(d,r);d.querySelector('.copy').textContent='copy prompt'}
  if(isAudio){fillAudio(d,r)}
  if(isVideo){fillVideo(d,r);d.querySelector('.copy').textContent='copy prompt'}
@@ -772,7 +794,7 @@ function lightbox(src){const o=document.createElement('div');o.className='lightb
 function fillImage(d,r){
  const m=r.meta,slot=d.querySelector('.img-slot'),ar=(m.width/m.height)||1;
  const figs=m.images.map(i=>`<figure><img src="${imgUrl(i.file)}" alt="${esc(m.prompt)}" loading="lazy" style="aspect-ratio:${m.width}/${m.height}">
-  <figcaption><button data-act="animate" data-f="${esc(i.file)}" title="Turn this picture into a short video">▶ animate</button><button data-act="save" data-f="${esc(i.file)}">save</button><button data-act="open" data-f="${esc(i.file)}">open</button></figcaption></figure>`).join('');
+  <figcaption><button data-act="animate" data-f="${esc(i.file)}" title="Turn this picture into a short video">▶ animate</button>${m.settings?`<button data-act="adjust" data-seed="${i.seed}" title="Open this picture's settings in the studio">⚙ adjust</button>`:''}<button data-act="save" data-f="${esc(i.file)}">save</button><button data-act="open" data-f="${esc(i.file)}">open</button></figcaption></figure>`).join('');
  slot.innerHTML=`<div class="gallery ${m.images.length===1&&!d._painting?'one':''}" style="--ar:${ar}">${figs}${d._painting?
    `<div class="painting" style="aspect-ratio:${m.width}/${m.height}"><span>${esc(d._painting)}</span></div>`.repeat(d._pending||1):''}</div>
   <p class="prompt-line"><b>Prompt</b> ${esc(m.prompt)}</p>
@@ -780,6 +802,7 @@ function fillImage(d,r){
    <span class="hint">${m.width}×${m.height} · ${m.images.length} image${m.images.length>1?'s':''}</span></div>`;
  slot.querySelectorAll('img').forEach(im=>im.onclick=()=>lightbox(im.src));
  slot.querySelectorAll('figcaption button').forEach(b=>b.onclick=async()=>{
+  if(b.dataset.act==='adjust')return openStudio(r,{seed:+b.dataset.seed});
   if(b.dataset.act==='animate')return streamCard('/api/video/animate',{image:b.dataset.f,question:'animate: '+m.prompt},'animate: '+m.prompt);
   const o=await fetch('/api/image/'+b.dataset.act,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:b.dataset.f})}).then(x=>x.json());
   if(b.dataset.act==='save'){b.textContent='saved ✓';toast('Saved to '+o.path)}});
@@ -790,7 +813,7 @@ async function vary(d,r,n){
  for(let k=0;k<n;k++){d._painting='painting…';d._pending=n-k;fillImage(d,r);
   if(ctrl.signal.aborted)break;
   let res;try{res=await fetch('/api/image/generate',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
-   body:JSON.stringify({prompt:r.meta.prompt,negative:r.meta.negative,width:r.meta.width,height:r.meta.height})})}catch(e){break}
+   body:JSON.stringify({prompt:r.meta.prompt,negative:r.meta.negative,width:r.meta.width,height:r.meta.height,settings:r.meta.settings||null})})}catch(e){break}
   const rd=res.body.getReader(),dec=new TextDecoder();let buf='',got=null,err=null;
   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
    while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
@@ -844,6 +867,78 @@ function fillVideo(d,r){
  slot.querySelector('.vopen').onclick=()=>post('/api/video/open');
  const rt=slot.querySelector('.retake');if(rt)rt.onclick=()=>streamCard('/api/video/retake',{question:r.question},r.question);
  d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(r.meta.prompt);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy prompt',1200)}}
+/* =========================================================== image studio + models */
+let MODELS=null;
+const jpost=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(async x=>{const o=await x.json().catch(()=>({}));if(!x.ok)throw new Error(o.error||x.statusText);return o});
+async function loadModels(){try{MODELS=await fetch('/api/image/models').then(x=>x.json())}catch(e){MODELS=null}renderModels();return MODELS}
+function renderModels(){const box=$('#imgmodels');if(!box)return;if(!MODELS){box.innerHTML='<p class="hint">Image models are not available.</p>';return}
+ const P=MODELS.presets,opt=v=>Object.entries(P).map(([k,x])=>`<option value="${k}"${k===v?' selected':''}>${esc(x.label)}</option>`).join('');
+ box.innerHTML=MODELS.models.map(m=>`<div class="mrow"><input type="radio" name="defmodel" value="${esc(m.id)}"${m.id===MODELS.default?' checked':''} title="Use by default">
+  <span class="nm" title="${esc(m.name)}">${esc(m.name)}${m.installed?'':' <i class="hint">(downloads on first use)</i>'}</span>
+  ${m.builtin?`<span class="pbadge">${esc(P[m.preset].label)}</span>`:`<select data-id="${esc(m.id)}" aria-label="Settings preset">${opt(m.preset)}</select><button class="link" data-rm="${esc(m.id)}" data-kind="model" title="Remove">✕</button>`}</div>`).join('')+
+  (MODELS.loras.length?'<p class="hint" style="margin:.4rem 0 0">LoRAs</p>'+MODELS.loras.map(l=>`<div class="mrow"><span class="nm">${esc(l.name)}</span><span class="pbadge">${esc(l.arch||'')}</span><button class="link" data-rm="${esc(l.id)}" data-kind="lora" title="Remove">✕</button></div>`).join(''):'');
+ box.querySelectorAll('input[name=defmodel]').forEach(i=>i.onchange=()=>jpost('/api/image/models/default',{id:i.value}).then(loadModels));
+ box.querySelectorAll('select[data-id]').forEach(x=>x.onchange=()=>jpost('/api/image/models/preset',{id:x.dataset.id,preset:x.value}).then(loadModels));
+ box.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{if(confirm('Remove this file from ORACLE? It will be deleted.'))jpost('/api/image/models/remove',{id:b.dataset.rm,kind:b.dataset.kind}).then(loadModels).catch(e=>toast(e.message))});
+ $('#civkey').placeholder=MODELS.civitai_key?'Civitai key saved (type to replace)':'Civitai API key (optional)'}
+$('#openSettings').addEventListener('click',loadModels);
+$('#modeladd').onclick=async()=>{const url=$('#modelurl').value.trim(),pr=$('#modelprog');if(!url)return;pr.textContent='starting…';
+ try{const res=await fetch('/api/image/models/add',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({url})});
+  const rd=res.body.getReader(),dec=new TextDecoder();let buf='',err=null,got=null;
+  for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
+   while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
+    const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
+    if(ev==='status')pr.textContent=data;else if(ev==='done')got=data;else if(ev==='error')err=data}}
+  if(err)throw new Error(err);pr.textContent='Added '+((got&&got.name)||'the model')+' ✓';$('#modelurl').value='';loadModels()}
+ catch(e){pr.textContent=e.message}};
+$('#modelfile').onclick=()=>$('#modelpick').click();
+$('#modelpick').onchange=async e=>{const f=e.target.files[0];if(!f)return;const pr=$('#modelprog');pr.textContent=`copying ${f.name} (${(f.size/2**30).toFixed(1)} GB)…`;
+ try{const x=await fetch('/api/image/models/upload',{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:f});const o=await x.json();
+  if(!x.ok)throw new Error(o.error);pr.textContent='Added '+(o.name||f.name)+' ✓';loadModels()}catch(err){pr.textContent=err.message}e.target.value=''};
+$('#modelopen').onclick=()=>jpost('/api/image/models/open');
+$('#modelrescan').onclick=()=>jpost('/api/image/models/rescan').then(o=>{toast(o.added&&o.added.length?`Found ${o.added.length} new file(s)`:'No new files');loadModels()});
+$('#civsave').onclick=()=>jpost('/api/image/models/token',{civitai:$('#civkey').value.trim()}).then(()=>{$('#civkey').value='';toast('Civitai key saved');loadModels()});
+
+function openStudio(r,over){const st=Object.assign({},r.meta.settings,over||{});
+ const plan={question:r.question,answer:'',format:'image_plan',kind:'plan',confidence:1,solver:'studio',reasoning:[],meta:{kind:'plan',settings:st}};
+ const d=newCard(r.question);feed.append(d);fill(d,plan);toBottom(true)}
+async function fillStudio(d,r){
+ const st=r.meta.settings,slot=d.querySelector('.studio-slot');if(!MODELS)await loadModels();
+ const M=MODELS||{models:[{id:st.model_id,name:st.model,preset:st.preset}],loras:[],presets:{},samplers:[st.sampler]};
+ const SZ=st.preset==='sd15'?[['Square',512,512],['Portrait',512,768],['Landscape',768,512]]:[['Square',1024,1024],['Portrait',832,1216],['Landscape',1216,832],['Wide',1344,768]];
+ const loras=(st.loras||[]).map(l=>({...l}));
+ slot.innerHTML=`<div class="studio">
+  <div class="row"><label>Model<select data-k="model_id">${M.models.map(m=>`<option value="${esc(m.id)}"${m.id===st.model_id?' selected':''}>${esc(m.name)}</option>`).join('')}</select></label>
+   <label>Sampler<select data-k="sampler">${(M.samplers||[]).map(x=>`<option${x===st.sampler?' selected':''}>${x}</option>`).join('')}</select></label>
+   <label>Steps<input data-k="steps" type="number" min="1" max="150" value="${st.steps}"></label>
+   <label>CFG<input data-k="cfg" type="number" min="0" max="30" step="0.5" value="${st.cfg}"></label>
+   <label>CLIP skip<input data-k="clip_skip" type="number" min="0" max="12" value="${st.clip_skip||0}"></label></div>
+  <div class="row"><label>Width<input data-k="width" type="number" min="256" max="2048" step="64" value="${st.width}"></label>
+   <label>Height<input data-k="height" type="number" min="256" max="2048" step="64" value="${st.height}"></label>
+   <label>Seed<input data-k="seed" type="number" placeholder="random" value="${st.seed??''}"></label>
+   <label>Pictures<input data-k="batch" type="number" min="1" max="4" value="${st.batch||1}"></label>
+   ${st.init_image?`<label>Strength<input data-k="strength" type="number" min="0.05" max="1" step="0.05" value="${st.strength}"></label>`:''}</div>
+  <div class="seg sizes">${SZ.map(([n,w,h])=>`<button type="button" data-w="${w}" data-h="${h}" aria-pressed="${w==st.width&&h==st.height}">${n}</button>`).join('')}</div>
+  <label>Prompt<textarea data-k="prompt">${esc(st.prompt)}</textarea></label>
+  <label>Avoid (negative prompt)<textarea data-k="negative">${esc(st.negative||'')}</textarea></label>
+  <div><div class="loras"></div>${M.loras.length?`<select class="addlora" aria-label="Add a LoRA"><option value="">+ add LoRA…</option>${M.loras.map(l=>`<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}</select>`:''}</div>
+  <div class="dtools"><button class="btn paint">🎨 Paint</button><button class="btn reset">Reset to model defaults</button><span class="hint">${st.init_image?'Restyling your picture':''}</span></div></div>`;
+ const f=k=>slot.querySelector(`[data-k="${k}"]`);
+ const drawL=()=>{slot.querySelector('.loras').innerHTML=loras.map((l,i)=>`<span class="lchip">${esc(l.name||l.id)}<input type="number" step="0.05" min="-2" max="2" value="${l.weight??0.8}" data-i="${i}" aria-label="Weight"><button class="link" data-x="${i}">✕</button></span>`).join('');
+  slot.querySelectorAll('.lchip input').forEach(x=>x.oninput=()=>loras[x.dataset.i].weight=+x.value);
+  slot.querySelectorAll('.lchip [data-x]').forEach(b=>b.onclick=()=>{loras.splice(+b.dataset.x,1);drawL()})};drawL();
+ const al=slot.querySelector('.addlora');if(al)al.onchange=()=>{const l=M.loras.find(x=>x.id===al.value);if(l&&!loras.some(x=>x.id===l.id))loras.push({id:l.id,name:l.name,weight:0.8});al.value='';drawL()};
+ slot.querySelectorAll('.sizes button').forEach(b=>b.onclick=()=>{f('width').value=b.dataset.w;f('height').value=b.dataset.h;
+  slot.querySelectorAll('.sizes button').forEach(x=>x.setAttribute('aria-pressed',x===b))});
+ const defaults=()=>{const m=M.models.find(x=>x.id===f('model_id').value),p=m&&M.presets[m.preset];if(!p)return;
+  f('steps').value=p.steps;f('cfg').value=p.cfg;f('clip_skip').value=p.clip_skip||0;if([...f('sampler').options].some(o=>o.value===p.sampler))f('sampler').value=p.sampler};
+ f('model_id').onchange=defaults;slot.querySelector('.reset').onclick=defaults;
+ slot.querySelector('.paint').onclick=()=>{const m=M.models.find(x=>x.id===f('model_id').value)||{};const num=k=>f(k)?+f(k).value:st[k];
+  const out=Object.assign({},st,{model_id:f('model_id').value,model:m.name||st.model,preset:m.preset||st.preset,sampler:f('sampler').value,
+   steps:num('steps'),cfg:num('cfg'),clip_skip:num('clip_skip'),width:num('width'),height:num('height'),batch:num('batch'),
+   strength:num('strength'),seed:f('seed').value===''?null:+f('seed').value,prompt:f('prompt').value,negative:f('negative').value,loras});
+  streamCard('/api/image/paint',{settings:out,question:r.question},r.question)};
+ d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(f('prompt').value);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy prompt',1200)}}
 /* A new answer card fed by a streaming endpoint (animate, another take). */
 async function streamCard(url,body,label){
  if(busy)return toast('ORACLE is still working on the last request');
@@ -926,7 +1021,7 @@ async function ask(text){
  try{
   const res=await fetch('/api/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
    body:JSON.stringify({question,web:S.web!=='off',attachments:attMeta.map(a=>a.id),
-    history:conv.turns.map(slim),reply_to:replying})});
+    history:conv.turns.map(slim),reply_to:replying,image_mode:S.imageStudio==='on'?'plan':null})});
   const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
    let i;while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);

@@ -203,7 +203,7 @@ def test_restyle_and_animate_route_with_the_picture(oracle_with_files, monkeypat
     from oracle.solvers import image as image_solver, video as video_solver
     got = {}
     monkeypatch.setattr(image_solver.ImageSolver, "solve",
-                        lambda self, q, on_status=None, init_image=None: got.setdefault("img", init_image) and Answer("i", "image", 1, []))
+                        lambda self, q, on_status=None, init_image=None, base=None: got.setdefault("img", init_image) and Answer("i", "image", 1, []))
     monkeypatch.setattr(video_solver.VideoSolver, "solve",
                         lambda self, q, on_status=None, init_image=None: got.setdefault("vid", init_image) and Answer("v", "video", 1, []))
     pid = add("photo.png", png)

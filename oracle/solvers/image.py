@@ -47,61 +47,130 @@ def plain_prompt(question: str) -> str:
     return q.rstrip("?.! ") or question
 
 
+TAGS_SYSTEM = """You write prompts for an anime-style SDXL model (Illustrious / NoobAI / Pony family) that understands
+Danbooru tags. Turn the request into ONE comma-separated tag list, most important first: subject count (1girl, 1boy,
+solo, no humans), named characters and series if given, appearance (hair, eyes, clothing), pose and expression,
+setting and background, lighting, composition/camera (full body, close-up, from above), art style tags. Use real
+Danbooru tag spellings, lowercase, underscores replaced by spaces. Keep everything the user asked for. Under 50 tags.
+Do NOT add quality tags like masterpiece or best quality (they are added automatically).
+Reply with JSON only: {"prompt": "tag, tag, ...", "negative": "extra things to avoid, comma-separated", "shape": "square|portrait|landscape|wide"}"""
+
+
+def sizes_for(preset: dict) -> dict:
+    if preset.get("base", 1024) <= 512:  # SD 1.5 models are trained around 512 px
+        return {"square": (512, 512), "portrait": (512, 768), "landscape": (768, 512), "wide": (896, 512)}
+    return SIZES
+
+
 class ImageSolver:
     name = "image"
 
     def __init__(self, llm=None):
         self.llm = llm
 
-    def write_prompt(self, question: str) -> dict:
-        """Ask the language model for a detailed prompt; fall back to the request itself."""
-        base = {"prompt": plain_prompt(question), "negative": imagegen.DEFAULT_NEGATIVE, "shape": "square",
-                "expanded": False}
+    def write_prompt(self, question: str, style: str = "prose") -> dict:
+        """Ask the language model for a detailed prompt (prose or Danbooru tags); fall back to the request itself."""
+        base = {"prompt": plain_prompt(question), "negative": "", "shape": "square", "expanded": False}
         if self.llm is None or not self.llm.available():
             return base
         try:
-            raw = self.llm.generate(f"Request: {question}", system=PROMPT_SYSTEM, temperature=0.6)
+            raw = self.llm.generate(f"Request: {question}", system=TAGS_SYSTEM if style == "tags" else PROMPT_SYSTEM,
+                                    temperature=0.6)
             m = re.search(r"\{.*\}", raw, re.S)
             data = json.loads(m.group(0)) if m else {}
-            if isinstance(data.get("prompt"), str) and len(data["prompt"]) > 5:
+            if isinstance(data.get("prompt"), str) and len(data["prompt"]) > 3:
                 base.update(prompt=data["prompt"].strip(), expanded=True)
-                if isinstance(data.get("negative"), str) and data["negative"].strip():
-                    base["negative"] = data["negative"].strip() + ", " + imagegen.DEFAULT_NEGATIVE
+                if isinstance(data.get("negative"), str):
+                    base["negative"] = data["negative"].strip()
                 if data.get("shape") in SIZES:
                     base["shape"] = data["shape"]
         except Exception:
             pass
         return base
 
-    def solve(self, question, on_status=None, init_image=None) -> Answer:
+    def plan(self, question, on_status=None, init_image=None, model_id=None, base=None) -> dict:
+        """Everything needed to paint, without painting: the image studio shows this for editing.
+        base: settings from an earlier picture in the conversation (model, sampler, LoRAs… are kept)."""
+        from .. import imagemodels
         say = on_status or (lambda m: None)
-        say("writing a detailed image prompt")
-        p = self.write_prompt(question)
+        base = dict(base or {})
+        m = imagemodels.get(model_id or base.get("model_id"))
+        preset = imagemodels.PRESETS[m["preset"]]
+        say("writing the image prompt" + (" as tags" if preset["style"] == "tags" else ""))
+        p = self.write_prompt(question, preset["style"])
+        prompt = p["prompt"]
+        if preset["prefix"] and not prompt.lower().startswith(preset["prefix"].split(",")[0].strip().lower()):
+            prompt = preset["prefix"] + prompt
+        negative = ", ".join(x for x in (p["negative"], preset["negative"]) if x)
+        sizes = sizes_for(preset)
         shape = shape_of(question) or p["shape"]
-        w, h = SIZES.get(shape, SIZES["square"])
+        w, h = sizes.get(shape, sizes["square"])
         strength = 0.6
         if init_image:  # keep the picture's own shape, and the user's sense of how far to go
             from ..videogen import probe
             info = probe(__import__("pathlib").Path(init_image))
             if info.get("width") and info.get("height"):
                 ar = info["width"] / info["height"]
-                w, h = min(SIZES.values(), key=lambda s: abs(s[0] / s[1] - ar))
+                w, h = min(sizes.values(), key=lambda s: abs(s[0] / s[1] - ar))
             ql = question.lower()
             strength = 0.4 if re.search(r"\b(subtle|slight|light|gently|a bit|touch up)\b", ql) else \
                 0.8 if re.search(r"\b(completely|totally|dramatic|very different|reimagine)\b", ql) else 0.6
+        same_model = base.get("model_id") == m["id"]
+        return {"model_id": m["id"], "model": m["name"], "preset": m["preset"], "prompt": prompt, "negative": negative,
+                "width": w, "height": h, "steps": base.get("steps") if same_model else preset["steps"],
+                "cfg": base.get("cfg") if same_model else preset["cfg"],
+                "sampler": base.get("sampler") if same_model else preset["sampler"],
+                "clip_skip": base.get("clip_skip") if same_model else preset["clip_skip"],
+                "seed": None, "batch": 1, "loras": base.get("loras", []) if same_model else [],
+                "strength": strength, "init_image": init_image, "expanded": p["expanded"], "question": question}
+
+    def paint(self, st: dict, on_status=None) -> Answer:
+        """Paint from (possibly user-edited) studio settings."""
+        from .. import imagemodels
         g = imagegen.gpu()
-        trace = [f"Image model: {imagegen.MODEL['name']} · {w}×{h} · on {g.get('name')}",
-                 ("Prompt written by the language model:\n" if p["expanded"] else "Prompt (taken from your request):\n")
-                 + p["prompt"], "Avoiding: " + p["negative"]]
-        if init_image:
-            trace.append(f"Restyling your picture (strength {strength}: 0 keeps it, 1 ignores it)")
+        batch = max(1, min(int(st.get("batch") or 1), 4))
+        trace = [f"Image model: {st.get('model', st.get('model_id'))} ({imagemodels.PRESETS.get(st.get('preset'), {}).get('label', '')})"
+                 f" · {st['width']}×{st['height']} · {st['steps']} steps · CFG {st['cfg']} · {st['sampler']}"
+                 + (f" · CLIP skip {st['clip_skip']}" if st.get("clip_skip") else "") + f" · on {g.get('name')}",
+                 ("Prompt written by the language model:\n" if st.get("expanded") else "Prompt:\n") + st["prompt"],
+                 "Avoiding: " + st["negative"]]
+        if st.get("loras"):
+            trace.append("LoRAs: " + ", ".join(f"{l.get('name', l['id'])} ×{l.get('weight', 0.8)}" for l in st["loras"]))
+        if st.get("init_image"):
+            trace.append(f"Restyling your picture (strength {st['strength']}: 0 keeps it, 1 ignores it)")
+        images, settings = [], None
+        seed = st.get("seed")
+        for i in range(batch):
+            def say(msg, i=i):
+                if on_status:
+                    on_status(f"image {i + 1} of {batch} · {msg}" if batch > 1 else msg)
+            try:
+                img = imagegen.generate(st["prompt"], st["negative"], st["width"], st["height"],
+                                        seed=(int(seed) + i) if seed not in (None, "", -1) else None, progress=say,
+                                        init_image=st.get("init_image"), strength=st.get("strength", 0.6),
+                                        model_id=st["model_id"], steps=st["steps"], cfg=st["cfg"], sampler=st["sampler"],
+                                        clip_skip=st.get("clip_skip"), loras=st.get("loras"))
+            except imagemodels.ModelError as e:
+                return Answer(f"I couldn't paint that: {e}", "image", 0.0, trace, meta={"kind": "unknown"})
+            except Exception as e:
+                if images:
+                    trace.append(f"Stopped after {len(images)} image(s): {e}")
+                    break
+                return Answer(f"I couldn't paint that: {e}", "image", 0.0, trace, meta={"kind": "unknown"})
+            settings = img["settings"]
+            images.append({"file": img["path"].replace("\\", "/").rsplit("/", 1)[-1], "seed": img["seed"],
+                           "seconds": img["seconds"]})
+        trace.append("Painted " + ", ".join(f"seed {x['seed']} in {x['seconds']} s" for x in images) + ".")
+        studio = {k: v for k, v in st.items() if k not in ("init_image", "expanded")}
+        studio.update(model=settings["model"], loras=settings["loras"], seed=images[0]["seed"])
+        return Answer(st["prompt"], f"image:{settings['model']}", 0.9, trace, format="image",
+                      meta={"kind": "image", "prompt": st["prompt"], "negative": st["negative"],
+                            "width": settings["width"], "height": settings["height"], "images": images,
+                            "settings": studio})
+
+    def solve(self, question, on_status=None, init_image=None, model_id=None, base=None) -> Answer:
         try:
-            img = imagegen.generate(p["prompt"], p["negative"], w, h, progress=on_status,
-                                    init_image=init_image, strength=strength)
+            st = self.plan(question, on_status, init_image, model_id, base)
         except Exception as e:
-            return Answer(f"I couldn't paint that: {e}", "image", 0.0, trace, meta={"kind": "unknown"})
-        trace.append(f"Painted in {img['seconds']} s (seed {img['seed']}).")
-        return Answer(p["prompt"], f"image:{imagegen.MODEL['name']}", 0.9, trace, format="image",
-                      meta={"kind": "image", "prompt": p["prompt"], "negative": p["negative"], "width": w, "height": h,
-                            "images": [{"file": img["path"].replace("\\", "/").rsplit("/", 1)[-1],
-                                        "seed": img["seed"], "seconds": img["seconds"]}]})
+            return Answer(f"I couldn't paint that: {e}", "image", 0.0, [], meta={"kind": "unknown"})
+        return self.paint(st, on_status)
