@@ -19,7 +19,7 @@ oracle app                # opens ORACLE in its own window
 ```
 ### Double-clickable app (no terminal)
 Download **ORACLE-macOS.zip** or **ORACLE-Windows.zip** from the repository's
-[Releases](../../releases) page (or the latest *Desktop apps* run under Actions), unzip, and open:
+[Releases](../../releases) page, unzip, and open:
 
 - **macOS:** drag `ORACLE.app` to Applications. The app is unsigned, so the first time
   right-click it → **Open** → **Open**.

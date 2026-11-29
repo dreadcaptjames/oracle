@@ -1,10 +1,15 @@
 name: Desktop apps
 
 # Builds double-clickable ORACLE apps for macOS and Windows.
-# Run it from the Actions tab ("Run workflow"), or push a tag like v0.1.0
-# to also publish them as a GitHub Release.
+# Run it from the Actions tab ("Run workflow"). Fill in "release" (e.g. v0.1.0)
+# to also tag that commit and publish a GitHub Release; pushing a v* tag does the same.
 on:
   workflow_dispatch:
+    inputs:
+      release:
+        description: "Release version to tag and publish (e.g. v0.1.0); leave empty to only build"
+        required: false
+        default: ""
   push:
     tags: ["v*"]
 
@@ -47,7 +52,7 @@ jobs:
           path: ${{ matrix.artifact }}.zip
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: startsWith(github.ref, 'refs/tags/v') || inputs.release != ''
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -56,4 +61,15 @@ jobs:
           merge-multiple: true
       - uses: softprops/action-gh-release@v2
         with:
+          tag_name: ${{ inputs.release || github.ref_name }}
+          name: ORACLE ${{ inputs.release || github.ref_name }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          body: |
+            Double-clickable ORACLE desktop apps.
+
+            **macOS:** unzip, drag `ORACLE.app` to Applications, then the first time right-click it → **Open** → **Open** (the app is unsigned).
+            **Windows:** unzip, open the `ORACLE` folder and run `ORACLE.exe`; if SmartScreen warns, choose **More info → Run anyway**.
+
+            For open-ended questions, install [Ollama](https://ollama.com) and a model (e.g. `ollama pull llama3.1`); ORACLE uses it automatically.
           files: "*.zip"
