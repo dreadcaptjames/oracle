@@ -52,6 +52,12 @@ def make_handler(oracle):
                 return self._send(200, json.dumps(st).encode(), "application/json")
             if self.path.startswith("/api/video/file/"):
                 return self._video_file(self.path.rsplit("/", 1)[-1])
+            if self.path.startswith("/api/audio/file/"):
+                from . import music
+                name = self.path.rsplit("/", 1)[-1]
+                if not re.fullmatch(r"[\w.-]+\.(mp3|wav|mid)", name):
+                    return self._send(404, b"not found", "text/plain")
+                return self._ranged(music.music_dir() / name)
             if self.path.startswith("/api/image/file/"):
                 return self._image_file(self.path.rsplit("/", 1)[-1])
             if self.path == "/api/image/status":
@@ -73,6 +79,8 @@ def make_handler(oracle):
                 return self._image_api()
             if self.path.startswith("/api/video/"):
                 return self._video_api()
+            if self.path.startswith("/api/audio/"):
+                return self._audio_api()
             if self.path not in ("/api/ask", "/api/stream"):
                 return self._send(404, b"not found", "text/plain")
             try:
@@ -99,16 +107,20 @@ def make_handler(oracle):
             self._send(200, f.read_bytes(), "image/png")
 
         def _video_file(self, name):
-            """Serves clips with HTTP range support so the player can seek."""
             from . import videogen
             if not re.fullmatch(r"[\w.-]+\.(mp4|jpg)", name):
                 return self._send(404, b"not found", "text/plain")
-            f = videogen.videos_dir() / name
+            return self._ranged(videogen.videos_dir() / name)
+
+        def _ranged(self, f):
+            """Serves media with HTTP range support so players can seek."""
             if not f.is_file():
                 return self._send(404, b"not found", "text/plain")
-            size, ctype = f.stat().st_size, "video/mp4" if name.endswith(".mp4") else "image/jpeg"
+            ctype = {".mp4": "video/mp4", ".jpg": "image/jpeg", ".mp3": "audio/mpeg", ".wav": "audio/wav",
+                     ".mid": "audio/midi"}[f.suffix]
+            size = f.stat().st_size
             m = re.match(r"bytes=(\d*)-(\d*)", self.headers.get("Range", ""))
-            if not m or ctype != "video/mp4":
+            if not m or ctype in ("image/jpeg", "audio/midi"):
                 return self._send(200, f.read_bytes(), ctype)
             start = int(m.group(1) or 0)
             end = min(int(m.group(2)) if m.group(2) else size - 1, size - 1)
@@ -125,6 +137,46 @@ def make_handler(oracle):
             self.send_header("Content-Length", str(len(chunk)))
             self.end_headers()
             self.wfile.write(chunk)
+
+        def _audio_api(self):
+            from . import music
+            from .solvers.music import MusicSolver
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(min(n, 200_000)))
+            except Exception:
+                return self._send(400, b'{"error":"bad request"}', "application/json")
+            if self.path == "/api/audio/rerender":  # another take, edited lyrics, or composed piece -> full song
+                q = str(body.get("question", ""))[:2000]
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                try:
+                    with lock:
+                        a = MusicSolver(oracle.llm).solve(
+                            q, on_status=lambda m: self._event("status", m), mode=body.get("mode") or None,
+                            tags=(str(body["tags"])[:1000] if body.get("tags") else None),
+                            lyrics=(str(body["lyrics"])[:6000] if body.get("lyrics") else None),
+                            duration=body.get("duration"), title=(str(body["title"])[:80] if body.get("title") else None))
+                    self._event("answer", result(q, a))
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                return
+            base, ext = str(body.get("base", "")), str(body.get("ext", "mp3"))
+            src = music.music_dir() / f"{base}.{ext}"
+            if not re.fullmatch(r"[\w.-]+", base) or ext not in ("mp3", "wav", "mid") or not src.is_file():
+                return self._send(404, b'{"error":"no such file"}', "application/json")
+            if self.path == "/api/audio/save":
+                home = Path.home()
+                dest_dir = next((d for d in (home / "Music", home / "OneDrive" / "Music") if d.is_dir()), home) / "ORACLE"
+                dest_dir.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src, dest_dir / src.name)
+                return self._send(200, json.dumps({"path": str(dest_dir / src.name)}).encode(), "application/json")
+            if self.path == "/api/audio/open":
+                webbrowser.open(src.as_uri())
+                return self._send(200, json.dumps({"path": str(src)}).encode(), "application/json")
+            self._send(404, b"not found", "text/plain")
 
         def _video_api(self):
             from . import imagegen, videogen
@@ -253,7 +305,7 @@ def make_handler(oracle):
 
 
 def result(q, a):
-    code = a.format in ("markdown", "design", "image", "video")
+    code = a.format in ("markdown", "design", "image", "video", "audio")
     fmt = (lambda t: t) if code else pretty
     return {"question": q, "answer": fmt(a.answer), "raw": a.answer, "solver": a.solver,
             "confidence": a.confidence, "kind": kind(a), "format": a.format, "meta": a.meta,

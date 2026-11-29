@@ -20,7 +20,7 @@ a = Analysis(
     pathex=[ROOT],
     datas=[(os.path.join(ROOT, "oracle", "web", "index.html"), "oracle/web")]
           + collect_data_files("imageio_ffmpeg", subdir="binaries"),  # ffmpeg for video
-    hiddenimports=collect_submodules("oracle") + ["webview", "imageio_ffmpeg"] + STDLIB,
+    hiddenimports=collect_submodules("oracle") + ["webview", "imageio_ffmpeg", "tinysoundfont"] + STDLIB,
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "numpy.testing", "test", "idlelib"],
 )
 pyz = PYZ(a.pure)

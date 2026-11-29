@@ -97,6 +97,7 @@ Environment: `ORACLE_MODEL`, `ORACLE_CODE_MODEL`, `OLLAMA_HOST`, `ORACLE_NO_WEB`
 | design | page/interface/graphic as self-contained HTML, live preview, visual + accessibility checks, repair | `design a landing page for a coffee subscription`, `make a login form`, `create a logo for ORACLE` |
 | image | prompt writing + SDXL-Lightning on your GPU | `paint a lighthouse at dusk, oil painting` |
 | video | Wan 2.2 text/image-to-video, or painted-shot slideshows | `make a video of waves at sunset`, `make a slideshow of a cozy autumn cabin` |
+| music | ACE-Step songs with vocals, or composed pieces (MIDI arranger + SoundFont) | `make a song about summer love`, `compose a calm piano piece` |
 | local-llm | CoT + self-consistency majority vote | anything else |
 
 Each answer reports its solver, confidence, and reasoning trace.
@@ -140,6 +141,24 @@ Three ways to get a clip, all on your own GPU:
 
 Expect short clips with simple motion: local video models are weak at hands, faces in
 motion, text and complex action, so a few takes are normal.
+
+## Music
+Two engines, both local:
+
+| Ask | Engine | Result |
+|---|---|---|
+| "make a song about summer love with female vocals", "write a lo-fi hip-hop track about late-night coding" | **ACE-Step** (Apache 2.0) | A produced song, sung from lyrics the language model writes (or yours: "…with lyrics: …"), or instrumental. Roughly 20–60 s to render a minute on an RTX 3070-class card. |
+| "compose a calm piano piece", "generate an 8-bit chiptune", "compose a melody in D minor" | **ORACLE's composer** | The language model plans tempo, key, sections, chord progressions and instruments; a built-in arranger writes drums, bass, chords and melody that always fit. Played through a General MIDI SoundFont in seconds. Sounds like a keyboard/game score rather than a studio recording, but you also get the **MIDI** file to edit in any DAW. |
+
+In the answer card: play, click the waveform to seek, **↻ another take**, edit the lyrics
+and **re-render**, turn a composed piece into a full song, and save MP3/WAV/MIDI to
+`Music/ORACLE`. Pieces are levelled to −14 LUFS.
+
+First use: the composer downloads its instrument sounds (MuseScore General, ~200 MB). The
+song engine builds a private Python environment inside ORACLE's data folder (portable
+Python, PyTorch for your GPU, ACE-Step) and fetches its model, several GB in total, once,
+with progress shown; nothing else on your computer is touched. Download locations can be
+corrected without a new release via `music/song-engine.json`.
 
 ## Web search
 Open questions search the web first, so answers can cover recent events and specifics a

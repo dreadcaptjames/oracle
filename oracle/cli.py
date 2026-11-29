@@ -102,7 +102,26 @@ def show_video(a, silent):
     print(f"    {c(GREEN, 'VIDEO')} {c(DIM, detail)}\n")
 
 
+def show_audio(a, silent):
+    from . import music
+    m, au = a.meta, a.meta["audio"]
+    files = [str(music.music_dir() / f"{au['base']}.{x}") for x in m["files"]]
+    if silent:
+        print(files[0]); return
+    print(f"\n  {c(GOLD, '◉')} {c('1;' + GOLD, m['title'])}")
+    for f in files:
+        print(f"    {f}")
+    print(c(DIM, f"    {m['tags']}"))
+    if m.get("lyrics") and m["lyrics"] != "[instrumental]":
+        for line in m["lyrics"].splitlines()[:8]:
+            print(c(DIM, f"    │ {line}"))
+    label = "SONG" if m["kind"] == "song" else "COMPOSED"
+    print(f"    {c(GREEN, label)} {c(DIM, '%s s · %s' % (au['duration'], a.solver))}\n")
+
+
 def show(a, silent=False, reasoning=True):
+    if a.format == "audio":
+        return show_audio(a, silent)
     if a.format == "video":
         return show_video(a, silent)
     if a.format == "image":

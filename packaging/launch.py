@@ -34,6 +34,13 @@ if len(sys.argv) >= 2 and sys.argv[1] == "--oracle-selftest":
     except Exception as e:
         r["ffmpeg"] = f"failed: {e}"
         ok = False
+    try:  # the instrument player (music) must load inside the packaged app
+        import tinysoundfont
+        tinysoundfont.Synth(samplerate=44100)
+        r["tinysoundfont"] = "ok"
+    except Exception as e:
+        r["tinysoundfont"] = f"failed: {e}"
+        ok = False
     out = os.environ.get("ORACLE_SELFTEST_OUT")
     if out:
         with open(out, "w") as f:

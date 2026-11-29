@@ -1,0 +1,144 @@
+"""Music: theory, arranging, MIDI files, rendering, request routing, and the song-engine worker."""
+import json
+import os
+import struct
+import sys
+import textwrap
+from pathlib import Path
+
+import pytest
+
+from oracle import Oracle, music, songgen
+from oracle.solvers import music as music_solver
+from oracle.solvers.music import mode_of, user_lyrics, wants_music
+
+SF2 = os.environ.get("ORACLE_TEST_SF2", "/usr/share/sounds/sf2/FluidR3_GM.sf2")
+
+
+def test_chords_and_keys():
+    assert music.parse_chord("F#m7") == (6, (0, 3, 7, 10))
+    assert music.parse_chord("Bbmaj7") == (10, (0, 4, 7, 11))
+    assert music.parse_chord("C/E")[0] == 0 and music.parse_chord("Gsus4")[1] == (0, 5, 7)
+    root, scale, mode = music.parse_key("D minor")
+    assert root == 2 and mode == "minor" and scale == music.SCALES["minor"]
+    with pytest.raises(ValueError):
+        music.parse_chord("H7")
+
+
+def test_plans_are_cleaned_up():
+    p = music.normalise({"tempo": 999, "style": "nonsense", "instruments": {"lead": "kazoo"},
+                         "sections": [{"name": "a", "bars": 500, "chords": ["Am", "zzz"]}]}, "a lo-fi beat")
+    assert p["tempo"] == 180 and p["style"] == "lofi" and p["lead_inst"] in music.GM
+    assert p["sections"] == [] or all(s["bars"] <= 32 for s in p["sections"])
+    assert sum(s["bars"] for s in music.normalise({}, "")["sections"]) > 0
+
+
+def test_arrangement_ranges():
+    p = music.normalise({"style": "pop", "key": "G major", "seed": 7}, "")
+    tracks, length = music.arrange(p)
+    assert length > 0 and all(tracks[k] for k in ("chords", "bass", "lead", "drums"))
+    assert all(0 <= n <= 127 and 1 <= v <= 127 and d > 0 for t in tracks.values() for _, d, n, v in t)
+    assert max(n for *_, n, _ in tracks["bass"]) < min(n for *_, n, _ in tracks["lead"])  # bass under melody
+    assert music.arrange(p)[0] == tracks  # same seed, same piece
+
+
+def test_midi_file_is_valid(tmp_path):
+    p = music.normalise({"style": "jazz", "seed": 3}, "")
+    tracks, _ = music.arrange(p)
+    f = tmp_path / "x.mid"
+    music.write_midi(f, p, tracks)
+    data = f.read_bytes()
+    assert data[:4] == b"MThd"
+    fmt, ntrk, ppq = struct.unpack(">HHH", data[8:14])
+    assert fmt == 1 and ntrk == 1 + sum(1 for t in tracks.values() if t) and ppq == 480
+    pos, seen = 14, 0
+    while pos < len(data):
+        assert data[pos:pos + 4] == b"MTrk"
+        size = struct.unpack(">I", data[pos + 4:pos + 8])[0]
+        assert data[pos + 8 + size - 3:pos + 8 + size] == b"\xff\x2f\x00"  # every track ends properly
+        pos += 8 + size; seen += 1
+    assert seen == ntrk
+
+
+@pytest.mark.skipif(not Path(SF2).exists(), reason="no General MIDI SoundFont on this machine")
+def test_compose_renders_audio(tmp_path, monkeypatch):
+    pytest.importorskip("tinysoundfont")
+    monkeypatch.setattr(music.setup, "data_dir", lambda: tmp_path)
+    monkeypatch.setenv("ORACLE_SOUNDFONT", SF2)
+    r = music.compose({"style": "lofi", "sections": [{"name": "a", "bars": 4, "chords": ["Am7", "Dm7"]}]})
+    base = tmp_path / "music" / r["base"]
+    assert all(base.with_suffix(x).exists() for x in (".mid", ".wav", ".mp3"))
+    assert 8 < r["duration"] < 30 and len(r["peaks"]) > 50 and max(r["peaks"]) > 0.1
+
+
+@pytest.mark.parametrize("q", ["write a lo-fi hip-hop track about coding", "make a song about summer with female vocals",
+                               "compose a calm piano piece", "generate an 8-bit chiptune", "make me a lullaby"])
+def test_detects_music_requests(q):
+    assert wants_music(q)
+
+
+@pytest.mark.parametrize("q", ["who sang Bohemian Rhapsody", "write lyrics for a song about rain", "make a playlist",
+                               "write a python script to play music", "recommend some jazz albums"])
+def test_leaves_other_requests_alone(q):
+    assert not wants_music(q)
+
+
+def test_modes_and_lyrics():
+    assert mode_of("compose a melody") == "compose" and mode_of("make a pop song") == "song"
+    assert user_lyrics("make a song with lyrics: under neon rain we run, chasing echoes of the sun") \
+        == "under neon rain we run, chasing echoes of the sun"
+
+
+@pytest.mark.parametrize("platform, arch, want", [
+    ("win32", "amd64", "cpython-3.11.14+20260101-x86_64-pc-windows-msvc-install_only.tar.gz"),
+    ("linux", "amd64", "cpython-3.11.14+20260101-x86_64-unknown-linux-gnu-install_only.tar.gz"),
+    ("darwin", "arm64", "cpython-3.11.14+20260101-aarch64-apple-darwin-install_only.tar.gz"),
+])
+def test_picks_portable_python(monkeypatch, platform, arch, want):
+    names = [f"cpython-3.11.{p}+20260101-{t}-install_only.tar.gz" for p in (9, 14)
+             for t in ("x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu", "aarch64-apple-darwin")]
+    names += ["cpython-3.12.1+20260101-x86_64-pc-windows-msvc-install_only.tar.gz",
+              "cpython-3.11.14+20260101-x86_64-pc-windows-msvc-debug-full.tar.zst"]
+    monkeypatch.setattr(sys, "platform", platform)
+    monkeypatch.setattr(songgen.setup, "_arch", lambda: arch)
+    assert songgen._pick_python([{"name": n} for n in names], "3.11")["name"] == want
+
+
+FAKE_ACESTEP = '''
+import os, struct, sys, wave
+class ACEStepPipeline:
+    def __init__(self, checkpoint_dir=None, dtype="bfloat16", cpu_offload=False):
+        self.args = (dtype, cpu_offload)
+    def __call__(self, audio_duration=60.0, prompt="", lyrics="", infer_step=60, manual_seeds=None, save_path=None, format="wav"):
+        for i in (10, 30, 60):
+            sys.stderr.write(f"\\r{i}/60 [00:01, 30.0it/s]"); sys.stderr.flush()
+        with wave.open(os.path.join(save_path, "out.wav"), "wb") as w:
+            w.setnchannels(1); w.setsampwidth(2); w.setframerate(22050)
+            w.writeframes(b"".join(struct.pack("<h", (i * 97) % 20000 - 10000) for i in range(22050)))
+        with open(os.path.join(save_path, "..", "seen.json"), "w") as f:
+            import json; json.dump({"prompt": prompt, "lyrics": lyrics, "seeds": manual_seeds, "args": self.args}, f)
+'''
+
+
+def test_song_worker_end_to_end(tmp_path, monkeypatch):
+    pkg = tmp_path / "pkg" / "acestep"; pkg.mkdir(parents=True)
+    (pkg / "__init__.py").write_text(""); (pkg / "pipeline_ace_step.py").write_text(FAKE_ACESTEP)
+    monkeypatch.setattr(music.setup, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(songgen, "ensure_packages", lambda progress=None: Path(sys.executable))
+    monkeypatch.setattr(songgen.imagegen, "free_gpu_memory", lambda: None)
+    monkeypatch.setattr(songgen.imagegen, "gpu", lambda: {"vendor": "nvidia", "name": "RTX"})
+    monkeypatch.setenv("PYTHONPATH", str(tmp_path / "pkg"))
+    notes = []
+    r = songgen.generate("indie pop, female vocal", "[verse]\nhello", 30, seed=5, progress=notes.append)
+    seen = json.loads((tmp_path / "music" / "seen.json").read_text())
+    assert seen == {"prompt": "indie pop, female vocal", "lyrics": "[verse]\nhello", "seeds": [5], "args": ["bfloat16", True]}
+    assert (tmp_path / "music" / (r["base"] + ".mp3")).exists() and abs(r["duration"] - 1.0) < 0.1
+    assert "composing: 100%" in notes and "loading the song model" in " ".join(notes) or "downloading the song model" in " ".join(notes)
+
+
+def test_failures_are_reported_not_raised(monkeypatch):
+    def boom(*a, **k):
+        raise songgen.ImageError("installing the song engine failed: no network")
+    monkeypatch.setattr(music_solver.songgen, "generate", boom)
+    a = Oracle(use_llm=False).ask("make a song about the sea")
+    assert a.solver == "music" and "no network" in a.answer

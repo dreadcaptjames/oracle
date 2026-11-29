@@ -219,6 +219,18 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .lightbox{position:fixed;inset:0;z-index:60;background:rgba(0,0,0,.88);display:grid;place-items:center;cursor:zoom-out;padding:1.5rem}
 .lightbox img{max-width:100%;max-height:100%;border-radius:.5rem;box-shadow:0 1rem 4rem #000}
 
+/* music */
+.track{display:flex;gap:.9rem;align-items:center;margin:.3rem 0 .2rem}
+.playbtn{flex-shrink:0;width:3rem;height:3rem;border-radius:50%;border:none;background:linear-gradient(135deg,var(--accent2),var(--accent));
+ color:var(--bg);font-size:1.15rem;display:grid;place-items:center}
+.wave{flex:1;min-width:0;height:4.2rem;cursor:pointer;display:block}
+.ttime{flex-shrink:0;font:.78rem var(--mono);color:var(--dim);min-width:6.5em;text-align:right}
+.song-title{font:1.35rem/1.3 var(--display);color:var(--answer);margin:.1rem 0 .1rem}
+.lyrics{margin-top:.6rem}
+.lyrics summary{cursor:pointer;color:var(--dim);font:.82rem var(--sans)}
+.lyrics textarea{width:100%;min-height:12rem;margin-top:.5rem;background:var(--code-bg);border:1px solid var(--line);border-radius:.7rem;
+ color:var(--ink);font:.85rem/1.55 var(--mono);padding:.7rem .9rem;resize:vertical}
+
 /* video */
 .player{display:flex;justify-content:center;margin:.2rem 0 .3rem}
 .player video{display:block;max-width:100%;max-height:70vh;border-radius:.8rem;border:1px solid var(--line);background:#000}
@@ -477,8 +489,8 @@ function md(text){
 document.addEventListener('click',e=>{const b=e.target.closest('.cp');if(!b)return;
  navigator.clipboard.writeText(b.closest('.code').querySelector('pre').innerText);b.textContent='copied';setTimeout(()=>b.textContent='copy',1200)});
 const TONE={proven:'k-good',probable:'k-good',tested:'k-good',checked:'k-good',likely:'k-warn',untested:'k-warn',draft:'k-warn',issues:'k-warn',failing:'k-bad',unknown:'k-bad'};
-Object.assign(LABEL,{checked:'DESIGN CHECKED',issues:'NEEDS REVIEW',draft:'CHECKING',sourced:'SOURCED',image:'IMAGE',video:'VIDEO'});
-TONE.video='k-good';
+Object.assign(LABEL,{song:'SONG',composed:'COMPOSED',checked:'DESIGN CHECKED',issues:'NEEDS REVIEW',draft:'CHECKING',sourced:'SOURCED',image:'IMAGE',video:'VIDEO'});
+TONE.video='k-good';TONE.song='k-good';TONE.composed='k-good';
 TONE.image='k-good';
 TONE.sourced='k-good';
 
@@ -486,8 +498,8 @@ TONE.sourced='k-good';
 const EXAMPLES=["solve x^2 - 5x + 6 = 0","integrate exp(-x^2) from -oo to oo","Is 1000003 prime?",
 "All men are mortal. Socrates is a man. Is Socrates mortal?","Is (p -> q) | (q -> p) a tautology?",
 "find a, b, c between 1 and 20 such that a^2 + b^2 == c^2 and a < b","convert 26.2 miles to km","15% of 240",
-"write a python function that returns the nth prime","paint a lighthouse at dusk, oil painting","make a slideshow of a cozy autumn cabin"];
-const HINTS=[[/\b(make|create|generate|render|produce|animate|film|give me)\b.{0,60}\b(video|clip|animation|movie|footage|time-?lapse|slide ?show|montage|reel|loop)s?\b|^\s*animate\b/i,"video engine · renders on your GPU"],[/\b(generate|create|make|draw|paint|render|illustrate|sketch|give me|show me)\b.{0,60}\b(image|picture|photo|illustration|painting|drawing|artwork|wallpaper|portrait|sketch|concept art|album cover|pixel art)s?\b|^\s*(draw|paint|illustrate|sketch)\b/i,"image engine · paints on your GPU"],[/\b(design|redesign|mock ?up|wireframe|landing page|website|web ?page|dashboard|logo|icon|banner|poster|\bui\b|interface|navbar|login (page|form)|pricing (page|table)|html|css)\b/i,"design engine · live preview + checks"],[/```|\b(write|implement|create|build|fix|debug|refactor|give me)\b.{0,40}\b(code|function|program|script|class|algorithm|regex|query)\b|\b(in|using) (python|javascript|typescript|java|rust|go|c\+\+|c#|ruby|php|sql|bash)\b/i,"coding engine"],
+"write a python function that returns the nth prime","paint a lighthouse at dusk, oil painting","make a slideshow of a cozy autumn cabin","compose a calm lo-fi piano piece"];
+const HINTS=[[/\b(make|compose|write|create|generate|produce|give me)\b.{0,60}\b(song|music|track|beat|melody|tune|jingle|soundtrack|score|instrumental|lo-?fi|rap|anthem|lullaby|ballad|chiptune|soundscape|piece|waltz)s?\b/i,"music engine · sings and plays on your GPU"],[/\b(make|create|generate|render|produce|animate|film|give me)\b.{0,60}\b(video|clip|animation|movie|footage|time-?lapse|slide ?show|montage|reel|loop)s?\b|^\s*animate\b/i,"video engine · renders on your GPU"],[/\b(generate|create|make|draw|paint|render|illustrate|sketch|give me|show me)\b.{0,60}\b(image|picture|photo|illustration|painting|drawing|artwork|wallpaper|portrait|sketch|concept art|album cover|pixel art)s?\b|^\s*(draw|paint|illustrate|sketch)\b/i,"image engine · paints on your GPU"],[/\b(design|redesign|mock ?up|wireframe|landing page|website|web ?page|dashboard|logo|icon|banner|poster|\bui\b|interface|navbar|login (page|form)|pricing (page|table)|html|css)\b/i,"design engine · live preview + checks"],[/```|\b(write|implement|create|build|fix|debug|refactor|give me)\b.{0,40}\b(code|function|program|script|class|algorithm|regex|query)\b|\b(in|using) (python|javascript|typescript|java|rust|go|c\+\+|c#|ruby|php|sql|bash)\b/i,"coding engine"],
 [/such that/i,"constraint search"],[/\b(all|no|every)\b.*\?/i,"categorical deduction"],
 [/tautology|satisfiable|entails?|contradiction|equivalent/i,"propositional logic"],
 [/deriv|d\/d|integra|limit|simplify|factor\s+[a-z(]|expand/i,"symbolic calculus"],[/=/,"equation solver"],
@@ -510,14 +522,14 @@ function newCard(question){const d=document.createElement('article');d.className
  d.innerHTML=`<div class="q">${esc(question)}</div><div class="answer-text">consulting the exact engines</div><div class="stream"></div>`;
  return d}
 function fill(d,r){
- const isImage=r.format==='image',isVideo=r.format==='video';
+ const isImage=r.format==='image',isVideo=r.format==='video',isAudio=r.format==='audio';
  const isMd=r.format==='markdown'||r.format==='design',isDesign=r.format==='design',k=(r.meta&&r.meta.kind)||r.kind||'unknown';
  const steps=(r.reasoning||[]).map(s=>isMd?`<li class="md-step">${md(s)}</li>`:`<li>${esc(s)}</li>`).join('');
  const label=(LABEL[k]||k.toUpperCase())+(r.meta&&r.meta.tests?` · ${r.meta.tests}`:'');
  const long=!isMd&&r.answer.length>140;
  d.className='card '+(TONE[k]||'k-warn')+' '+k+(long?' long':'');
  d.innerHTML=`<div class="q">${esc(r.question)}</div>`+
-  (isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
+  (isAudio?'<div class="aud-slot"></div>':isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
   `<div class="meta"><span class="badge">${esc(label)}</span><span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
    <span>${Math.round(r.confidence*100)}% · ${esc(r.solver)}</span><span class="sp"></span>
    <button class="link copy">copy</button><button class="link again" title="Ask again">↻ ask again</button>
@@ -537,6 +549,7 @@ function fill(d,r){
   if(body)body.innerHTML=body.innerHTML.replace(/\[(\d+)\](?![^<]*>)/g,(m,n)=>{const x=srcs.find(y=>y.n==n);
    return x?`<a class="cite" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" title="${esc(x.title)}">${n}</a>`:m})}
  if(isImage){fillImage(d,r);d.querySelector('.copy').textContent='copy prompt'}
+ if(isAudio){fillAudio(d,r)}
  if(isVideo){fillVideo(d,r);d.querySelector('.copy').textContent='copy prompt'}
  if(isDesign){fillDesign(d,r);d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(r.meta.html);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy',1200)}}}
 
@@ -724,6 +737,38 @@ async function vary(d,r,n){
     else if(ev==='image')got=data;else if(ev==='error')err=data}}
   if(got)r.meta.images.push(got);else{toast('Variation failed: '+(err||'unknown error'));break}}
  d._painting=null;d._pending=0;fillImage(d,r);updateHist(r);busy=false;document.body.classList.remove('thinking')}
+function fillAudio(d,r){
+ const m=r.meta,au=m.audio,slot=d.querySelector('.aud-slot'),url=x=>'/api/audio/file/'+encodeURIComponent(au.base+'.'+x);
+ const fmt=t=>`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
+ const sung=m.lyrics&&m.lyrics!=='[instrumental]';
+ slot.innerHTML=`<p class="song-title">${esc(m.title)}</p><p class="prompt-line">${esc(m.tags)}</p>
+  <div class="track"><button class="playbtn" aria-label="Play">▶</button><canvas class="wave" aria-label="Waveform; click to seek"></canvas>
+   <span class="ttime">0:00 / ${fmt(au.duration)}</span></div><audio preload="metadata" src="${url('mp3')}"></audio>
+  ${m.kind==='song'?`<details class="lyrics"${sung?'':' hidden'}><summary>Lyrics · edit and re-render</summary>
+   <textarea spellcheck="true">${esc(m.lyrics||'')}</textarea><button class="btn rerender" style="margin-top:.5rem">♪ re-render with these lyrics</button></details>`:''}
+  <div class="dtools" style="margin-top:.6rem"><button class="btn retake">↻ another take</button>
+   ${m.kind==='composed'?'<button class="btn fullsong" title="Turn this into a produced song with the song engine">♪ make it a full song</button>':''}
+   <span class="sp"></span>${m.files.map(x=>`<button class="link asave" data-x="${x}">save ${x.toUpperCase()}</button>`).join('')}</div>`;
+ const a=slot.querySelector('audio'),cv=slot.querySelector('canvas'),btn=slot.querySelector('.playbtn'),tm=slot.querySelector('.ttime');
+ const draw=()=>{const dpr=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=w*dpr;cv.height=h*dpr;
+  const g=cv.getContext('2d');g.scale(dpr,dpr);const pk=au.peaks||[],n=pk.length||1,bw=w/n,prog=(a.currentTime||0)/(au.duration||1);
+  const cs=getComputedStyle(document.documentElement),on=cs.getPropertyValue('--accent').trim(),off=cs.getPropertyValue('--faint').trim();
+  pk.forEach((p,i)=>{const bh=Math.max(1.5,p*h*.95);g.fillStyle=i/n<=prog?on:off;g.fillRect(i*bw,(h-bh)/2,Math.max(1,bw-.6),bh)})};
+ draw();new ResizeObserver(draw).observe(cv);
+ a.ontimeupdate=()=>{tm.textContent=`${fmt(a.currentTime)} / ${fmt(au.duration)}`;draw()};
+ a.onplay=()=>{btn.textContent='❚❚';document.querySelectorAll('audio').forEach(o=>o!==a&&o.pause())};a.onpause=a.onended=()=>{btn.textContent='▶'};
+ btn.onclick=()=>a.paused?a.play():a.pause();
+ cv.onclick=e=>{const r0=cv.getBoundingClientRect();a.currentTime=(e.clientX-r0.left)/r0.width*au.duration;if(a.paused)a.play()};
+ slot.querySelectorAll('.asave').forEach(b=>b.onclick=async()=>{const o=await fetch('/api/audio/save',{method:'POST',headers:{'Content-Type':'application/json'},
+  body:JSON.stringify({base:au.base,ext:b.dataset.x})}).then(x=>x.json());b.textContent='saved ✓';toast('Saved to '+o.path)});
+ slot.querySelector('.retake').onclick=()=>streamCard('/api/audio/rerender',{question:r.question,mode:m.mode,
+  tags:m.kind==='song'?m.tags:null,lyrics:m.kind==='song'?m.lyrics:null,duration:m.duration_asked,title:m.kind==='song'?m.title:null},r.question);
+ const rr=slot.querySelector('.rerender');if(rr)rr.onclick=()=>streamCard('/api/audio/rerender',{question:r.question,mode:'song',
+  tags:m.tags,lyrics:slot.querySelector('.lyrics textarea').value,duration:m.duration_asked,title:m.title},r.question+' (edited lyrics)');
+ const fs=slot.querySelector('.fullsong');if(fs)fs.onclick=()=>streamCard('/api/audio/rerender',{question:r.question+' — '+m.tags,mode:'song'},r.question+' (full song)');
+ d.querySelector('.copy').textContent='copy lyrics';d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(m.lyrics||m.tags);
+  e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy lyrics',1200)};
+ if(!sung&&m.kind!=='song')d.querySelector('.copy').hidden=true}
 function fillVideo(d,r){
  const v=r.meta.video,slot=d.querySelector('.vid-slot'),src='/api/video/file/'+encodeURIComponent(v.file);
  slot.innerHTML=`<div class="player"><video controls loop autoplay muted playsinline preload="metadata"

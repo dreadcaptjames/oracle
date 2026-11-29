@@ -116,6 +116,10 @@ class Oracle:
         if wants_video(question) and getattr(self, "images", True):
             from .solvers.video import VideoSolver
             return VideoSolver(self.llm).solve(question, on_status=on_status)
+        from .solvers.music import wants_music
+        if wants_music(question) and getattr(self, "images", True):
+            from .solvers.music import MusicSolver
+            return MusicSolver(self.llm).solve(question, on_status=on_status)
         from .solvers.image import wants_image
         if wants_image(question) and getattr(self, "images", True):
             from .solvers.image import ImageSolver

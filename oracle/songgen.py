@@ -1,0 +1,234 @@
+"""Full songs (with vocals from lyrics, or instrumental) using ACE-Step.
+
+ACE-Step needs PyTorch, which can't live inside ORACLE's app bundle, so ORACLE builds
+a private Python environment in its data folder the first time a song is requested:
+
+  1. a portable CPython (python-build-standalone)
+  2. PyTorch (CUDA build on NVIDIA GPUs) and ACE-Step, installed with pip
+  3. the ACE-Step model weights (downloaded by ACE-Step on first use)
+
+Songs are rendered in a separate worker process that reports progress. Every
+download location and package spec is in ENGINE and can be overridden without a
+new release by <data folder>/music/song-engine.json.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import random
+import re
+import shutil
+import subprocess
+import sys
+import tarfile
+import time
+import urllib.request
+from pathlib import Path
+
+from . import imagegen, music, setup
+from .imagegen import ImageError
+
+ENGINE = {
+    "name": "ACE-Step",
+    "python_releases": "https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest",
+    "python_version": "3.11",
+    "torch": ["torch", "torchaudio"],
+    "torch_index_nvidia": "https://download.pytorch.org/whl/cu126",
+    "packages": ["https://github.com/ace-step/ACE-Step/archive/refs/heads/main.zip"],
+    "checkpoint_repo": "ACE-Step/ACE-Step-v1-3.5B",
+    "steps": 60,
+}
+
+WORKER = r'''
+"""ORACLE's ACE-Step worker: runs inside the private Python environment."""
+import inspect, json, os, sys, time
+job = json.load(open(sys.argv[1], encoding="utf-8"))
+def say(msg): print("ORACLE " + msg, flush=True)
+say("loading the song model")
+from acestep.pipeline_ace_step import ACEStepPipeline
+kw = dict(checkpoint_dir=job["checkpoints"], dtype="bfloat16" if job["gpu"] == "nvidia" else "float32",
+          torch_compile=False, cpu_offload=job["gpu"] != "apple", overlapped_decode=True)
+sig = inspect.signature(ACEStepPipeline.__init__).parameters
+pipe = ACEStepPipeline(**{k: v for k, v in kw.items() if k in sig})
+call = dict(format="wav", audio_duration=job["duration"], prompt=job["tags"], lyrics=job["lyrics"],
+            infer_step=job["steps"], guidance_scale=15.0, scheduler_type="euler", cfg_type="apg", omega_scale=10.0,
+            manual_seeds=[job["seed"]], guidance_interval=0.5, guidance_interval_decay=0.0, min_guidance_scale=3.0,
+            use_erg_tag=True, use_erg_lyric=True, use_erg_diffusion=True, oss_steps=[],
+            guidance_scale_text=0.0, guidance_scale_lyric=0.0, save_path=job["out"])
+sig = inspect.signature(pipe.__call__).parameters
+if not any(p.kind == p.VAR_KEYWORD for p in sig.values()):
+    call = {k: v for k, v in call.items() if k in sig}
+say("composing")
+pipe(**call)
+say("done")
+'''
+
+
+def engine() -> dict:
+    over = music.music_dir() / "song-engine.json"
+    if over.exists():
+        try:
+            e = dict(ENGINE); e.update(json.loads(over.read_text())); return e
+        except Exception:
+            pass
+    return ENGINE
+
+
+def env_dir() -> Path:
+    d = music.music_dir() / "song-engine"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def python_exe() -> Path | None:
+    base = env_dir() / "python"
+    for cand in (base / "python.exe", base / "bin" / "python3", base / "install" / "python.exe",
+                 base / "install" / "bin" / "python3"):
+        if cand.is_file():
+            return cand
+    return None
+
+
+def _pick_python(assets: list, version: str) -> dict | None:
+    if sys.platform == "win32":
+        triple = "x86_64-pc-windows-msvc"
+    elif sys.platform == "darwin":
+        triple = ("aarch64" if setup._arch() == "arm64" else "x86_64") + "-apple-darwin"
+    else:
+        triple = ("aarch64" if setup._arch() == "arm64" else "x86_64") + "-unknown-linux-gnu"
+    def ver(a):  # 3.11.14 must beat 3.11.9: compare numbers, not text
+        m = re.match(r"cpython-(\d+)\.(\d+)\.(\d+)\+(\d+)", a["name"])
+        return tuple(int(x) for x in m.groups()) if m else (0,)
+    ok = [a for a in assets if a["name"].startswith(f"cpython-{version}.") and triple in a["name"]
+          and a["name"].endswith("install_only.tar.gz") and "stripped" not in a["name"] and "debug" not in a["name"]]
+    return max(ok, key=ver) if ok else None
+
+
+def ensure_python(progress=None) -> Path:
+    py = python_exe()
+    if py:
+        return py
+    e = engine()
+    setup._say(progress, "finding a private Python for the song engine")
+    req = urllib.request.Request(e["python_releases"], headers={"User-Agent": "oracle-engine",
+                                                                 "Accept": "application/vnd.github+json"})
+    rel = json.loads(urllib.request.urlopen(req, timeout=30).read())
+    a = _pick_python(rel.get("assets", []), e["python_version"])
+    if not a:
+        raise ImageError(f"no portable Python {e['python_version']} for this computer in release {rel.get('tag_name')}")
+    tgz = env_dir() / a["name"]
+    imagegen.download(a["browser_download_url"], tgz, progress, "downloading Python for the song engine")
+    with tarfile.open(tgz) as t:
+        t.extractall(env_dir(), filter="data") if hasattr(tarfile, "data_filter") else t.extractall(env_dir())
+    tgz.unlink(missing_ok=True)
+    py = python_exe()
+    if not py:
+        raise ImageError("the portable Python archive had an unexpected layout")
+    return py
+
+
+def _pip(py: Path, args: list, progress, label: str):
+    kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+    p = subprocess.Popen([str(py), "-m", "pip", "install", "--disable-pip-version-check", "--no-input"] + args,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, **kw)
+    tail = []
+    for line in p.stdout:
+        line = line.strip()
+        if line:
+            tail = (tail + [line])[-8:]
+        m = re.match(r"(Downloading|Collecting|Installing collected packages:)\s*(\S+)?(.*)", line)
+        if m:
+            what = (m.group(2) or "").rsplit("/", 1)[-1][:60]
+            size = re.search(r"\(([\d.]+ [kMG]B)\)", line)
+            setup._say(progress, f"{label}: {m.group(1).lower()} {what}{' (' + size.group(1) + ')' if size else ''}")
+    if p.wait() != 0:
+        raise ImageError(f"installing the song engine failed: {' '.join(tail[-3:])[:500]}")
+
+
+def ensure_packages(progress=None) -> Path:
+    py = ensure_python(progress)
+    e = engine()
+    g = imagegen.gpu()
+    spec = json.dumps([e["torch"], e["packages"], g["vendor"] == "nvidia"], sort_keys=True)
+    stamp = env_dir() / "installed.json"
+    if stamp.exists() and json.loads(stamp.read_text()).get("spec") == hashlib.sha1(spec.encode()).hexdigest():
+        return py
+    _pip(py, ["--upgrade", "pip"], progress, "preparing the song engine")
+    torch_args = list(e["torch"])
+    if g["vendor"] == "nvidia" and sys.platform != "darwin":
+        torch_args += ["--index-url", e["torch_index_nvidia"]]
+    _pip(py, torch_args, progress, "installing PyTorch for your GPU (about 3 GB)")
+    _pip(py, list(e["packages"]), progress, f"installing {e['name']}")
+    stamp.write_text(json.dumps({"spec": hashlib.sha1(spec.encode()).hexdigest(), "when": time.time()}))
+    return py
+
+
+def status() -> dict:
+    return {"python": bool(python_exe()), "installed": (env_dir() / "installed.json").exists(),
+            "engine": engine()["name"], "gpu": imagegen.gpu()}
+
+
+def generate(tags: str, lyrics: str, duration: float = 90, seed: int | None = None, progress=None) -> dict:
+    """Render a song. lyrics may be '[instrumental]'. Returns music.compose-like info."""
+    py = ensure_packages(progress)
+    e = engine()
+    imagegen.free_gpu_memory()
+    seed = random.randint(1, 2**31 - 1) if seed is None else int(seed)
+    stamp = time.strftime("%Y%m%d-%H%M%S")
+    work = music.music_dir() / f"work-{stamp}-{seed}"
+    work.mkdir()
+    (work / "worker.py").write_text(WORKER, encoding="utf-8")
+    job = {"tags": tags, "lyrics": lyrics or "[instrumental]", "duration": max(10, min(float(duration), 240)),
+           "seed": seed, "steps": e["steps"], "out": str(work), "gpu": imagegen.gpu()["vendor"],
+           "checkpoints": str(env_dir() / "checkpoints")}
+    (work / "job.json").write_text(json.dumps(job), encoding="utf-8")
+    env = dict(os.environ, PYTHONUNBUFFERED="1", HF_HUB_DISABLE_TELEMETRY="1",
+               HF_HOME=str(env_dir() / "hf"), TQDM_MININTERVAL="1")
+    kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+    setup._say(progress, "starting the song engine")
+    t0 = time.time()
+    p = subprocess.Popen([str(py), str(work / "worker.py"), str(work / "job.json")], cwd=str(work), env=env,
+                         stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1, **kw)
+    tail, phase = [], "composing"
+    for raw in p.stdout:
+        for line in raw.replace("\r", "\n").splitlines():
+            line = line.strip()
+            if not line:
+                continue
+            tail = (tail + [line])[-12:]
+            if line.startswith("ORACLE "):
+                phase = line[7:]
+                if phase == "loading the song model" and not (env_dir() / "checkpoints").exists():
+                    phase = "downloading the song model (several GB, first time only)"
+                setup._say(progress, phase)
+                continue
+            m = re.search(r"(\d+)\s*/\s*(\d+)", line)
+            if m and ("it/s" in line or "s/it" in line or "%|" in line):
+                a, b = int(m.group(1)), int(m.group(2))
+                if 0 < b < 100_000:
+                    setup._say(progress, f"{phase}: {a * 100 // b}%")
+    if p.wait() != 0:
+        hint = " ".join(tail[-4:])
+        if re.search(r"out of memory|CUDA error|cudaMalloc", hint, re.I):
+            hint = "the GPU ran out of memory; try a shorter song or close other GPU apps. " + hint
+        shutil.rmtree(work, ignore_errors=True)
+        raise ImageError(f"the song engine failed: {hint[:600]}")
+    wavs = sorted([f for f in work.rglob("*") if f.suffix.lower() in (".wav", ".flac", ".mp3")],
+                  key=lambda f: f.stat().st_mtime)
+    if not wavs:
+        shutil.rmtree(work, ignore_errors=True)
+        raise ImageError("the song engine finished but produced no audio")
+    slug = re.sub(r"[^a-z0-9]+", "-", tags.lower()).strip("-")[:40] or "song"
+    base = music.music_dir() / f"{slug}-{stamp}"
+    wav = base.with_suffix(".wav")
+    from .videogen import ffmpeg
+    subprocess.run([ffmpeg(), "-y", "-loglevel", "error", "-i", str(wavs[-1]), "-ar", str(music.RATE), "-ac", "2",
+                    "-c:a", "pcm_s16le", str(wav)], check=True, **kw)
+    setup._say(progress, "mixing: levelling and encoding the MP3")
+    music.to_mp3(wav, base.with_suffix(".mp3"))
+    shutil.rmtree(work, ignore_errors=True)
+    with __import__("wave").open(str(wav), "rb") as w:
+        dur = w.getnframes() / w.getframerate()
+    return {"base": base.name, "duration": round(dur, 1), "render_seconds": round(time.time() - t0, 1),
+            "peaks": music.peaks(wav), "seed": seed}

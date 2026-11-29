@@ -8,6 +8,8 @@ version = "0.1.0"
 description = "ORACLE: a local multi-strategy reasoning engine"
 requires-python = ">=3.9"
 dependencies = ["sympy>=1.12", "imageio-ffmpeg>=0.5"]
+# tinysoundfont (music) is installed with --no-deps: its only dependency, pyaudio, is for live playback,
+# which ORACLE does not use, and it fails to build on many systems. ORACLE installs it on first use.
 
 [project.optional-dependencies]
 app = ["pywebview>=5"]
