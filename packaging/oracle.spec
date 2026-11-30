@@ -33,6 +33,7 @@ a = Analysis(
     [os.path.join(SPECPATH, "launch.py")],
     pathex=[ROOT],
     datas=[(os.path.join(ROOT, "oracle", "web", "index.html"), "oracle/web"),
+           (os.path.join(ROOT, "oracle", "web", "icon.png"), "oracle/web"),
            (os.path.join(ROOT, "oracle", "fonts"), "oracle/fonts"),
            (os.path.join(ROOT, "oracle", "vendor"), "oracle/vendor")]
           + ([] if sys.platform.startswith("linux") else collect_data_files("imageio_ffmpeg", subdir="binaries")),

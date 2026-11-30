@@ -158,7 +158,13 @@ def main(argv=None):
     setup.install_exit_handlers()
     oracle = Oracle(use_llm=not a.no_llm, llm_model=a.model)
     port = _port()
-    srv = ThreadingHTTPServer(("127.0.0.1", port), make_handler(oracle))
+    handler = make_handler(oracle)
+    srv = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    try:  # other devices (Settings -> Remote access), sharing this window's job queue
+        from . import remote
+        remote.start(oracle, handler.lock)
+    except Exception as e:
+        _log(f"remote access not started: {e}")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     start_setup(oracle)  # fetch the reasoning runtime/model in the background
     url = f"http://127.0.0.1:{port}"
@@ -196,6 +202,11 @@ def main(argv=None):
         pass
     finally:
         srv.shutdown()
+        try:
+            from . import remote
+            remote.stop()
+        except Exception:
+            pass
         setup.stop_started()
         try:  # a downloaded update installs now that ORACLE is closing
             from . import updates

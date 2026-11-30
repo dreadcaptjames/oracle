@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2222%22%20fill%3D%22%23130f24%22/%3E%3Cpath%20d%3D%22M20%2080%20H38%20V72%20A30%2030%200%201%201%2062%2072%20V80%20H80%22%20fill%3D%22none%22%20stroke%3D%22%23a98bff%22%20stroke-width%3D%229%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22/%3E%3Ccircle%20cx%3D%2250%22%20cy%3D%2244.5%22%20r%3D%2212%22%20fill%3D%22%23f2c46d%22/%3E%3C/svg%3E">
+<meta name="theme-color" content="#07060d"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png">
 <title>ORACLE</title>
 <script>
 /* Apply saved appearance before first paint (no flash of the wrong theme/size). */
@@ -220,6 +221,11 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .creative .concept.chosen{border-color:var(--accent)}.creative .concept h4{margin:0;font:600 .9rem var(--sans)}
 .creative .sw{display:flex;gap:3px}.creative .sw i{width:1.3rem;height:1.3rem;border-radius:.3rem;border:1px solid var(--line)}
 .creative .meta2{color:var(--dim);font-size:.76rem}.creative .score{font-size:.72rem;color:var(--dim)}
+.remqr{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5rem,1fr));gap:.6rem;margin:.5rem 0}
+.remqr figure{margin:0;padding:.5rem;border:1px solid var(--line);border-radius:.7rem;text-align:center;font:.75rem var(--sans);color:var(--dim)}
+.remqr .qr{background:#fff;padding:6px;border-radius:.4rem;display:inline-block;line-height:0}.remqr .qr svg,.remqr .qr img{width:120px;height:120px}
+.remqr code{display:block;word-break:break-all;margin-top:.3rem;color:var(--fg)}
+#rembox label.sw{display:flex;gap:.5rem;align-items:center;font:.85rem var(--sans);text-transform:none;letter-spacing:normal;color:var(--fg)}
 .conn{margin:.3rem 0;font:.82rem var(--sans)}.conn summary{cursor:pointer;color:var(--fg)}
 .toast a{color:var(--accent);margin-left:.4rem}
 .sharedlg{position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:rgba(0,0,0,.55)}
@@ -466,6 +472,7 @@ aside.on{transform:none}
     <p class="hint">SDXL-based checkpoints (Illustrious, NoobAI, Pony, WAI…) and SD 1.5 work, plus their LoRAs. Files you drop in the folder appear after Rescan.</p>
     <div class="addrow"><input id="civkey" type="password" placeholder="Civitai API key (optional)" aria-label="Civitai API key"><button class="btn" id="civsave">Save</button></div>
     <p class="hint">Some Civitai downloads need a key (civitai.com → Account settings → API keys). It stays on this computer.</p></div>
+  <div class="group"><div class="lbl">Remote access</div><div id="rembox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Connections</div>
     <div id="connbox" class="imgmodels"></div>
     <details class="conn"><summary>GitHub</summary>
@@ -1275,6 +1282,32 @@ $('#updcheck').onclick=async e=>{e.target.disabled=true;const pr=$('#updprog');
 $('#updrbe').onclick=async()=>{try{const o=await jpost('/api/updates/rollback-engine');toast(o.note);loadUpdates()}catch(e){toast(e.message)}};
 $('#updrba').onclick=async()=>{const pr=$('#updprog');try{UPD=await sseJSON('/api/updates/rollback-app',{},m=>pr.textContent=m);pr.textContent=UPD.note;renderUpdates();updBanner()}catch(e){pr.textContent=e.message}};
 setTimeout(loadUpdates,4000);setInterval(loadUpdates,30*60*1000);
+
+/* =========================================================== remote access */
+let REM=null;
+function qrSvg(text){try{const q=qrcode(0,'M');q.addData(text);q.make();return q.createSvgTag({cellSize:3,margin:0})}catch(e){return ''}}
+async function ensureQR(){if(window.qrcode)return;await new Promise((res,rej)=>{const sc=document.createElement('script');sc.src='/vendor/qrcode.js';sc.onload=res;sc.onerror=rej;document.head.append(sc)})}
+async function loadRemote(){try{REM=await fetch('/api/remote').then(x=>x.json())}catch(e){REM=null}await renderRemote()}
+async function renderRemote(){const box=$('#rembox');if(!box||!REM)return;
+ if(REM.remote){document.body.classList.add('is-remote');
+  box.innerHTML=`<p class="hint">You're using ORACLE on <b>${esc((REM.addresses&&REM.addresses.hostname)||'your computer')}</b> from another device. Settings that change the computer itself (updates, connections, remote access) are only available there.</p>
+   <div class="addrow"><a class="btn" href="/api/remote/logout">Sign out of this device</a></div>`;
+  ['#connbox','#updbox'].forEach(id=>{const g=$(id)&&$(id).closest('.group');if(g)g.hidden=true});return}
+ const a=REM.addresses||{};let qrs='';
+ if(REM.enabled&&REM.running&&(a.lan||a.tailscale)){try{await ensureQR()}catch(e){}
+  qrs=`<div class="remqr">${[['On this Wi-Fi',a.lan],['Anywhere (Tailscale)',a.tailscale]].filter(x=>x[1]).map(([t,u])=>`<figure><div class="qr">${qrSvg(u)}</div><figcaption>${t}<code>${esc(u)}</code></figcaption></figure>`).join('')}</div>`}
+ box.innerHTML=`<p class="hint">Use ORACLE from your phone, tablet or laptop. Other devices sign in with a password; everything runs on this computer, and jobs from every device share one queue.</p>
+  <div class="addrow"><input id="rempw" type="password" autocomplete="new-password" placeholder="${REM.password?'Password set (type to change)':'Choose a password (8+ characters)'}" aria-label="Remote access password"><button class="btn" id="rempwsave">${REM.password?'Change':'Set password'}</button></div>
+  <label class="sw"><input type="checkbox" id="remon" ${REM.enabled?'checked':''} ${REM.password?'':'disabled'}> Allow other devices to use ORACLE</label>
+  ${REM.enabled&&!REM.running?'<p class="hint">Remote access is on but its port ('+REM.port+') couldn\'t be opened; another program may be using it.</p>':''}
+  ${qrs}
+  ${REM.enabled?`<p class="hint">Scan with your phone's camera, sign in, then use “Add to Home Screen”. <b>At home</b> use the Wi-Fi address. <b>Away from home</b> install <b>Tailscale</b> (free) on this computer and your phone and sign both in to the same account: ${a.tailscale?'its address is shown above':'its address will appear here once it\'s running'}. Tailscale encrypts the connection; plain Wi-Fi doesn't, so don't use the Wi-Fi address on networks you don't trust. Works while ORACLE is open on this computer${a.lan?'':' (no Wi-Fi or network address found)'}.</p>
+   <div class="addrow"><span class="hint">${REM.devices} device${REM.devices===1?'':'s'} signed in</span><button class="btn" id="remout">Sign out all devices</button></div>`:''}`;
+ $('#rempwsave').onclick=async()=>{try{REM=Object.assign(REM,await jpost('/api/remote/settings',{password:$('#rempw').value}));toast(REM.password?'Password saved':'');renderRemote()}catch(e){toast(e.message)}};
+ $('#remon').onchange=async e=>{try{REM=Object.assign(REM,await jpost('/api/remote/settings',{enabled:e.target.checked}));renderRemote()}catch(err){toast(err.message);e.target.checked=false}};
+ const ro=$('#remout');if(ro)ro.onclick=async()=>{REM=Object.assign(REM,await jpost('/api/remote/signout-all'));toast('All other devices signed out');renderRemote()}}
+$('#openSettings').addEventListener('click',loadRemote);
+loadRemote();
 
 /* =========================================================== connections (GitHub, Google) */
 let CONN={github:{},google:{}};

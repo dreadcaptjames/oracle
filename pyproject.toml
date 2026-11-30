@@ -24,5 +24,5 @@ oracle = "oracle.cli:main"
 packages = ["oracle", "oracle.solvers", "oracle.web"]
 
 [tool.setuptools.package-data]
-"oracle.web" = ["*.html"]
+"oracle.web" = ["*.html", "*.png"]
 "oracle" = ["fonts/*.ttf", "fonts/*.txt", "fonts/*.json", "vendor/*.json", "vendor/*/*", "vendor/*/*/*/*"]

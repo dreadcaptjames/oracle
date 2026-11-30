@@ -388,3 +388,12 @@ Instant goes straight to one direction, Think explores three, All in explores fi
 - **Google** (your own OAuth client of type *Desktop app*, signed in through your browser): save pictures, videos, songs, designs and projects to an **ORACLE** folder in **Google Drive**, and answers as **Google Docs** (⇪ Drive / ⇪ Docs). ORACLE asks only for the `drive.file` permission, so it can see nothing but the files it creates.
 
 Tokens stay on your computer (in ORACLE's data folder, readable only by you). Nothing is sent unless you press one of those buttons, and only ORACLE's own window can trigger them.
+
+## Remote access (phone, tablet, laptop)
+
+⚙ Settings → **Remote access**: set a password and turn on **Allow other devices to use ORACLE**. ORACLE then also listens on port **47778** for other devices and shows QR codes:
+
+- **At home**: scan the *Wi-Fi* code with your phone, sign in, and use "Add to Home Screen" to get an ORACLE app icon.
+- **Away from home**: install **Tailscale** (free) on this computer and your phone, signed in to the same account. ORACLE shows its Tailscale address and QR code; the connection is private and encrypted, and nothing is opened to the internet. (Plain Wi-Fi isn't encrypted, so don't use the Wi-Fi address on networks you don't trust.)
+
+Every request from another device must be signed in (devices stay signed in for 30 days; **Sign out all devices** or changing the password ends every session). Wrong passwords lock that device out for 10 minutes after five tries. Updates, connecting accounts and remote-access settings can only be changed on the computer itself. Jobs from all devices share one queue, so the GPU never runs two at once. Remote access works while ORACLE is open on the computer; for an always-on machine, `oracle serve --no-browser` runs it without a window.

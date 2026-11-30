@@ -5,6 +5,7 @@ import json
 import re
 import shutil
 import threading
+import time
 import webbrowser
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from importlib import resources
@@ -30,9 +31,11 @@ def start_setup(oracle):
     threading.Thread(target=run, daemon=True).start()
 
 
-def make_handler(oracle):
+def make_handler(oracle, remote=False, lock=None):
+    """remote: the handler for other devices (sign-in required, some actions refused). Pass the same `lock` to
+    every handler so jobs from all devices share one queue."""
     page = resources.files("oracle.web").joinpath("index.html").read_bytes()
-    lock = threading.Lock()
+    lock = lock or threading.Lock()
     from . import updates as _updates
     _updates.start_background(busy_check=lock.locked)
 
@@ -46,6 +49,86 @@ def make_handler(oracle):
             self.end_headers(); self.wfile.write(body)
 
         def do_GET(self):
+            if self._common():
+                return
+            if remote and not self._gate("GET"):
+                return
+            return self._get()
+
+        def do_POST(self):
+            if remote and not self._gate("POST"):
+                return
+            return self._dispatch_post()
+
+        def _common(self) -> bool:
+            """Files anyone may fetch (needed to show the sign-in page and install the home-screen app)."""
+            from . import remote as rm
+            p = self.path.split("?")[0]
+            if p == "/manifest.webmanifest":
+                self._send(200, rm.MANIFEST, "application/manifest+json"); return True
+            if p == "/icon.png":
+                self._send(200, resources.files("oracle.web").joinpath("icon.png").read_bytes(), "image/png"); return True
+            return False
+
+        def _gate(self, method) -> bool:
+            """Other devices: signed in, and not asking for something only the computer itself may do."""
+            from . import remote as rm
+            p = self.path.split("?")[0]
+            if method == "POST" and p == "/api/remote/login":
+                self._login(); return False
+            tok = rm.token_from(self.headers)
+            if not rm.valid(tok):
+                if method == "GET" and p in ("/", "/index.html"):
+                    self._send(200, rm.login_page(), "text/html; charset=utf-8")
+                else:
+                    self._send(401, b'{"error":"sign in first"}', "application/json")
+                return False
+            if p == "/api/remote/logout":
+                rm.end_session(tok)
+                self.send_response(303)
+                self.send_header("Set-Cookie", f"{rm.COOKIE}=; Path=/; Max-Age=0; HttpOnly; SameSite=Strict")
+                self.send_header("Location", "/")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return False
+            if rm.LOCAL_ONLY.match(p):
+                self._send(403, b'{"error":"that can only be done on the computer running ORACLE"}', "application/json")
+                return False
+            return True
+
+        def _login(self):
+            from urllib.parse import parse_qs
+            from . import remote as rm
+            n = min(int(self.headers.get("Content-Length", 0) or 0), 4096)
+            raw = self.rfile.read(n).decode("utf-8", "replace")
+            try:
+                pw = json.loads(raw).get("password", "") if raw.lstrip().startswith("{") else parse_qs(raw).get("password", [""])[0]
+            except Exception:
+                pw = ""
+            try:
+                ok = rm.check_password(str(pw), self.client_address[0])
+            except PermissionError as e:
+                return self._send(429, rm.login_page(str(e)), "text/html; charset=utf-8")
+            if not ok:
+                time.sleep(1)
+                return self._send(401, rm.login_page("Wrong password."), "text/html; charset=utf-8")
+            tok = rm.new_session(self.headers.get("User-Agent", ""))
+            self.send_response(303)
+            self.send_header("Set-Cookie", f"{rm.COOKIE}={tok}; Path=/; Max-Age={rm.SESSION_DAYS * 86400}; HttpOnly; "
+                                           "SameSite=Strict")
+            self.send_header("Location", "/")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def _get(self):
+            if self.path == "/vendor/qrcode.js":
+                from .projects import vendor_dir
+                return self._send(200, (vendor_dir() / "qrcode" / "qrcode.js").read_bytes(), "text/javascript")
+            if self.path == "/api/remote":
+                from . import remote as rm
+                out = rm.settings()
+                out["remote"] = remote
+                return self._send(200, json.dumps(out).encode(), "application/json")
             if self.path in ("/", "/index.html"):
                 return self._send(200, page, "text/html; charset=utf-8")
             if self.path == "/api/status":
@@ -134,7 +217,25 @@ def make_handler(oracle):
                 return self._send(200, json.dumps(st).encode(), "application/json")
             self._send(404, b"not found", "text/plain")
 
-        def do_POST(self):
+        def _dispatch_post(self):
+            if self.path.startswith("/api/remote/"):  # on the computer itself (other devices are refused above)
+                from . import remote as rm
+                try:
+                    n = int(self.headers.get("Content-Length", 0))
+                    body = json.loads(self.rfile.read(min(n, 10_000)) or b"{}")
+                    if self.path == "/api/remote/settings":
+                        if body.get("password"):
+                            rm.set_password(str(body["password"]))
+                        if "enabled" in body:
+                            rm.enable(bool(body["enabled"]), oracle, lock)
+                        out = rm.settings()
+                    elif self.path == "/api/remote/signout-all":
+                        rm.sign_out_everywhere(); out = rm.settings()
+                    else:
+                        return self._send(404, b"not found", "text/plain")
+                except ValueError as e:
+                    return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                return self._send(200, json.dumps(out).encode(), "application/json")
             if self.path == "/api/cancel":
                 n = jobs.cancel()
                 return self._send(200, json.dumps({"stopped": n}).encode(), "application/json")
@@ -888,6 +989,7 @@ def make_handler(oracle):
             except (BrokenPipeError, ConnectionResetError):
                 pass  # the browser went away
 
+    H.lock = lock
     return H
 
 
@@ -924,11 +1026,16 @@ def main(argv=None):
     p.add_argument("-m", "--model")
     a = p.parse_args(argv)
     oracle = Oracle(use_llm=not a.no_llm, llm_model=a.model)
-    srv = ThreadingHTTPServer(("127.0.0.1", a.port), make_handler(oracle))
+    handler = make_handler(oracle)
+    srv = ThreadingHTTPServer(("127.0.0.1", a.port), handler)
     setup.install_exit_handlers()
     start_setup(oracle)
     url = f"http://127.0.0.1:{a.port}"
     print(f"✧ ORACLE is listening at {url}  (Ctrl-C to stop)")
+    from . import remote
+    if remote.start(oracle, handler.lock):  # turned on in Settings -> Remote access
+        ad = remote.addresses()
+        print("✧ Remote access is on: " + "  ".join(x for x in (ad.get("lan"), ad.get("tailscale")) if x))
     if not a.no_browser:
         threading.Timer(0.5, webbrowser.open, [url]).start()
     try:
