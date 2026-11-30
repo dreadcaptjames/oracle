@@ -317,3 +317,17 @@ Attach a photo and say what to change ("change the background to a snowy forest"
 
 - **Describe the change** uses FLUX.1 Kontext (downloaded on first use; a smaller version on 8 GB cards). It keeps the face, pose and lighting and changes only what you ask. Follow-ups like "now make the jacket blue" keep editing the result.
 - **Paint the area** lets you brush over what to change, or select it automatically (**Select background**, or type what to select: "jacket", "hair"). Only that area is repainted, with any of your image models. Automatic selection uses CLIPSeg in ORACLE's private Python (PyTorch is installed once, shared with the song engine).
+
+## Instant, Think, All in
+
+Under the question box, choose how hard ORACLE works (also **Alt+1 / 2 / 3**, or `--effort` / `:instant` `:think` `:allin` in the terminal). Exact engines (math, logic, units…) always answer instantly; the level only matters when a language model is needed.
+
+| | Instant | Think (default) | All in |
+|---|---|---|---|
+| Model | small and fast (qwen2.5:3b) | your main model | the biggest that fits (qwen2.5:32b on a 24 GB card such as the 7900 XTX; otherwise the main model) |
+| Reasoning | direct answer | step by step, self-checked | 5 independent lines of reasoning, majority vote, then a verification pass that hunts for mistakes |
+| Web | 2 pages read | 3 pages | 6 pages |
+| Code | written, not run | tested, up to 3 repair rounds | up to 5 repair rounds |
+| Designs | 1 check | up to 2 repair rounds | up to 3 |
+
+Answers show **▲ think harder** / **☄ go all in** to re-ask at the next level. Extra models download the first time they're used.

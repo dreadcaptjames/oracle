@@ -200,6 +200,7 @@ BANNER = r"""
 """
 HELP = """  (follow-ups build on earlier answers: "make it darker", "now integrate it", "why?")
   :new       start a new conversation
+  :instant   quick answers  ·  :think  step by step (default)  ·  :allin  everything it's got
   :why       reasoning for the last answer
   :silent    toggle answer-only mode
   :brief     toggle showing reasoning automatically
@@ -238,6 +239,10 @@ def repl(o, silent):
         if q == ":why":
             if last: show(last, reasoning=True)
             continue
+        if q in (":instant", ":think", ":allin", ":deep"):
+            from . import effort as eff
+            o.default_effort = eff.level(q[1:])
+            print(c(DIM, f"  effort: {eff.get(o.default_effort)['label']}")); continue
         if q == ":new":
             turns.clear()
             print(c(DIM, "  new conversation")); continue
@@ -268,9 +273,12 @@ def main(argv=None):
     p.add_argument("-a", "--attach", action="append", default=[], metavar="FILE",
                    help="attach a photo, video or document (repeatable)")
     p.add_argument("-m", "--model", help="Ollama model (default $ORACLE_MODEL or llama3.1)")
-    p.add_argument("-n", "--samples", type=int, default=3, help="self-consistency samples")
+    p.add_argument("-n", "--samples", type=int, default=3, help="(unused; see --effort)")
+    p.add_argument("-e", "--effort", choices=["instant", "think", "deep"], default="think",
+                   help="instant: quick answer · think: step by step (default) · deep: all in")
     a = p.parse_args(argv)
     o = Oracle(use_llm=not a.no_llm, llm_model=a.model, samples=a.samples, web=False if a.no_web else None)
+    o.default_effort = a.effort
     attached = []
     for path in a.attach:
         from . import attachments as att

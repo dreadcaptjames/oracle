@@ -20,6 +20,17 @@ SYSTEM = (
     "End with one line exactly of the form: FINAL ANSWER: <concise answer>")
 
 
+INSTANT_SYSTEM = (
+    "You are ORACLE. Answer directly and concisely: lead with the answer, then at most a few short sentences or a "
+    "short list if needed. No step-by-step working, no preamble. Never invent facts; say briefly if unsure.")
+
+VERIFY_SYSTEM = (
+    "You are ORACLE's verifier. You are given a question and a proposed solution. Check every step independently: "
+    "arithmetic, logic, assumptions, units, and whether it answers what was actually asked. If it is correct, say so. "
+    "If you find a mistake, explain it and work out the correct answer. "
+    "End with two lines exactly:\nVERDICT: correct|corrected\nFINAL ANSWER: <concise answer>")
+
+
 class LocalLLMSolver(Solver):
     name = "local-llm"
 
@@ -34,12 +45,14 @@ class LocalLLMSolver(Solver):
         images: image file paths for a vision model."""
         return self._gen(prompt, temperature, on_token, system=system, model=model, images=images)
 
-    def _gen(self, prompt, temperature, on_token=None, system=SYSTEM, model=None, images=None):
+    def _gen(self, prompt, temperature, on_token=None, system=SYSTEM, model=None, images=None, max_tokens=None):
         import datetime
         system = f"Today's date is {datetime.date.today():%A, %d %B %Y}.\n" + system
         payload = {"model": model or self.model, "system": system, "prompt": prompt,
                    "stream": on_token is not None,
                    "options": {"temperature": temperature, "num_ctx": 16384 if images or len(prompt) > 12000 else 8192}}
+        if max_tokens:
+            payload["options"]["num_predict"] = max_tokens
         if images:
             import base64
             payload["images"] = [base64.b64encode(open(p, "rb").read()).decode() for p in images]
@@ -69,23 +82,37 @@ class LocalLLMSolver(Solver):
         except Exception:
             return False
 
-    def solve(self, question, hint=None, on_token=None, on_status=None, sources=None, context=""):
+    def solve(self, question, hint=None, on_token=None, on_status=None, sources=None, context="", effort=None,
+              model=None):
+        """effort: 'instant' | 'think' | 'deep' (see oracle.effort). model: overrides self.model for this call."""
+        from .. import effort as eff
+        e = eff.get(effort)
         if not self.available():
             return None
+        if model and model != self.model:  # answer with another model, without changing the default
+            saved = self.model
+            self.model = model
+            try:
+                return self.solve(question, hint, on_token, on_status, sources, context, effort)
+            finally:
+                self.model = saved
         if context:  # a conversation: earlier turns come first
             question = f"Conversation so far:\n{context}\n\nNew question (answer this one): {question}"
         if sources:
             return self._solve_with_sources(question, sources, on_token, on_status)
+        if e["name"] == "instant":
+            return self._instant(question, hint, on_token, on_status)
         prompt = question
         if hint is not None:
             prompt += f"\n\n(A symbolic engine tentatively suggests: {hint.answer}. Verify independently.)"
         outs, finals = [], []
         status = on_status or (lambda m: None)
         from .. import jobs
-        for i in range(self.samples):
+        samples = e["samples"]
+        for i in range(samples):
             jobs.check()
             status(f"reasoning with {self.model}" if i == 0 else
-                   f"cross-checking: independent line of reasoning {i + 1} of {self.samples}")
+                   f"cross-checking: independent line of reasoning {i + 1} of {samples}")
             try:
                 txt = self._gen(prompt, 0.2 if i == 0 else 0.8, on_token if i == 0 else None)
             except Exception:
@@ -99,8 +126,38 @@ class LocalLLMSolver(Solver):
         best, n = votes.most_common(1)[0]
         winner = next(f for f in finals if f.lower().rstrip(".") == best)
         idx = finals.index(winner)
-        return Answer(winner, f"{self.name}:{self.model}", 0.85 * n / len(finals),
-                      [f"Self-consistency: {n}/{len(finals)} samples agree.", outs[idx]])
+        trace = ([f"Self-consistency: {n}/{len(finals)} independent lines of reasoning agree."] if len(finals) > 1
+                 else ["One careful line of reasoning (choose All in to cross-check it five ways)."]) + [outs[idx]]
+        conf = 0.85 * n / len(finals) if len(finals) > 1 else 0.7
+        if e["verify"]:
+            jobs.check()
+            status("verifying: checking the answer for mistakes")
+            try:
+                v = self._gen(f"Question:\n{prompt}\n\nProposed solution:\n{outs[idx]}", 0.1, system=VERIFY_SYSTEM)
+                fm = re.findall(r"FINAL ANSWER:\s*(.+)", v)
+                verdict = (re.findall(r"VERDICT:\s*(\w+)", v) or ["?"])[-1].lower()
+                if verdict == "corrected" and fm:
+                    trace.insert(0, "Verification found a mistake and corrected the answer.")
+                    trace.append("Verification:\n" + v)
+                    winner, conf = fm[-1].strip(), min(conf, 0.75)
+                elif verdict == "correct":
+                    trace.insert(0, "Verification: an independent check found no mistakes.")
+                    conf = min(0.92, conf + 0.07)
+            except Exception:
+                trace.insert(0, "Verification could not run.")
+        return Answer(winner, f"{self.name}:{self.model}", conf, trace)
+
+    def _instant(self, question, hint, on_token, on_status):
+        (on_status or (lambda m: None))(f"answering quickly with {self.model}")
+        prompt = question + (f"\n\n(A symbolic engine suggests: {hint.answer}.)" if hint is not None else "")
+        try:
+            txt = self._gen(prompt, 0.2, on_token, system=INSTANT_SYSTEM, max_tokens=700)
+        except Exception:
+            return None
+        txt = re.sub(r"(?im)^\s*FINAL ANSWER:\s*", "", txt).strip()
+        return Answer(txt, f"{self.name}:{self.model}", 0.6, ["Instant answer: no step-by-step reasoning or "
+                      "cross-checking. Choose Think or All in for harder questions."], format="markdown",
+                      meta={"kind": "likely"})
 
     def _solve_with_sources(self, question, sources, on_token, on_status):
         """Answer from freshly fetched web pages, citing them. One careful pass:

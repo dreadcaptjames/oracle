@@ -88,7 +88,7 @@ class RecordingLLM:
     def available(self):
         return True
 
-    def solve(self, q, hint=None, on_token=None, on_status=None, sources=None):
+    def solve(self, q, hint=None, on_token=None, on_status=None, sources=None, **kw):
         self.calls.append(sources)
         return Answer("Paris [1]", "local-llm:m+web" if sources else "local-llm:m", 0.8, [], format="markdown",
                       meta={"kind": "sourced", "sources": sources, "cited": [1]} if sources else {})
@@ -98,7 +98,7 @@ FAKE_SOURCES = {"provider": "DuckDuckGo", "sources": [{"n": 1, "title": "Paris",
 
 
 def test_open_questions_get_sources(monkeypatch):
-    monkeypatch.setattr(search, "research", lambda q, on_status=None: FAKE_SOURCES)
+    monkeypatch.setattr(search, "research", lambda q, on_status=None, **kw: FAKE_SOURCES)
     o = Oracle(use_llm=False, web=True); o.llm = RecordingLLM()
     a = o.ask("What is the capital of France?")
     assert o.llm.calls[0] == FAKE_SOURCES["sources"] and a.meta["kind"] == "sourced"

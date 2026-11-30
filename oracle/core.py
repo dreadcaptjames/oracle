@@ -79,7 +79,9 @@ class Oracle:
         if not search.needs_search(question):
             return None, None
         try:
-            found = search.research(question, on_status)
+            from . import effort as eff
+            e = eff.get(getattr(self, "_effort", None))
+            found = search.research(question, on_status, n_results=e["web_results"], n_read=e["web_read"])
         except Exception as e:
             if on_status:
                 on_status("web search unavailable; answering from the model's own knowledge")
@@ -88,12 +90,31 @@ class Oracle:
         read = sum(bool(s["text"]) for s in found["sources"])
         return found["sources"], f"Searched {found['provider']}: {n} results, read {read} pages."
 
+    def _model_for_effort(self, on_status):
+        """The language model for this question's effort level (downloaded the first time it's used)."""
+        from . import effort as eff, setup
+        level = getattr(self, "_effort", eff.DEFAULT)
+        base = getattr(self.llm, "model", None)
+        want = eff.instant_model() if level == "instant" else eff.deep_model(base) if level == "deep" else base
+        if want == base:
+            return base
+        try:
+            if setup.has_model(want) or (self.auto_setup and setup.ensure_llm(want, on_status)):
+                return want
+        except Exception:
+            pass
+        if on_status:
+            on_status(f"{want} isn't available; using {base}")
+        return base
+
     def _code(self, question, on_token, on_status):
         from .solvers.code import CodeSolver
         model = self.coding_model(on_status)
         if not model:
             return self._no_model("write code")
-        return CodeSolver(self.llm, model).solve(question, on_token=on_token, on_status=on_status)
+        from . import effort as eff
+        rounds = eff.get(getattr(self, "_effort", None))["code_rounds"]
+        return CodeSolver(self.llm, model, rounds=rounds).solve(question, on_token=on_token, on_status=on_status)
 
     def _design(self, question, on_token, on_status):
         from .solvers.design import DesignSolver
@@ -111,11 +132,20 @@ class Oracle:
 
     def ask(self, question: str, on_token=None, on_status=None, web: Optional[bool] = None,
             attachments: Optional[list] = None, history: Optional[list] = None,
-            reply_to: Optional[int] = None, image_mode: Optional[str] = None) -> Answer:
+            reply_to: Optional[int] = None, image_mode: Optional[str] = None,
+            effort: Optional[str] = None) -> Answer:
         """on_token(str) receives live model output; on_status(str) receives progress notes.
         attachments: upload ids (see oracle.attachments).
         history: earlier turns of this conversation (answers as returned to the window), oldest first;
         reply_to: index into history of the turn the user is replying to, if any."""
+        from . import effort as eff
+        self._effort = eff.level(effort or getattr(self, "default_effort", None))  # instant | think | deep: how hard to work when a model is needed
+        a = self._ask_effort(question, on_token, on_status, web, attachments, history, reply_to, image_mode)
+        if a is not None and a.meta is not None:
+            a.meta.setdefault("effort", self._effort)
+        return a
+
+    def _ask_effort(self, question, on_token, on_status, web, attachments, history, reply_to, image_mode):
         self._context = ""
         self._image_mode = image_mode  # "plan": stop before painting so the image studio can be shown
         if history:
@@ -307,7 +337,8 @@ class Oracle:
             use_web = self.web if web is None else web
             sources, web_note = self._research(question, on_status) if use_web else (None, None)
             extra = {"context": self._context} if getattr(self, "_context", "") else {}
-            a = self.llm.solve(question, hint=hint, on_token=on_token, on_status=on_status, sources=sources, **extra)
+            a = self.llm.solve(question, hint=hint, on_token=on_token, on_status=on_status, sources=sources,
+                               effort=self._effort, model=self._model_for_effort(on_status), **extra)
             if a is not None and web_note:
                 a.reasoning.insert(0, web_note)
             if a is not None and (not cands or a.confidence > cands[0].confidence):

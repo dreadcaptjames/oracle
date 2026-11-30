@@ -80,8 +80,9 @@ def prose(text: str) -> str:
 class CodeSolver:
     name = "code"
 
-    def __init__(self, llm, model: str):
+    def __init__(self, llm, model: str, rounds: int = MAX_ROUNDS):
         self.llm, self.model = llm, model
+        self.rounds = max(0, int(rounds))  # 0: write the code only (Instant); no tests or sandbox
 
     def _ask(self, prompt, on_token=None, temperature=0.2):
         return self.llm.generate(prompt, system=CODE_SYSTEM, model=self.model,
@@ -102,6 +103,9 @@ class CodeSolver:
                           meta={"kind": "likely"})
         explanation = prose(reply)
 
+        if self.rounds == 0:
+            trace.append("Instant: written without running or testing it (choose Think to test and repair it).")
+            return self._answer(code, lang, explanation, trace, kind="untested", conf=0.55)
         if lang != "python":
             trace.append(f"{lang} code is not executed by ORACLE, so it is unverified.")
             return self._answer(code, lang, explanation, trace, kind="untested", conf=0.6)
@@ -120,16 +124,16 @@ class CodeSolver:
             trace.append("Tests written by the model:\n```python\n" + tests.strip() + "\n```")
 
         report = None
-        for rnd in range(1, MAX_ROUNDS + 1):
-            status(f"running the code in the sandbox (round {rnd} of {MAX_ROUNDS})")
+        for rnd in range(1, self.rounds + 1):
+            status(f"running the code in the sandbox (round {rnd} of {self.rounds})")
             report = sandbox.run_python(code, tests)
             trace.append(f"Round {rnd}: {sandbox.summarize(report)}")
             ok = not report["load_error"] and report["failed"] == 0
             if ok:
                 break
-            if rnd == MAX_ROUNDS:
+            if rnd == self.rounds:
                 break
-            status(f"{sandbox.summarize(report).splitlines()[0]}; repairing (round {rnd + 1} of {MAX_ROUNDS})")
+            status(f"{sandbox.summarize(report).splitlines()[0]}; repairing (round {rnd + 1} of {self.rounds})")
             fix = self._ask(
                 "Task:\n" + question + "\n\nCurrent solution:\n```python\n" + code + "```\n\n"
                 + ("Tests:\n```python\n" + tests + "```\n\n" if tests else "")
@@ -154,7 +158,7 @@ class CodeSolver:
                                 note="Runs without errors, but no tests could be generated.")
         summary = sandbox.summarize(report).splitlines()[0] if report else "not run"
         return self._answer(code, lang, explanation, trace, kind="failing", conf=0.3,
-                            note=f"Still failing after {MAX_ROUNDS} rounds: {summary}. Review before use.")
+                            note=f"Still failing after {self.rounds} rounds: {summary}. Review before use.")
 
     def _answer(self, code, lang, explanation, trace, kind, conf, tests=None, note=None):
         text = f"```{lang}\n{code.rstrip()}\n```"

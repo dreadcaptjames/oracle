@@ -207,6 +207,9 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .ctxmenu button:hover:not(:disabled),.ctxmenu button:focus-visible{background:color-mix(in srgb,var(--accent) 22%,transparent);outline:none}
 .ctxmenu button:disabled{opacity:.4;cursor:default}.ctxmenu kbd{color:var(--dim);font:.72rem var(--sans);border:0;background:none}
 .ctxmenu hr{border:0;border-top:1px solid var(--line);margin:.25rem .2rem}
+.effort{display:inline-flex;margin-right:.5rem;vertical-align:middle}
+.effort button{font:.74rem var(--sans);padding:.12rem .55rem;white-space:nowrap}
+.effort button[aria-pressed=true]{color:var(--accent)}
 .studio{display:grid;gap:.6rem;font:.82rem var(--sans)}.studio label{display:grid;gap:.2rem;color:var(--dim)}
 .studio .row{display:grid;grid-template-columns:repeat(auto-fill,minmax(7.5rem,1fr));gap:.5rem}
 .studio textarea{min-height:4.5rem;resize:vertical;width:100%}.studio input,.studio select{width:100%;min-width:0;box-sizing:border-box}
@@ -486,7 +489,9 @@ aside.on{transform:none}
       <textarea id="q" rows="1" placeholder="What do you seek to know?" aria-label="Your question" autofocus></textarea>
       <button id="go" type="submit" aria-label="Ask" disabled>✧</button>
     </form>
-    <div class="under"><span class="left"><button type="button" id="webtoggle" aria-pressed="true">🌐 web search on</button><span id="hint"></span></span><span class="keys"><kbd>Enter</kbd> ask · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · <kbd>Esc</kbd> stop</span></div>
+    <div class="under"><span class="left"><span class="effort seg" id="effort" role="radiogroup" aria-label="How hard to think">
+      <button type="button" data-e="instant" title="Instant: a quick, direct answer from a small fast model (Alt+1)">⚡ Instant</button><button type="button" data-e="think" title="Think: reasons step by step and checks itself (Alt+2)">✧ Think</button><button type="button" data-e="deep" title="All in: the biggest model this computer can run, five independent lines of reasoning, a vote and a verification pass. Slow (Alt+3)">☄ All in</button></span>
+      <button type="button" id="webtoggle" aria-pressed="true">🌐 web search on</button><span id="hint"></span></span><span class="keys"><kbd>Enter</kbd> ask · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · <kbd>Esc</kbd> stop</span></div>
   </div></footer>
  </div>
 </div>
@@ -497,7 +502,7 @@ const root=document.documentElement, feed=$('#feed'), q=$('#q'), scroller=$('#sc
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 /* =========================================================== settings */
-const SKEY='oracle.settings', DEFAULTS={theme:'nebula',scale:1,width:'comfortable',font:'theme',density:'comfortable',motion:'full',web:'auto',imageStudio:'off'};
+const SKEY='oracle.settings', DEFAULTS={theme:'nebula',scale:1,width:'comfortable',font:'theme',density:'comfortable',motion:'full',web:'auto',imageStudio:'off',effort:'think'};
 let S=Object.assign({},DEFAULTS,JSON.parse(localStorage.getItem(SKEY)||'{}'));
 const THEMES=[['nebula','Nebula','#07060d','#9d7bff','#f2c46d'],['obsidian','Obsidian','#09090b','#a1a1aa','#e4e4e7'],
  ['aurora','Aurora','#03111a','#a78bfa','#5eead4'],['parchment','Parchment','#efe5cf','#7a5c2e','#8b4a1f'],
@@ -510,6 +515,7 @@ function apply(){
  $('#scale').value=S.scale;$('#scalev').textContent=Math.round(S.scale*100)+'%';
  $$('.theme').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.theme));
  $$('.seg').forEach(g=>g.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S[g.dataset.key])));
+ $$('#effort button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.e===S.effort));
  const wt=document.getElementById('webtoggle');if(wt){const on=S.web!=='off';wt.setAttribute('aria-pressed',on);
   wt.textContent=on?'🌐 web search on':'🌐 web search off';wt.title=on?'Open questions search the web (click to turn off)':'Answers come only from the local model (click to turn on)'}
  localStorage.setItem(SKEY,JSON.stringify(S));startBg();}
@@ -521,6 +527,8 @@ $$('.seg').forEach(g=>g.addEventListener('click',e=>{const b=e.target.closest('b
 const clampScale=v=>Math.round(Math.min(1.6,Math.max(.8,v))*100)/100;
 $('#scale').oninput=e=>set('scale',+e.target.value);
 $('#smaller').onclick=()=>set('scale',clampScale(S.scale-.1));$('#bigger').onclick=()=>set('scale',clampScale(S.scale+.1));
+$('#effort').onclick=e=>{const b=e.target.closest('button');if(b)set('effort',b.dataset.e)};
+addEventListener('keydown',e=>{if(e.altKey&&!e.ctrlKey&&!e.metaKey&&['1','2','3'].includes(e.key)){e.preventDefault();set('effort',['instant','think','deep'][+e.key-1])}});
 $('#webtoggle').onclick=()=>set('web',S.web==='off'?'auto':'off');
 $('#reset').onclick=()=>{S=Object.assign({},DEFAULTS);apply()};
 matchMedia('(prefers-color-scheme: light)').addEventListener('change',()=>S.theme==='system'&&apply());
@@ -629,6 +637,10 @@ function newCard(question,list){const d=document.createElement('article');d.clas
  d.addEventListener('animationend',()=>d.classList.remove('enter'),{once:true});
  d.innerHTML=`<div class="q">${esc(question)}</div>${attRow(list)}<div class="answer-text">consulting the exact engines</div><div class="stream"></div>`;
  return d}
+const EFF_NEXT={instant:['think','▲ think harder'],think:['deep','☄ go all in']};
+function harder(r){const e=r.meta&&r.meta.effort,n=EFF_NEXT[e];
+ if(!n||!/^(local-llm|code|design)/.test(r.solver||'')||(r.meta.kind==='plan'))return '';
+ return `<button class="link harder" data-e="${n[0]}" title="Ask again with more reasoning power">${n[1]}</button>`}
 function fill(d,r){
  const isVPlan=r.format==='video_plan',isPlan=r.format==='image_plan',isImage=r.format==='image',isVideo=r.format==='video',isAudio=r.format==='audio';
  const isMd=r.format==='markdown'||r.format==='design',isDesign=r.format==='design',k=(r.meta&&r.meta.kind)||r.kind||'unknown';
@@ -640,13 +652,14 @@ function fill(d,r){
   (isPlan||isVPlan?'<div class="studio-slot"></div>':isAudio?'<div class="aud-slot"></div>':isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
   `<div class="meta"><span class="badge">${esc(label)}</span><span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
    <span>${Math.round(r.confidence*100)}% · ${esc(r.solver)}</span><span class="sp"></span>
-   <button class="link copy">copy</button><button class="link again" title="Ask again">↻ ask again</button><button class="link reply" title="Ask a follow-up about this answer">↪ reply</button>
+   <button class="link copy">copy</button><button class="link again" title="Ask again">↻ ask again</button><button class="link reply" title="Ask a follow-up about this answer">↪ reply</button>${harder(r)}
    ${steps?'<button class="link why" aria-expanded="false">show reasoning ▾</button>':''}</div>
   <div class="trace"><div><ol>${steps}</ol></div></div>`;
  const w=d.querySelector('.why');if(w)w.onclick=()=>{const t=d.querySelector('.trace'),o=t.classList.toggle('open');
   w.textContent=o?'hide reasoning ▴':'show reasoning ▾';w.setAttribute('aria-expanded',o)};
  d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(r.raw||r.answer);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy',1200)};
  d.querySelector('.again').onclick=()=>ask(r.question);
+ const hb=d.querySelector('.harder');if(hb)hb.onclick=()=>ask(r.question,{effort:hb.dataset.e});
  d.querySelector('.reply').onclick=()=>{const i=conv.turns.indexOf(r);if(i<0)return toast('That answer is from another conversation');setReply(i,d)};
  const srcs=(r.meta&&r.meta.sources)||[];
  if(srcs.length){const cited=new Set((r.meta.cited)||[]),dom=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch(e){return ''}};
@@ -798,7 +811,7 @@ function openFull(html,dev){
  addEventListener('keydown',key);o.querySelector('.close').onclick=close}
 
 async function designFlow(d,r,setStatus){
- const MAX=3;let html=r.meta.html,qa=null;const trace=[...(r.reasoning||[])];
+ const MAX={instant:1,think:2,deep:3}[r.meta.effort]||2;let html=r.meta.html,qa=null;const trace=[...(r.reasoning||[])];
  for(let round=1;round<=MAX;round++){
   setStatus(`checking the design at phone, tablet and desktop widths (round ${round} of ${MAX})`);
   qa=await runQA(html);
@@ -1223,7 +1236,7 @@ addEventListener('dragleave',()=>{if(--dragDepth<=0){dragDepth=0;$('#drop').clas
 addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files'))e.preventDefault()});
 addEventListener('drop',e=>{if(!e.dataTransfer.files.length)return;e.preventDefault();dragDepth=0;$('#drop').classList.remove('on');addFiles([...e.dataTransfer.files])});
 
-async function ask(text){
+async function ask(text,opts){opts=opts||{};
  const question=(text??q.value).trim(),sending=text==null?readyAtts():[];
  if(busy||uploading()||(!question&&!sending.length))return;
  const attMeta=sending.map(a=>({id:a.id,name:a.name,kind:a.kind,url:a.url,size:a.size}));
@@ -1235,7 +1248,7 @@ async function ask(text){
  const status=d.querySelector('.answer-text'),stream=d.querySelector('.stream');let thought='',final=null;
  try{
   const res=await fetch('/api/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
-   body:JSON.stringify({question,web:S.web!=='off',attachments:attMeta.map(a=>a.id),
+   body:JSON.stringify({question,web:S.web!=='off',effort:opts.effort||S.effort,attachments:attMeta.map(a=>a.id),
     history:conv.turns.map(slim),reply_to:replying,image_mode:S.imageStudio==='on'?'plan':null})});
   const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});

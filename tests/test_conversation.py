@@ -27,7 +27,7 @@ class RewritingLLM:
             return json.dumps({"standalone": standalone, "edits_previous": edits})
         return "ok"
 
-    def solve(self, q, hint=None, on_token=None, on_status=None, sources=None, context=""):
+    def solve(self, q, hint=None, on_token=None, on_status=None, sources=None, context="", **kw):
         self.solved.append((q, context))
         return Answer("because …", "local-llm:general", 0.8, [])
 
