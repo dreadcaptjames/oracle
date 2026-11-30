@@ -25,4 +25,4 @@ packages = ["oracle", "oracle.solvers", "oracle.web"]
 
 [tool.setuptools.package-data]
 "oracle.web" = ["*.html"]
-"oracle" = ["fonts/*.ttf", "fonts/*.txt", "fonts/*.json"]
+"oracle" = ["fonts/*.ttf", "fonts/*.txt", "fonts/*.json", "vendor/*.json", "vendor/*/*", "vendor/*/*/*/*"]

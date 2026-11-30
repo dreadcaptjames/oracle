@@ -67,6 +67,14 @@ if len(sys.argv) >= 2 and sys.argv[1] == "--oracle-selftest":
     except Exception as e:
         r["graphics"] = f"failed: {e}"
         ok = False
+    try:  # project mode: the bundled libraries must ship inside the app
+        from oracle import projects
+        missing = [rel for lib in projects.LIBS.values() for rel in lib["files"] if not (projects.vendor_dir() / rel).is_file()]
+        r["vendor"] = "ok" if not missing else "missing: " + ", ".join(missing)
+        ok = ok and not missing
+    except Exception as e:
+        r["vendor"] = f"failed: {e}"
+        ok = False
     out = os.environ.get("ORACLE_SELFTEST_OUT")
     if out:
         with open(out, "w") as f:
