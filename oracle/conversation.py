@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import Optional
 
 MAX_TURNS = 8
-ARTIFACTS = ("image", "design", "code", "audio", "video")
+ARTIFACTS = ("image", "design", "code", "audio", "video", "project")
 
 _REFERS = re.compile(
     r"\b(it|its|this|that|these|those|them|they|he|she|the (image|picture|photo|painting|page|site|design|layout|"
@@ -64,6 +64,8 @@ def artifact_kind(turn: dict) -> Optional[str]:
         return "video"
     if fmt == "audio" and meta.get("audio"):
         return "audio"
+    if fmt == "design" and meta.get("project"):
+        return "project"
     if fmt == "design" and meta.get("html"):
         return "design"
     if fmt == "markdown" and "```" in str(turn.get("answer", "")) and str(turn.get("solver", "")).startswith("code"):
@@ -83,6 +85,10 @@ def describe(turn: dict, limit: int = 1500) -> str:
         a = (f"[made the {'song' if meta.get('kind') == 'song' else 'piece'} \"{meta.get('title', '')}\" — "
              f"{meta.get('tags', '')}]" + (f"\nLyrics:\n{_short(meta.get('lyrics'), 800)}"
                                             if meta.get("lyrics") not in (None, "", "[instrumental]") else ""))
+    elif kind == "project":
+        p = meta["project"]
+        a = (f"[built a multi-file web project “{p.get('title', '')}”: "
+             + ", ".join(f["path"] for f in p.get("files", [])) + (f"; libraries: {', '.join(p['libs'])}" if p.get("libs") else "") + "]")
     elif kind == "design":
         title = re.search(r"<title>(.*?)</title>", meta.get("html", ""), re.S | re.I)
         a = f"[designed a web page{': ' + title.group(1).strip() if title else ''}]"

@@ -249,7 +249,7 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .toast{position:fixed;left:50%;bottom:11rem;transform:translateX(-50%);z-index:40;background:var(--card-solid);border:1px solid var(--line);
  border-radius:.7rem;padding:.55rem 1rem;font:.82rem var(--sans);box-shadow:0 .5rem 2rem rgba(0,0,0,.4);max-width:90vw;overflow-wrap:anywhere;animation:rise .3s ease-out}
 .fullview{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;flex-direction:column}
-.fv-bar .seg button{white-space:nowrap}
+.fv-bar .seg button,.design .tabs button{white-space:nowrap}
 .fv-bar{display:flex;align-items:center;gap:.8rem;padding:.7rem 1rem;border-bottom:1px solid var(--line)}
 .fv-bar .sp{flex:1}
 .fv-stage{flex:1;display:grid;place-items:center;overflow:hidden;background:repeating-conic-gradient(color-mix(in srgb,var(--ink) 4%,transparent) 0 25%,transparent 0 50%) 0 0/16px 16px}
@@ -713,10 +713,20 @@ function injectHead(html,extra){ // put our tags first in <head> so they apply b
  if(/<html[^>]*>/i.test(html))return html.replace(/<html[^>]*>/i,m=>m+'<head>'+extra+'</head>');
  return extra+html}
 const previewDoc=html=>injectHead(html,CSP);
+/* Projects: the entry page is shown from srcdoc with a <base> pointing at ORACLE's project server, so its other
+   files and the bundled libraries load from there (and nowhere else). */
+function projectPrep(p){const base=`${location.origin}/api/project/${p.id}/`;
+ const csp=`<meta http-equiv="Content-Security-Policy" content="default-src 'none'; base-uri ${base}; script-src 'unsafe-inline' ${base}; style-src 'unsafe-inline' ${base}; img-src data: blob: ${base}; font-src data: ${base}; media-src data: blob: ${base}; connect-src ${base}; worker-src blob:">`;
+ return (html,probe)=>injectHead(html,`<base href="${base}">`+csp+(probe||''))}
 
 /* Runs inside the sandboxed page; reports what it finds to the parent window. */
-function oracleCheck(token){
- const errors=[],blocked=[];
+function oracleCheck(token,INTERACT){
+ const errors=[],blocked=[],dialogs=[];
+ if(INTERACT){ // dialogs would block the test; window.open would leave the sandbox
+  window.alert=m=>{dialogs.push('alert: '+m)};window.confirm=m=>{dialogs.push('confirm: '+m);return true};
+  window.prompt=(m,d)=>{dialogs.push('prompt: '+m);return d||'test'};window.open=()=>null;
+  for(const k of ['setPointerCapture','releasePointerCapture']){const o=Element.prototype[k];Element.prototype[k]=function(id){try{return o.call(this,id)}catch(e){}}} // simulated pointers can't be captured
+  const ce=console.error.bind(console);console.error=(...a)=>{errors.push('console.error: '+a.map(x=>x&&x.message||String(x)).join(' ').slice(0,200));ce(...a)}}
  addEventListener('error',e=>{if(e.message)errors.push(e.message+(e.lineno?' (line '+e.lineno+')':''))},true);
  addEventListener('unhandledrejection',e=>errors.push('Unhandled promise rejection: '+(e.reason&&e.reason.message||e.reason)));
  addEventListener('securitypolicyviolation',e=>blocked.push(e.blockedURI||e.violatedDirective));
@@ -762,23 +772,80 @@ function oracleCheck(token){
   R.basics=[];if(!document.querySelector('meta[name=viewport]'))R.basics.push('missing <meta name="viewport">');
   if(!document.documentElement.lang)R.basics.push('missing <html lang>');if(!document.title.trim())R.basics.push('missing <title>');
   const h1=document.querySelectorAll('h1').length;if(h1!==1)R.basics.push(`${h1} <h1> elements (should be exactly 1)`);
-  parent.postMessage({oracleCheck:token,report:R},'*')}
+  if(!INTERACT)return parent.postMessage({oracleCheck:token,report:R},'*');
+  interact(R).catch(e=>errors.push('test harness: '+e)).then(()=>parent.postMessage({oracleCheck:token,report:R},'*'))}
+ const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+ function canvasSig(c){try{const t=document.createElement('canvas');t.width=t.height=32;const g=t.getContext('2d');g.drawImage(c,0,0,32,32);
+  const d=g.getImageData(0,0,32,32).data;let h=0,mn=255,mx=0;for(let i=0;i<d.length;i+=4){const v=(d[i]*3+d[i+1]*6+d[i+2])/10|0;h=(h*31+v)>>>0;mn=Math.min(mn,v);mx=Math.max(mx,v)}
+  return {h,flat:mx-mn<6}}catch(e){return null}}
+ const sigNow=c=>new Promise(r=>requestAnimationFrame(()=>r(canvasSig(c)))); // read right after the page has drawn its frame
+ const fillValue=i=>{const t=(i.type||'').toLowerCase();if(t==='checkbox'||t==='radio'){i.checked=true;return}
+  if(i.tagName==='SELECT'){if(i.options.length>1)i.selectedIndex=1;return}
+  i.value={email:'test@example.com',tel:'+1 555 0100',number:String(i.min||3),range:String(i.min||3),date:'2026-01-15',url:'https://example.com',
+   password:'Passw0rd!',search:'test',color:'#3366ff',time:'12:30',month:'2026-01',week:'2026-W03'}[t]||(i.tagName==='TEXTAREA'?'Hello from ORACLE\'s test':'Test User');
+  i.dispatchEvent(new Event('input',{bubbles:true}));i.dispatchEvent(new Event('change',{bubbles:true}))};
+ async function interact(R){
+  R.dead=[];R.actionErrors=[];R.game=[];R.dialogs=dialogs;
+  const mo={n:0};new MutationObserver(m=>mo.n+=m.length).observe(document.documentElement,{subtree:true,childList:true,attributes:true,characterData:true});
+  const loadErrors=errors.length;
+  const canv=[...document.querySelectorAll('canvas')].filter(c=>visible(c)&&c.width*c.height>=10000).sort((a,b)=>b.width*b.height-a.width*a.height);
+  if(canv.length){const c=canv[0];await sleep(700);const s1=await sigNow(c);
+   if(!s1)R.game.push('the canvas could not be read back to check it');
+   else{if(s1.flat)R.game.push(`the main canvas (${c.width}×${c.height}) is still blank 1 second after loading`);
+    let frames=0;const t0=performance.now();await new Promise(res=>{const f=()=>{frames++;performance.now()-t0<1000?requestAnimationFrame(f):res()};requestAnimationFrame(f)});
+    const s2=await sigNow(c),animating=!!(s2&&s2.h!==s1.h);R.fps=frames;R.animating=animating;
+    const before=await sigNow(c),m0=mo.n,e0=errors.length;if(c.tabIndex<0)c.tabIndex=0;c.focus&&c.focus();
+    for(const code of ['ArrowRight','ArrowUp','ArrowLeft','ArrowDown','Space','Enter','KeyW','KeyA','KeyS','KeyD']){
+     const key=code==='Space'?' ':code.startsWith('Key')?code.slice(3).toLowerCase():code;
+     for(const t of [c,document,window])t.dispatchEvent(new KeyboardEvent('keydown',{key,code,bubbles:true,cancelable:true}));await sleep(50);
+     for(const t of [c,document,window])t.dispatchEvent(new KeyboardEvent('keyup',{key,code,bubbles:true,cancelable:true}))}
+    const r=c.getBoundingClientRect(),x=r.left+r.width/2,y=r.top+r.height/2;
+    for(const type of ['pointerdown','mousedown','pointerup','mouseup','click'])
+     c.dispatchEvent(new (type.startsWith('pointer')&&window.PointerEvent?PointerEvent:MouseEvent)(type,{clientX:x,clientY:y,bubbles:true,cancelable:true,pointerId:1,pointerType:'mouse',isPrimary:true,button:0,buttons:type.endsWith('down')?1:0}));
+    await sleep(450);const after=await sigNow(c);
+    if(errors.length>e0)R.actionErrors.push('keyboard/mouse input on the canvas caused: '+errors.slice(e0).join('; ').slice(0,240));
+    if(!animating&&before&&after&&before.h===after.h&&mo.n===m0)R.game.push("the canvas doesn't animate and didn't respond to arrow keys, WASD, space, enter or a click");
+    if(animating&&frames<30)R.game.push(`it runs at about ${frames} frames per second (aim for 60; at least 30)`)}}
+  const controls=[...document.querySelectorAll('button,[role=button],summary,input[type=checkbox],input[type=radio],select,[onclick]')]
+   .filter(el=>visible(el)&&!el.disabled&&!(el.type==='submit'&&el.closest('form'))).slice(0,30);
+  for(const el of controls){const e0=errors.length,m0=mo.n,d0=dialogs.length,h0=location.hash,c0=canv[0]&&await sigNow(canv[0]);
+   try{if(el.tagName==='SELECT'){if(el.options.length<2)continue;el.selectedIndex=(el.selectedIndex+1)%el.options.length;
+     el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}))}else el.click()}catch(err){errors.push(String(err))}
+   await sleep(160);
+   if(errors.length>e0){R.actionErrors.push(`using ${desc(el)} caused: `+errors.slice(e0).join('; ').slice(0,240));continue}
+   const c1=canv[0]&&await sigNow(canv[0]);
+   if(mo.n===m0&&dialogs.length===d0&&location.hash===h0&&!(c0&&c1&&c0.h!==c1.h)&&!['SUMMARY','INPUT','SELECT'].includes(el.tagName))
+    R.dead.push(`${desc(el)} showed no visible change when clicked`)}
+  for(const f of [...document.querySelectorAll('form')].filter(visible).slice(0,5)){
+   f.querySelectorAll('input:not([type=hidden]):not([type=submit]):not([type=button]):not([type=file]),textarea,select').forEach(fillValue);
+   if(f.checkValidity&&!f.checkValidity()){const bad=[...f.elements].find(i=>i.validity&&!i.validity.valid);
+    R.dead.push(`the form ${desc(f)} still refuses valid-looking test input${bad?' (field '+desc(bad)+': '+bad.validationMessage+')':''}`);continue}
+   const e0=errors.length,m0=mo.n;let unhandled=false;const on=e=>{if(!e.defaultPrevented){unhandled=true;e.preventDefault()}};
+   addEventListener('submit',on);try{f.requestSubmit?f.requestSubmit():f.dispatchEvent(new Event('submit',{bubbles:true,cancelable:true}))}catch(err){errors.push(String(err))}
+   await sleep(300);removeEventListener('submit',on);
+   if(errors.length>e0)R.actionErrors.push(`submitting ${desc(f)} caused: `+errors.slice(e0).join('; ').slice(0,240));
+   else if(unhandled&&mo.n===m0)R.dead.push(`the form ${desc(f)} isn't handled by any script (submitting it would just reload the page)`)}
+  R.errors=errors.slice(0,loadErrors)} // errors from interactions are reported under actionErrors
 }
-function checkAt(html,width){return new Promise(res=>{
+function checkAt(html,width,interactive,prep){return new Promise(res=>{
  const token=Math.random().toString(36).slice(2),f=document.createElement('iframe');
- f.setAttribute('sandbox','allow-scripts');f.setAttribute('aria-hidden','true');f.tabIndex=-1;
- f.style.cssText=`position:fixed;left:-20000px;top:0;width:${width}px;height:900px;border:0;opacity:0;pointer-events:none`;
+ f.setAttribute('sandbox','allow-scripts allow-forms');f.setAttribute('aria-hidden','true');f.tabIndex=-1;
+ f.style.cssText=interactive? // on screen (but invisible), so animation isn't paused as it is for off-screen frames
+  `position:fixed;left:0;top:0;width:${width}px;height:800px;border:0;opacity:0;pointer-events:none;z-index:-1`:
+  `position:fixed;left:-20000px;top:0;width:${width}px;height:900px;border:0;opacity:0;pointer-events:none`;
  const done=r=>{removeEventListener('message',on);clearTimeout(timer);f.remove();res(r)};
  const on=e=>{if(e.data&&e.data.oracleCheck===token)done(e.data.report)};
- const timer=setTimeout(()=>done({width,timeout:true,errors:['the page did not finish loading within 6 seconds'],blocked:[],contrast:[],tiny:[],targets:[],noAlt:[],unlabeled:[],unnamed:[],basics:[]}),6000);
+ const timer=setTimeout(()=>done({width,timeout:true,errors:['the page did not finish loading (or the tests hung) within '+(interactive?25:8)+' seconds'],blocked:[],contrast:[],tiny:[],targets:[],noAlt:[],unlabeled:[],unnamed:[],basics:[]}),interactive?25000:8000);
  addEventListener('message',on);
- f.srcdoc=injectHead(html,CSP+'<script>('+oracleCheck.toString()+')('+JSON.stringify(token)+')<\/script>');
+ const probe='<script>('+oracleCheck.toString()+')('+JSON.stringify(token)+','+(interactive?'true':'false')+')<\/script>';
+ f.srcdoc=prep?prep(html,probe):injectHead(html,CSP+probe);
  document.body.append(f)})}
 const CHECKS=[['overflow','No sideways scrolling (375 / 768 / 1280 px)'],['errors','No script errors'],['blocked','Self-contained, no outside resources'],
  ['contrast','Text contrast meets WCAG AA'],['tiny','Text at least 12px'],['targets','Tap targets at least 24px on phones'],
- ['noAlt','Images have alt text'],['unlabeled','Form fields have labels'],['unnamed','Buttons and links have names'],['basics','Page basics (viewport, lang, title, one h1)']];
-async function runQA(html){
- const reps=[];for(const w of [375,768,1280])reps.push(await checkAt(html,w));
+ ['noAlt','Images have alt text'],['unlabeled','Form fields have labels'],['unnamed','Buttons and links have names'],['basics','Page basics (viewport, lang, title, one h1)'],
+ ['actionErrors','Buttons, forms and input work without script errors'],['dead','Every button and form does something'],['game','Canvas draws, animates and responds (games)']];
+async function runQA(html,prep){
+ const reps=[];for(const w of [375,768,1280])reps.push(await checkAt(html,w,w===1280,prep));
  const results=[],issues=[];
  for(const [key,label] of CHECKS){const found=[];
   for(const r of reps){
@@ -815,7 +882,8 @@ function fillDesign(d,r){
  d.querySelectorAll('[data-concept]').forEach(b=>b.onclick=()=>{const cr=r.meta.creative,c=cr.concepts[+b.dataset.concept];
   ask(r.question,{direction:{understanding:cr.understanding,chosen:c,concepts:[c],pick:0}})});
  const dz=d.querySelector('.design'),frame=d.querySelector('iframe');
- frame.srcdoc=previewDoc(html);
+ const proj=r.meta.project,prep=proj?projectPrep(proj):null;
+ frame.srcdoc=prep?prep(html):previewDoc(html);
  const fit=()=>{const [W,H]=DEVICES[d.dataset.device],S=dz.querySelector('.stage').clientWidth,k=Math.min(1,S/W);
   frame.style.width=W+'px';frame.style.height=H+'px';frame.style.transform=`scale(${k})`;
   dz.querySelector('.frame-wrap').style.cssText=`width:${W*k}px;height:${H*k}px`};
@@ -825,22 +893,33 @@ function fillDesign(d,r){
  dz.querySelector('.tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;const code=b.dataset.tab==='code';
   dz.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));
   dz.querySelector('.stage').hidden=code;dz.querySelector('.devices').style.visibility=code?'hidden':'';
-  const cv=dz.querySelector('.codeview');cv.hidden=!code;if(code&&!cv.innerHTML)cv.innerHTML=md('```html\n'+html+'\n```')};
+  const cv=dz.querySelector('.codeview');cv.hidden=!code;
+  if(code&&!cv.innerHTML){if(!proj)cv.innerHTML=md('```html\n'+html.replace(/<style id="oracle-fonts">[\s\S]*?<\/style>/,'<!-- embedded fonts -->')+'\n```');
+   else{cv.textContent='loading the files…';post('/api/projects/files',{id:proj.id}).then(o=>{
+    const ext=p=>(p.split('.').pop()||'').replace('mjs','js').replace('htm','html');
+    cv.innerHTML=Object.entries(o.files).map(([p,b])=>`<details${p==='index.html'?' open':''}><summary><b>${esc(p)}</b> · ${b.length.toLocaleString()} characters</summary>${md('```'+ext(p)+'\n'+b.replace(/<style id="oracle-fonts">[\s\S]*?<\/style>/,'<!-- embedded fonts -->')+'\n```')}</details>`).join('')
+     +(proj.libs.length?`<p class="hint">Libraries (bundled with ORACLE, copied into saved projects): ${proj.libs.map(esc).join(', ')}</p>`:'')})}}};
  const post=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(x=>x.json());
- dz.querySelector('.save').onclick=async e=>{const o=await post('/api/design/save',{html,question:r.question});e.target.textContent='saved ✓';e.target.title=o.path;
+ if(proj){const sv=dz.querySelector('.save');sv.textContent='save folder';
+  sv.insertAdjacentHTML('afterend','<button class="link zip">save zip</button>');
+  sv.onclick=async e=>{const o=await post('/api/projects/save',{id:proj.id});e.target.textContent='saved ✓';toast('Saved to '+o.path)};
+  dz.querySelector('.zip').onclick=async e=>{const o=await post('/api/projects/zip',{id:proj.id});e.target.textContent='zipped ✓';toast('Saved to '+o.path)};
+  dz.querySelector('.open').onclick=()=>post('/api/projects/open',{id:proj.id});
+  dz.querySelector('.tabs [data-tab=code]').textContent=`Files (${proj.files.length})`}
+ else{dz.querySelector('.save').onclick=async e=>{const o=await post('/api/design/save',{html,question:r.question});e.target.textContent='saved ✓';e.target.title=o.path;
   toast('Saved to '+o.path)};
- dz.querySelector('.open').onclick=()=>post('/api/design/open',{html,question:r.question}).then(o=>toast('Opened '+o.path));
- dz.querySelector('.full').onclick=()=>openFull(html,d.dataset.device);
+ dz.querySelector('.open').onclick=()=>post('/api/design/open',{html,question:r.question}).then(o=>toast('Opened '+o.path))}
+ dz.querySelector('.full').onclick=()=>openFull(html,d.dataset.device,prep);
  if(r.meta.checks)renderQA(dz.querySelector('.qa'),r.meta.checks)}
 function renderQA(box,qa,note){
  box.innerHTML=(note?`<p class="qa-note">${esc(note)}</p>`:'')+`<ul>${qa.results.map(c=>`<li class="${c.ok?'ok':'bad'}"><span>${c.ok?'✓':'✗'}</span>${esc(c.label)}`+
   (c.ok?'':`<ul>${c.found.map(f=>`<li>${esc(f)}</li>`).join('')}${c.more?`<li>…and ${c.more} more</li>`:''}</ul>`)+`</li>`).join('')}</ul>`}
 function toast(m){const t=document.createElement('div');t.className='toast';t.textContent=m;document.body.append(t);setTimeout(()=>t.remove(),4000)}
-function openFull(html,dev){
+function openFull(html,dev,prep){
  const o=document.createElement('div');o.className='fullview';o.setAttribute('role','dialog');o.setAttribute('aria-label','Full screen preview');
  o.innerHTML=`<div class="fv-bar"><div class="seg devices">${['phone','tablet','desktop','fit'].map(k=>`<button data-dev="${k}" aria-pressed="${k===dev}">${k[0].toUpperCase()+k.slice(1)}</button>`).join('')}</div>
   <span class="sp"></span><button class="btn close">Close  Esc</button></div><div class="fv-stage"><iframe sandbox="allow-scripts allow-forms" title="Design preview"></iframe></div>`;
- document.body.append(o);const f=o.querySelector('iframe');f.srcdoc=previewDoc(html);
+ document.body.append(o);const f=o.querySelector('iframe');f.srcdoc=prep?prep(html):previewDoc(html);
  const fit=()=>{const st=o.querySelector('.fv-stage');if(dev==='fit'){f.style.cssText='width:100%;height:100%';return}
   const [W,H]=DEVICES[dev],k=Math.min(1,(st.clientWidth-32)/W,(st.clientHeight-32)/H);
   f.style.cssText=`width:${W}px;height:${H}px;transform:scale(${k});transform-origin:center`};
@@ -855,14 +934,17 @@ async function designFlow(d,r,setStatus){
  const MAX={instant:1,think:2,deep:3}[r.meta.effort]||2;let html=r.meta.html,qa=null;const trace=[...(r.reasoning||[])];
  for(let round=1;round<=MAX;round++){
   setStatus(`checking the design at phone, tablet and desktop widths (round ${round} of ${MAX})`);
-  qa=await runQA(html);
+  qa=await runQA(html,r.meta.project?projectPrep(r.meta.project):null);
   trace.push(`Round ${round}: ${qa.passed}/${qa.total} design checks passed`+(qa.issues.length?'\n'+qa.issues.map(i=>'✗ '+i).join('\n'):''));
   r.meta=Object.assign({},r.meta,{html,checks:qa});fillDesign(d,r);
   if(!qa.issues.length||round===MAX)break;
   if(ctrl&&ctrl.signal.aborted){trace.push('Stopped by you before the next repair.');break}
   setStatus(`${qa.issues.length} problem${qa.issues.length>1?'s':''} found; repairing (round ${round+1} of ${MAX})`);
-  const fx=await fetch('/api/design/fix',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl&&ctrl.signal,
-   body:JSON.stringify({question:r.question,html,issues:qa.issues})}).then(x=>x.json()).catch(()=>({changed:false}));
+  const proj=r.meta.project;
+  const fx=await fetch(proj?'/api/projects/fix':'/api/design/fix',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl&&ctrl.signal,
+   body:JSON.stringify(proj?{id:proj.id,question:r.question,issues:qa.issues}:{question:r.question,html,issues:qa.issues})}).then(x=>x.json()).catch(()=>({changed:false}));
+  if(proj){if(!fx.changed||!fx.changed.length){trace.push('The model returned no changes; stopping.');break}
+   html=fx.html;r.meta=Object.assign({},r.meta,{project:fx.project});trace.push('Fixed '+fx.changed.join(', ')+(fx.notes?': '+fx.notes:''));continue}
   if(!fx.changed){trace.push('The model returned no changes; stopping.');break}
   html=fx.html;if(fx.notes)trace.push('Fixes: '+fx.notes)}
  const ok=!qa.issues.length;

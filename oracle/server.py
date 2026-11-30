@@ -64,6 +64,21 @@ def make_handler(oracle):
                 if not re.fullmatch(r"[\w.-]+\.(mp3|wav|mid)", name):
                     return self._send(404, b"not found", "text/plain")
                 return self._ranged(music.music_dir() / name)
+            if self.path.startswith("/api/project/"):  # /api/project/<id>/<path>: a project's files and its libraries
+                from . import projects
+                m = re.match(r"/api/project/([0-9a-f]{12})/(.*)$", self.path)
+                f = projects.resolve(m.group(1), m.group(2) or "index.html") if m else None
+                if not f:
+                    return self._send(404, b"not found", "text/plain")
+                body = f.read_bytes()
+                self.send_response(200)
+                self.send_header("Content-Type", projects.CTYPES.get(f.suffix.lower(), "application/octet-stream"))
+                self.send_header("Content-Length", str(len(body)))
+                self.send_header("Access-Control-Allow-Origin", "*")  # the preview runs in a sandbox (opaque origin)
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                self.wfile.write(body)
+                return
             if self.path.startswith("/api/image/file/"):
                 return self._image_file(self.path.rsplit("/", 1)[-1])
             if self.path == "/api/clipboard":  # right-click Paste in the desktop window
@@ -151,6 +166,8 @@ def make_handler(oracle):
             if self.path == "/api/setup":
                 start_setup(oracle)
                 return self._send(202, b"{}", "application/json")
+            if self.path.startswith("/api/projects/"):
+                return self._projects_api()
             if self.path.startswith("/api/design/"):
                 return self._design_api()
             if self.path.startswith("/api/updates/"):
@@ -657,6 +674,45 @@ def make_handler(oracle):
                 return self._send(200, json.dumps({"path": str(src)}).encode(), "application/json")
             self._send(404, b"not found", "text/plain")
 
+        def _projects_api(self):
+            from . import projects
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(min(n, 200_000)) or b"{}")
+                pid = str(body.get("id", ""))
+                projects.project_dir(pid)
+            except Exception:
+                return self._send(400, b'{"error":"bad request"}', "application/json")
+            try:
+                if self.path == "/api/projects/fix":
+                    issues = [str(i)[:500] for i in body.get("issues", [])][:40]
+                    model = oracle.coding_model(None)
+                    if not model:
+                        return self._send(400, b'{"error":"no coding model"}', "application/json")
+                    with lock:
+                        out = projects.ProjectSolver(oracle.llm, model).change(
+                            pid, "Automated tests of the running project (at 375px, 768px and 1280px, including "
+                            "clicking every control, submitting forms and driving the canvas with keys and the "
+                            "mouse) found these problems:\n" + "\n".join(f"- {i}" for i in issues)
+                            + "\n\nFix every problem while keeping the design and gameplay intent.",
+                            str(body.get("question", ""))[:5000])
+                elif self.path == "/api/projects/files":
+                    out = {"files": projects.load(pid), "project": projects.summary(pid)}
+                elif self.path == "/api/projects/save":
+                    p = projects.export_folder(pid)
+                    out = {"path": str(p)}
+                elif self.path == "/api/projects/zip":
+                    out = {"path": str(projects.export_zip(pid))}
+                elif self.path == "/api/projects/open":
+                    host = self.headers.get("Host", "127.0.0.1")
+                    webbrowser.open(f"http://{host}/api/project/{pid}/index.html")
+                    out = {"ok": True}
+                else:
+                    return self._send(404, b"not found", "text/plain")
+            except Exception as e:
+                return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+            self._send(200, json.dumps(out).encode(), "application/json")
+
         def _design_api(self):
             from .solvers.design import save_design
             try:
@@ -724,7 +780,7 @@ def clean_history(raw) -> list:
         meta = t.get("meta") if isinstance(t.get("meta"), dict) else {}
         keep = {k: meta[k] for k in ("kind", "prompt", "negative", "images", "video", "audio", "title", "tags",
                                      "lyrics", "mode", "attachments", "width", "height", "shape", "settings", "graphic", "edit",
-                                     "effort", "final", "creative") if k in meta}
+                                     "effort", "final", "creative", "project") if k in meta}
         if isinstance(meta.get("html"), str):
             keep["html"] = meta["html"][:400_000]
         out.append({"question": str(t.get("question", ""))[:4000], "answer": str(t.get("raw") or t.get("answer") or "")[:20_000],

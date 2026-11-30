@@ -116,6 +116,15 @@ class Oracle:
         rounds = eff.get(getattr(self, "_effort", None))["code_rounds"]
         return CodeSolver(self.llm, model, rounds=rounds).solve(question, on_token=on_token, on_status=on_status)
 
+    def _project(self, question, on_token, on_status):
+        from .projects import ProjectSolver
+        model = self.coding_model(on_status)
+        if not model:
+            return self._no_model("build web projects")
+        return ProjectSolver(self.llm, model).solve(question, on_token=on_token, on_status=on_status,
+                                                    effort=getattr(self, "_effort", None),
+                                                    direction=getattr(self, "_direction", None))
+
     def _design(self, question, on_token, on_status):
         from .solvers.design import DesignSolver
         model = self.coding_model(on_status)
@@ -306,6 +315,13 @@ class Oracle:
                     + "\nKeep everything the user didn't ask to change.")
             return MusicSolver(self.llm).solve(f.standalone + ("" if f.again else prev), on_status=on_status,
                                                mode=meta.get("mode"))
+        if kind == "project" and self.llm is not None:
+            from .projects import ProjectSolver
+            model = self.coding_model(on_status)
+            if model:
+                pid = (meta.get("project") or {}).get("id")
+                return ProjectSolver(self.llm, model).revise(pid, f.standalone, f.target.get("question", ""),
+                                                             on_token, on_status)
         if kind == "design" and self.llm is not None:
             from .solvers.design import DesignSolver
             model = self.coding_model(on_status)
@@ -349,6 +365,9 @@ class Oracle:
         if self.llm is not None:
             from .solvers.code import wants_code
             from .solvers.design import wants_design
+            from .projects import wants_project
+            if wants_project(question):
+                return self._project(question, on_token, on_status)
             if wants_design(question):
                 return self._design(question, on_token, on_status)
             if wants_code(question):
