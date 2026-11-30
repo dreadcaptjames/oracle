@@ -1,5 +1,6 @@
 """Local browser interface. Standard library only; binds to 127.0.0.1."""
 import argparse
+import os
 import json
 import re
 import shutil
@@ -32,6 +33,8 @@ def start_setup(oracle):
 def make_handler(oracle):
     page = resources.files("oracle.web").joinpath("index.html").read_bytes()
     lock = threading.Lock()
+    from . import updates as _updates
+    _updates.start_background(busy_check=lock.locked)
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
@@ -66,6 +69,9 @@ def make_handler(oracle):
             if self.path == "/api/clipboard":  # right-click Paste in the desktop window
                 from . import clipboard
                 return self._send(200, json.dumps({"text": clipboard.read_text()[:1_000_000]}).encode(), "application/json")
+            if self.path == "/api/updates":
+                from . import updates
+                return self._send(200, json.dumps(updates.status()).encode(), "application/json")
             if self.path == "/api/fonts":
                 from . import typefaces
                 try:
@@ -147,6 +153,8 @@ def make_handler(oracle):
                 return self._send(202, b"{}", "application/json")
             if self.path.startswith("/api/design/"):
                 return self._design_api()
+            if self.path.startswith("/api/updates/"):
+                return self._updates_api()
             if self.path == "/api/fonts/upload":  # a .ttf/.otf picked in the window
                 from urllib.parse import unquote
                 from . import attachments as att, typefaces
@@ -337,6 +345,57 @@ def make_handler(oracle):
                 webbrowser.open(src.as_uri())
                 return self._send(200, json.dumps({"path": str(src)}).encode(), "application/json")
             self._send(404, b"not found", "text/plain")
+
+        def _updates_api(self):
+            from . import updates
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(min(n, 10_000)) or b"{}")
+            except Exception:
+                return self._send(400, b'{"error":"bad request"}', "application/json")
+            try:
+                if self.path == "/api/updates/settings":
+                    updates.set_settings(body)
+                    return self._send(200, json.dumps(updates.status()).encode(), "application/json")
+                if self.path == "/api/updates/restart":  # install the downloaded update now and reopen
+                    if lock.locked():
+                        return self._send(409, b'{"error":"ORACLE is busy; try again when it has finished"}',
+                                          "application/json")
+                    ok = updates.install_staged(relaunch=True)
+                    self._send(200, json.dumps({"ok": ok}).encode(), "application/json")
+                    if ok:
+                        threading.Timer(1.0, lambda: os._exit(0)).start()
+                    return
+                if self.path == "/api/updates/rollback-engine":
+                    return self._send(200, json.dumps({"note": updates.roll_back_engine()}).encode(), "application/json")
+            except updates.UpdateError as e:
+                return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+            # checking and installing take a while: stream progress
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            say = lambda m: self._event("status", m)
+            try:
+                if self.path == "/api/updates/check":
+                    self._event("done", updates.check_all(say))
+                elif self.path == "/api/updates/apply":
+                    if lock.locked():
+                        raise updates.UpdateError("ORACLE is busy; the update will wait until it has finished")
+                    with lock:
+                        note = updates.apply(str(body.get("id", "")), say)
+                    self._event("done", dict(updates.status(), note=note))
+                elif self.path == "/api/updates/rollback-app":
+                    self._event("done", dict(updates.status(), note=updates.roll_back_app(say)))
+                else:
+                    self._event("error", "unknown")
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception as e:
+                try:
+                    self._event("error", str(e))
+                except Exception:
+                    pass
 
         def _graphic_render(self):
             from . import graphics, imagegen

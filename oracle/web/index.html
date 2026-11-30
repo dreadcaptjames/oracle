@@ -207,6 +207,12 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .ctxmenu button:hover:not(:disabled),.ctxmenu button:focus-visible{background:color-mix(in srgb,var(--accent) 22%,transparent);outline:none}
 .ctxmenu button:disabled{opacity:.4;cursor:default}.ctxmenu kbd{color:var(--dim);font:.72rem var(--sans);border:0;background:none}
 .ctxmenu hr{border:0;border-top:1px solid var(--line);margin:.25rem .2rem}
+.upd-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:.4rem;font:.75rem var(--sans);color:var(--dim)}
+.upd-grid label{display:grid;gap:.2rem}.upd-grid select{background:var(--code-bg);color:var(--fg);border:1px solid var(--line);border-radius:.4rem;padding:.2rem;font:inherit}
+.upd-idle{display:flex;gap:.4rem;align-items:center;font:.78rem var(--sans);color:var(--dim);margin:.4rem 0;text-transform:none;letter-spacing:normal;font-weight:400}
+.updlog ul{margin:.3rem 0 0;padding-left:1rem;font:.72rem var(--sans);color:var(--dim)}
+.updbanner{position:fixed;left:50%;transform:translateX(-50%);top:.6rem;z-index:40;display:flex;gap:.6rem;align-items:center;
+ background:var(--bg2);border:1px solid var(--accent);border-radius:.8rem;padding:.4rem .5rem .4rem .9rem;font:.82rem var(--sans);box-shadow:0 6px 24px rgba(0,0,0,.4)}
 .effort{display:inline-flex;margin-right:.5rem;vertical-align:middle}
 .effort button{font:.74rem var(--sans);padding:.12rem .55rem;white-space:nowrap}
 .effort button[aria-pressed=true]{color:var(--accent)}
@@ -447,6 +453,15 @@ aside.on{transform:none}
     <p class="hint">SDXL-based checkpoints (Illustrious, NoobAI, Pony, WAI…) and SD 1.5 work, plus their LoRAs. Files you drop in the folder appear after Rescan.</p>
     <div class="addrow"><input id="civkey" type="password" placeholder="Civitai API key (optional)" aria-label="Civitai API key"><button class="btn" id="civsave">Save</button></div>
     <p class="hint">Some Civitai downloads need a key (civitai.com → Account settings → API keys). It stays on this computer.</p></div>
+  <div class="group"><div class="lbl">Updates</div><div id="updbox" class="imgmodels"><p class="hint">Loading…</p></div>
+    <div class="upd-grid">
+     <label>ORACLE<select data-u="app"><option value="auto">Automatic</option><option value="ask">Ask me first</option><option value="off">Off</option></select></label>
+     <label>Models &amp; engines<select data-u="models"><option value="auto">Automatic</option><option value="ask">Ask me first</option><option value="off">Off</option></select></label>
+     <label>Your image models<select data-u="own"><option value="ask">Ask me first</option><option value="off">Off</option></select></label></div>
+    <label class="upd-idle"><input type="checkbox" data-u="idle_only"> Only when idle (no job running, graphics card quiet)</label>
+    <div class="addrow"><button class="btn" id="updcheck">Check now</button><button class="btn" id="updrbe" hidden>Roll back engine</button><button class="btn" id="updrba" hidden>Roll back ORACLE</button></div>
+    <p class="hint" id="updprog"></p>
+    <details class="updlog"><summary>Update log</summary><ul id="updlog"></ul></details></div>
   <div class="group"><div class="lbl">Fonts</div><div id="userfonts" class="imgmodels"></div>
     <div class="addrow"><button class="btn" id="fontadd">Add font file…</button><button class="btn" id="fontopen">Open fonts folder</button>
      <input type="file" id="fontpick" accept=".ttf,.otf,.ttc" multiple hidden></div>
@@ -1074,6 +1089,49 @@ async function fillVideoStudio(d,r){
    prompt:f('prompt').value,negative:f('negative').value});
   streamCard('/api/video/render',{settings:out,question:r.question},r.question)};
  d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(f('prompt').value);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy prompt',1200)}}
+
+/* =========================================================== updates */
+let UPD=null;
+const agoS=t=>{if(!t)return 'never';const s=Date.now()/1000-t;return s<90?'just now':s<5400?Math.round(s/60)+' min ago':s<129600?Math.round(s/3600)+' h ago':Math.round(s/86400)+' days ago'};
+async function sseJSON(url,body,onStatus){const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{})});
+ const rd=res.body.getReader(),dec=new TextDecoder();let buf='',got=null,err=null;
+ for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
+  while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
+   const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
+   if(ev==='status')onStatus&&onStatus(data);else if(ev==='done')got=data;else if(ev==='error')err=data}}
+ if(err)throw new Error(err);return got}
+function renderUpdates(){const box=$('#updbox');if(!box||!UPD)return;const s=UPD.settings,av=UPD.available||[];
+ $$('[data-u]').forEach(el=>{if(el.type==='checkbox')el.checked=!!s[el.dataset.u];else el.value=s[el.dataset.u]});
+ box.innerHTML=`<p class="hint">ORACLE ${esc(UPD.version)} · checked ${agoS(UPD.last_check)}</p>`+
+  (UPD.staged?`<div class="mrow"><span class="nm">ORACLE ${esc(UPD.staged.version)} is downloaded<span class="mnote">It installs when you close ORACLE.</span></span><button class="btn" data-restart>Restart now</button></div>`:'')+
+  (av.length?av.map(x=>`<div class="mrow"><span class="nm">${esc(x.name)}<span class="mnote">${esc(x.detail||(x.current?x.current+' → '+x.latest:''))}${x.kind==='app'&&!x.can_install?' · download it from the release page':''}</span></span>
+   ${x.kind==='app'&&!x.can_install?`<a class="link" href="${esc(x.url||'#')}" target="_blank" rel="noopener">open</a>`:`<button class="btn" data-apply="${esc(x.id)}">${x.kind==='app'?'Download':'Update'}</button>`}</div>`).join('')
+   :'<p class="hint">Everything is up to date.</p>')+
+  (UPD.errors&&UPD.errors.length?`<p class="hint">Couldn't check: ${esc(UPD.errors.join('; '))}</p>`:'');
+ $('#updlog').innerHTML=(UPD.log||[]).map(l=>`<li>${esc(new Date(l.t*1000).toLocaleString())} — ${esc(l.msg)}</li>`).join('')||'<li>Nothing yet.</li>';
+ $('#updrbe').hidden=!UPD.can_roll_back.engine;$('#updrba').hidden=!UPD.can_roll_back.app;
+ box.querySelectorAll('[data-apply]').forEach(b=>b.onclick=async()=>{b.disabled=true;const pr=$('#updprog');
+  try{UPD=await sseJSON('/api/updates/apply',{id:b.dataset.apply},m=>pr.textContent=m);pr.textContent=UPD.note||'Done';renderUpdates();updBanner()}
+  catch(e){pr.textContent=e.message;b.disabled=false}});
+ box.querySelectorAll('[data-restart]').forEach(b=>b.onclick=restartToUpdate)}
+async function restartToUpdate(){if(busy)return toast('ORACLE is busy; restart when it has finished');
+ try{const o=await jpost('/api/updates/restart');if(o.ok)toast('Installing the update; ORACLE will reopen');else toast('The update could not be started')}catch(e){toast(e.message)}}
+function updBanner(){let b=document.querySelector('.updbanner');const s=UPD&&UPD.staged,app=UPD&&(UPD.available||[]).find(x=>x.kind==='app');
+ if(!s&&!(app&&UPD.settings.app==='ask')){if(b)b.remove();return}
+ if(!b){b=document.createElement('div');b.className='updbanner';document.body.append(b)}
+ b.innerHTML=s?`✧ ORACLE ${esc(s.version)} is ready — it installs when you close ORACLE <button class="btn">Restart now</button><button class="link" aria-label="Dismiss">✕</button>`
+  :`✧ ${esc(app.name)} is available <button class="btn">${app.can_install?'Download':'Open'}</button><button class="link" aria-label="Dismiss">✕</button>`;
+ const [go,x]=b.querySelectorAll('button');x.onclick=()=>b.remove();
+ go.onclick=s?restartToUpdate:app.can_install?async()=>{go.disabled=true;try{UPD=await sseJSON('/api/updates/apply',{id:'app'},m=>go.textContent=m.slice(0,40));updBanner();renderUpdates()}catch(e){toast(e.message)}}:()=>window.open(app.url,'_blank')}
+async function loadUpdates(){try{UPD=await fetch('/api/updates').then(x=>x.json())}catch(e){UPD=null}renderUpdates();updBanner()}
+$('#openSettings').addEventListener('click',loadUpdates);
+$$('[data-u]').forEach(el=>el.onchange=async()=>{const v=el.type==='checkbox'?el.checked:el.value;
+ UPD=await jpost('/api/updates/settings',{[el.dataset.u]:v});renderUpdates();updBanner()});
+$('#updcheck').onclick=async e=>{e.target.disabled=true;const pr=$('#updprog');
+ try{UPD=await sseJSON('/api/updates/check',{},m=>pr.textContent=m);pr.textContent='';renderUpdates();updBanner()}catch(err){pr.textContent=err.message}e.target.disabled=false};
+$('#updrbe').onclick=async()=>{try{const o=await jpost('/api/updates/rollback-engine');toast(o.note);loadUpdates()}catch(e){toast(e.message)}};
+$('#updrba').onclick=async()=>{const pr=$('#updprog');try{UPD=await sseJSON('/api/updates/rollback-app',{},m=>pr.textContent=m);pr.textContent=UPD.note;renderUpdates();updBanner()}catch(e){pr.textContent=e.message}};
+setTimeout(loadUpdates,4000);setInterval(loadUpdates,30*60*1000);
 
 /* =========================================================== fonts */
 let FONTS=null;

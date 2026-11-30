@@ -349,3 +349,13 @@ Fonts are bundled (SIL Open Font License / Apache 2.0; licences in `oracle/fonts
 ### Text that matches the topic
 
 The type adapts to what the graphic is about. Name a game and ORACLE uses its look: over 60 franchises are built in (Assassin's Creed, No Man's Sky, Helldivers 2, Elden Ring, Halo, Cyberpunk 2077, Fallout, Fortnite, Minecraft, Valorant, Red Dead, Zelda, Pokémon, Diablo, Warcraft…). Official logo fonts are licensed, so ORACLE recreates each look with free look-alike fonts, colours and effects. If you own a game's real font (or a fan-made one), add it in ⚙ Settings → **Fonts**; ORACLE then uses it for that game. For anything else, the language model designs a theme for the topic from a catalogue of about 150 free display fonts (fantasy, sci-fi, military, horror, pixel, western, script…), downloaded the first time each is used. Any font installed on your computer can be used by name in **Aa edit text**, along with text and accent colours.
+
+## Updates
+
+ORACLE keeps itself and its models current (⚙ Settings → **Updates**), checking shortly after it starts and every few hours:
+
+- **ORACLE itself**: a new release is downloaded in the background and installed when you close ORACLE, or right away with **Restart now**. Windows runs the installer silently; CachyOS/Arch installs the package with pacman after your password prompt; macOS replaces the app. (The portable zip and source installs are told about new releases but not changed.)
+- **Models & engines**: newer builds of your language models (only changed parts download) and of the image/video engine. A new engine must pass a self-test before it replaces the old one, which is kept for **Roll back engine**.
+- **Your image models**: new versions of models you added from Civitai are offered, never installed without your OK.
+
+Each can be *Automatic*, *Ask me first* or *Off*. **Only when idle** waits until ORACLE isn't working and the graphics card is quiet, so updates don't slow a game or a stream. Nothing interrupts a running job. **Roll back ORACLE** reinstalls the previous version; the update log lists everything that changed.

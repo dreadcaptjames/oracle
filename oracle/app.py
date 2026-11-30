@@ -197,6 +197,12 @@ def main(argv=None):
     finally:
         srv.shutdown()
         setup.stop_started()
+        try:  # a downloaded update installs now that ORACLE is closing
+            from . import updates
+            if updates.settings()["app"] != "off":
+                updates.install_staged(relaunch=False)
+        except Exception as e:
+            _log(f"update install skipped: {e}")
     return 0
 
 

@@ -7,3 +7,4 @@ packaging/linux/dist/
 packaging/linux/pkg/
 packaging/linux/src/
 *.pkg.tar.zst
+oracle/_release.py

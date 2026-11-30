@@ -138,8 +138,8 @@ def _pick_asset(assets: list, g: dict) -> list:
     return [main] if main else []
 
 
-def find_binary() -> Path | None:
-    base = root() / "runtime"
+def find_binary(base: Path | None = None) -> Path | None:
+    base = base or root() / "runtime"
     if not base.exists():
         return None
     for name in ("sd-cli.exe", "sd.exe", "sd-cli", "sd"):
@@ -158,15 +158,29 @@ def ensure_runtime(progress=None, need_video=False) -> Path:
         b = None
     if b:
         return b
-    g = gpu()
     setup._say(progress, "finding the image engine (stable-diffusion.cpp)")
+    return install_runtime(latest_runtime_release(), root() / "runtime", progress)
+
+
+def latest_runtime_release() -> dict:
     req = urllib.request.Request(SD_RELEASES, headers={"User-Agent": "oracle-engine", "Accept": "application/vnd.github+json"})
-    rel = json.loads(urllib.request.urlopen(req, timeout=30).read())
+    return json.loads(urllib.request.urlopen(req, timeout=30).read())
+
+
+def runtime_tag(base: Path | None = None) -> str | None:
+    try:
+        return json.loads(((base or root() / "runtime") / "oracle-version.json").read_text())["tag"]
+    except Exception:
+        return None
+
+
+def install_runtime(rel: dict, dest: Path, progress=None) -> Path:
+    """Unpack the build of `rel` for this computer into dest. Returns the sd program."""
+    g = gpu()
     picks = _pick_asset(rel.get("assets", []), g)
     if not picks:
         raise ImageError("no stable-diffusion.cpp build for this computer in release "
                          f"{rel.get('tag_name')}: " + ", ".join(a["name"] for a in rel.get("assets", []))[:400])
-    dest = root() / "runtime"
     shutil.rmtree(dest, ignore_errors=True)
     dest.mkdir(parents=True)
     for a in picks:
@@ -175,9 +189,10 @@ def ensure_runtime(progress=None, need_video=False) -> Path:
         with zipfile.ZipFile(z) as f:
             f.extractall(dest)
         z.unlink(missing_ok=True)
-    b = find_binary()
+    b = find_binary(dest)
     if not b:
         raise ImageError("the image engine archive did not contain an sd program")
+    (dest / "oracle-version.json").write_text(json.dumps({"tag": rel.get("tag_name"), "assets": [a["name"] for a in picks]}))
     if sys.platform != "win32":
         b.chmod(0o755)
     if sys.platform == "win32":  # CUDA runtime DLLs must sit next to the program

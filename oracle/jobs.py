@@ -45,6 +45,12 @@ def end():
     _local.job = None
 
 
+def any_active() -> bool:
+    """Is any request working right now (in any thread)?"""
+    with _active_lock:
+        return bool(_active)
+
+
 def current() -> Job | None:
     return getattr(_local, "job", None)
 

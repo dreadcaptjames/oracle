@@ -40,6 +40,8 @@ jobs:
       - name: Test
         run: pytest -q
       - name: Build
+        env:
+          ORACLE_VERSION: ${{ inputs.release || github.ref_name }}
         run: pyinstaller packaging/oracle.spec --noconfirm
 
       # Launch the built app for real: the local server must answer and the
@@ -134,7 +136,7 @@ jobs:
           /opt/build-venv/bin/pip install --quiet . pyinstaller pytest pywebview
           /opt/build-venv/bin/pip install --quiet --no-deps tinysoundfont
           /opt/build-venv/bin/python -m pytest -q
-          /opt/build-venv/bin/pyinstaller packaging/oracle.spec --noconfirm
+          ORACLE_VERSION="${{ inputs.release || github.ref_name }}" /opt/build-venv/bin/pyinstaller packaging/oracle.spec --noconfirm
       - name: Smoke test the build
         timeout-minutes: 5
         env:

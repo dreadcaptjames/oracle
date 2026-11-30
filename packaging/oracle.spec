@@ -1,6 +1,7 @@
 # PyInstaller spec: builds ORACLE.app (macOS), ORACLE.exe (Windows), ORACLE (Linux).
 # Build from the repo root:  pyinstaller packaging/oracle.spec --noconfirm
 import os
+import re
 import sys
 
 from PyInstaller.utils.hooks import collect_data_files, collect_submodules
@@ -21,6 +22,12 @@ LINUX = sys.platform.startswith("linux")
 # system libraries come from the distribution so they stay patched and match WebKit's helper processes.
 GTK_IMPORTS = ["gi", "gi.repository.Gtk", "gi.repository.Gdk", "gi.repository.GLib", "gi.repository.GObject",
                "gi.repository.Gio", "gi.repository.WebKit2", "webview.platforms.gtk"] if LINUX else []
+
+# The release version (from the workflow) is baked in, so the app can tell when it's out of date.
+_ver = os.environ.get("ORACLE_VERSION", "").lstrip("v")
+if re.fullmatch(r"\d+(\.\d+)*", _ver or ""):
+    with open(os.path.join(ROOT, "oracle", "_release.py"), "w") as _f:
+        _f.write(f'VERSION = "{_ver}"\n')
 
 a = Analysis(
     [os.path.join(SPECPATH, "launch.py")],
