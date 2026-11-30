@@ -209,7 +209,7 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .ctxmenu hr{border:0;border-top:1px solid var(--line);margin:.25rem .2rem}
 .upd-grid{display:grid;grid-template-columns:1fr 1fr 1fr;gap:.4rem;font:.75rem var(--sans);color:var(--dim)}
 .upd-grid label{display:grid;gap:.2rem}.upd-grid select{background:var(--code-bg);color:var(--fg);border:1px solid var(--line);border-radius:.4rem;padding:.2rem;font:inherit}
-.upd-idle{display:flex;gap:.4rem;align-items:center;font:.78rem var(--sans);color:var(--dim);margin:.4rem 0;text-transform:none;letter-spacing:normal;font-weight:400}
+#settings .group label.upd-idle,.upd-idle{display:flex;gap:.4rem;align-items:center;font:.78rem var(--sans);color:var(--dim);margin:.4rem 0;text-transform:none;letter-spacing:normal;font-weight:400}
 .updlog ul{margin:.3rem 0 0;padding-left:1rem;font:.72rem var(--sans);color:var(--dim)}
 .updbanner{position:fixed;left:50%;transform:translateX(-50%);top:.6rem;z-index:40;display:flex;gap:.6rem;align-items:center;
  background:var(--bg2);border:1px solid var(--accent);border-radius:.8rem;padding:.4rem .5rem .4rem .9rem;font:.82rem var(--sans);box-shadow:0 6px 24px rgba(0,0,0,.4)}
@@ -220,6 +220,12 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .creative .concept.chosen{border-color:var(--accent)}.creative .concept h4{margin:0;font:600 .9rem var(--sans)}
 .creative .sw{display:flex;gap:3px}.creative .sw i{width:1.3rem;height:1.3rem;border-radius:.3rem;border:1px solid var(--line)}
 .creative .meta2{color:var(--dim);font-size:.76rem}.creative .score{font-size:.72rem;color:var(--dim)}
+.conn{margin:.3rem 0;font:.82rem var(--sans)}.conn summary{cursor:pointer;color:var(--fg)}
+.toast a{color:var(--accent);margin-left:.4rem}
+.sharedlg{position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:rgba(0,0,0,.55)}
+.sharedlg>div{background:var(--bg2);border:1px solid var(--line);border-radius:1rem;padding:1.1rem 1.2rem;width:min(26rem,92vw);display:grid;gap:.7rem;font:.88rem var(--sans)}
+.sharedlg input[type=text]{background:var(--code-bg);color:var(--fg);border:1px solid var(--line);border-radius:.45rem;padding:.4rem .5rem;font:inherit}
+.sharedlg label{display:flex;gap:.5rem;align-items:center}.sharedlg h3{margin:0;font:600 1rem var(--sans)}
 .effort{display:inline-flex;margin-right:.5rem;vertical-align:middle}
 .effort button{font:.74rem var(--sans);padding:.12rem .55rem;white-space:nowrap}
 .effort button[aria-pressed=true]{color:var(--accent)}
@@ -460,6 +466,21 @@ aside.on{transform:none}
     <p class="hint">SDXL-based checkpoints (Illustrious, NoobAI, Pony, WAI…) and SD 1.5 work, plus their LoRAs. Files you drop in the folder appear after Rescan.</p>
     <div class="addrow"><input id="civkey" type="password" placeholder="Civitai API key (optional)" aria-label="Civitai API key"><button class="btn" id="civsave">Save</button></div>
     <p class="hint">Some Civitai downloads need a key (civitai.com → Account settings → API keys). It stays on this computer.</p></div>
+  <div class="group"><div class="lbl">Connections</div>
+    <div id="connbox" class="imgmodels"></div>
+    <details class="conn"><summary>GitHub</summary>
+     <p class="hint">Publish designs and projects as repositories (optionally as a live website with GitHub Pages) and code as gists.
+      Create a <b>fine-grained personal access token</b> on github.com → Settings → Developer settings, with access to
+      <i>All repositories</i> and these permissions: Administration, Contents and Pages (read and write), and Gists (read and write).
+      It stays on this computer.</p>
+     <div class="addrow"><input id="ghconn" type="password" placeholder="github_pat_…" aria-label="GitHub token"><button class="btn" id="ghconnect">Connect</button></div></details>
+    <details class="conn"><summary>Google</summary>
+     <p class="hint">Save pictures, videos, songs, designs and projects to an "ORACLE" folder in Google Drive, and answers as Google Docs.
+      ORACLE can only see files it creates. One-time setup: in Google Cloud Console create a project, enable the <b>Google Drive API</b>,
+      set up the OAuth consent screen (add yourself as a test user), then create an <b>OAuth client ID</b> of type <i>Desktop app</i>
+      and paste its ID and secret here. Then press Connect and sign in in your browser.</p>
+     <div class="addrow"><input id="gcid" placeholder="Client ID (…apps.googleusercontent.com)" aria-label="Google client ID"></div>
+     <div class="addrow"><input id="gcsec" type="password" placeholder="Client secret" aria-label="Google client secret"><button class="btn" id="gconnect">Connect</button></div></details></div>
   <div class="group"><div class="lbl">Updates</div><div id="updbox" class="imgmodels"><p class="hint">Loading…</p></div>
     <div class="upd-grid">
      <label>ORACLE<select data-u="app"><option value="auto">Automatic</option><option value="ask">Ask me first</option><option value="off">Off</option></select></label>
@@ -669,6 +690,10 @@ const EFF_NEXT={instant:['think','▲ think harder'],think:['deep','☄ go all i
 function harder(r){const e=r.meta&&r.meta.effort,n=EFF_NEXT[e];
  if(!n||!/^(local-llm|code|design)/.test(r.solver||'')||(r.meta.kind==='plan'))return '';
  return `<button class="link harder" data-e="${n[0]}" title="Ask again with more reasoning power">${n[1]}</button>`}
+function shareLinks(r){const txt=r.raw||r.answer||'';if(!['markdown','text'].includes(r.format||'text')||!txt||r.kind==='stopped')return '';
+ const code=/^code/.test(r.solver||'')&&/```/.test(txt);
+ return (CONN.google.connected?'<button class="link gdoc" title="Save this answer as a Google Doc">⇪ Docs</button>':'')+
+  (code&&CONN.github.connected?'<button class="link gist" title="Publish the code as a GitHub gist">⇪ Gist</button>':'')}
 function fill(d,r){
  const isVPlan=r.format==='video_plan',isPlan=r.format==='image_plan',isImage=r.format==='image',isVideo=r.format==='video',isAudio=r.format==='audio';
  const isMd=r.format==='markdown'||r.format==='design',isDesign=r.format==='design',k=(r.meta&&r.meta.kind)||r.kind||'unknown';
@@ -680,13 +705,16 @@ function fill(d,r){
   (isPlan||isVPlan?'<div class="studio-slot"></div>':isAudio?'<div class="aud-slot"></div>':isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
   `<div class="meta"><span class="badge">${esc(label)}</span><span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
    <span>${Math.round(r.confidence*100)}% · ${esc(r.solver)}</span><span class="sp"></span>
-   <button class="link copy">copy</button><button class="link again" title="Ask again">↻ ask again</button><button class="link reply" title="Ask a follow-up about this answer">↪ reply</button>${harder(r)}
+   <button class="link copy">copy</button><button class="link again" title="Ask again">↻ ask again</button><button class="link reply" title="Ask a follow-up about this answer">↪ reply</button>${harder(r)}${shareLinks(r)}
    ${steps?'<button class="link why" aria-expanded="false">show reasoning ▾</button>':''}</div>
   <div class="trace"><div><ol>${steps}</ol></div></div>`;
  const w=d.querySelector('.why');if(w)w.onclick=()=>{const t=d.querySelector('.trace'),o=t.classList.toggle('open');
   w.textContent=o?'hide reasoning ▴':'show reasoning ▾';w.setAttribute('aria-expanded',o)};
  d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(r.raw||r.answer);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy',1200)};
  d.querySelector('.again').onclick=()=>ask(r.question);
+ const gdoc=d.querySelector('.gdoc');if(gdoc)gdoc.onclick=()=>toDrive({kind:'answer',text:`# ${r.question}\n\n${r.raw||r.answer}`,title:r.question.slice(0,90)},'the answer');
+ const gist=d.querySelector('.gist');if(gist)gist.onclick=()=>{const m=(r.raw||r.answer).match(/```(\w*)\n([\s\S]*?)```/);
+  toGitHub({kind:'code',lang:m?m[1]:'',text:m?m[2]:(r.raw||r.answer),description:r.question.slice(0,200)},{name:r.question.slice(0,40)})};
  const hb=d.querySelector('.harder');if(hb)hb.onclick=()=>ask(r.question,{effort:hb.dataset.e});
  d.querySelector('.reply').onclick=()=>{const i=conv.turns.indexOf(r);if(i<0)return toast('That answer is from another conversation');setReply(i,d)};
  const srcs=(r.meta&&r.meta.sources)||[];
@@ -910,6 +938,12 @@ function fillDesign(d,r){
   toast('Saved to '+o.path)};
  dz.querySelector('.open').onclick=()=>post('/api/design/open',{html,question:r.question}).then(o=>toast('Opened '+o.path))}
  dz.querySelector('.full').onclick=()=>openFull(html,d.dataset.device,prep);
+ const title=(html.match(/<title>([^<]*)<\/title>/i)||[])[1]||(proj&&proj.title)||'oracle-design';
+ const tb=dz.querySelector('.dtools'),add=(cls,label,tip)=>{const b=document.createElement('button');b.className='link '+cls;b.textContent=label;b.title=tip;tb.append(b);return b};
+ if(CONN.github.connected)add('ghpub','⇪ GitHub','Publish as a GitHub repository (optionally a live website)').onclick=()=>
+  toGitHub(proj?{kind:'project',id:proj.id}:{kind:'design',html},{name:title,site:true});
+ if(CONN.google.connected)add('gdpub','⇪ Drive','Save to Google Drive').onclick=()=>
+  toDrive(proj?{kind:'project',id:proj.id}:{kind:'design',html,title},proj?'the project (zip)':'the page');
  if(r.meta.checks)renderQA(dz.querySelector('.qa'),r.meta.checks)}
 function renderQA(box,qa,note){
  box.innerHTML=(note?`<p class="qa-note">${esc(note)}</p>`:'')+`<ul>${qa.results.map(c=>`<li class="${c.ok?'ok':'bad'}"><span>${c.ok?'✓':'✗'}</span>${esc(c.label)}`+
@@ -959,7 +993,7 @@ function lightbox(src){const o=document.createElement('div');o.className='lightb
 function fillImage(d,r){
  const m=r.meta,slot=d.querySelector('.img-slot'),ar=(m.width/m.height)||1;
  const figs=m.images.map(i=>`<figure><img src="${imgUrl(i.file)}" alt="${esc(m.prompt)}" loading="lazy" style="aspect-ratio:${m.width}/${m.height}">
-  <figcaption><button data-act="animate" data-f="${esc(i.file)}" title="Turn this picture into a short video">▶ animate</button><button data-act="edit" data-f="${esc(i.file)}" title="Change part of this picture">✎ edit</button>${m.settings?`<button data-act="adjust" data-seed="${i.seed}" title="Open this picture's settings in the studio">⚙ adjust</button>`:''}<button data-act="save" data-f="${esc(i.file)}">save</button><button data-act="open" data-f="${esc(i.file)}">open</button></figcaption></figure>`).join('');
+  <figcaption><button data-act="animate" data-f="${esc(i.file)}" title="Turn this picture into a short video">▶ animate</button><button data-act="edit" data-f="${esc(i.file)}" title="Change part of this picture">✎ edit</button>${CONN.google.connected?`<button data-act="drive" data-f="${esc(i.file)}" title="Save to Google Drive">⇪ Drive</button>`:''}${m.settings?`<button data-act="adjust" data-seed="${i.seed}" title="Open this picture's settings in the studio">⚙ adjust</button>`:''}<button data-act="save" data-f="${esc(i.file)}">save</button><button data-act="open" data-f="${esc(i.file)}">open</button></figcaption></figure>`).join('');
  slot.innerHTML=`<div class="gallery ${m.images.length===1&&!d._painting?'one':''}" style="--ar:${ar}">${figs}${d._painting?
    `<div class="painting" style="aspect-ratio:${m.width}/${m.height}"><span>${esc(d._painting)}</span></div>`.repeat(d._pending||1):''}</div>
   <p class="prompt-line"><b>Prompt</b> ${esc(m.prompt)}</p>
@@ -969,6 +1003,7 @@ function fillImage(d,r){
  slot.querySelectorAll('figcaption button').forEach(b=>b.onclick=async()=>{
   if(b.dataset.act==='adjust')return openStudio(r,{seed:+b.dataset.seed});
   if(b.dataset.act==='edit')return openEditor(b.dataset.f,imgUrl(b.dataset.f));
+  if(b.dataset.act==='drive')return toDrive({kind:'image',file:b.dataset.f},'the picture');
   if(b.dataset.act==='animate')return streamCard('/api/video/animate',{image:b.dataset.f,question:'animate: '+m.prompt},'animate: '+m.prompt);
   const o=await fetch('/api/image/'+b.dataset.act,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:b.dataset.f})}).then(x=>x.json());
   if(b.dataset.act==='save'){b.textContent='saved ✓';toast('Saved to '+o.path)}});
@@ -1033,7 +1068,7 @@ function fillAudio(d,r){
    <textarea spellcheck="true">${esc(m.lyrics||'')}</textarea><button class="btn rerender" style="margin-top:.5rem">♪ re-render with these lyrics</button></details>`:''}
   <div class="dtools" style="margin-top:.6rem"><button class="btn retake">↻ another take</button>
    ${m.kind==='composed'?'<button class="btn fullsong" title="Turn this into a produced song with the song engine">♪ make it a full song</button>':''}
-   <span class="sp"></span>${m.files.map(x=>`<button class="link asave" data-x="${x}">save ${x.toUpperCase()}</button>`).join('')}</div>`;
+   <span class="sp"></span>${m.files.map(x=>`<button class="link asave" data-x="${x}">save ${x.toUpperCase()}</button>`).join('')}${CONN.google.connected?'<button class="link adrive">⇪ Drive</button>':''}</div>`;
  const a=slot.querySelector('audio'),cv=slot.querySelector('canvas'),btn=slot.querySelector('.playbtn'),tm=slot.querySelector('.ttime');
  const draw=()=>{const dpr=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=w*dpr;cv.height=h*dpr;
   const g=cv.getContext('2d');g.scale(dpr,dpr);const pk=au.peaks||[],n=pk.length||1,bw=w/n,prog=(a.currentTime||0)/(au.duration||1);
@@ -1046,6 +1081,7 @@ function fillAudio(d,r){
  cv.onclick=e=>{const r0=cv.getBoundingClientRect();a.currentTime=(e.clientX-r0.left)/r0.width*au.duration;if(a.paused)a.play()};
  slot.querySelectorAll('.asave').forEach(b=>b.onclick=async()=>{const o=await fetch('/api/audio/save',{method:'POST',headers:{'Content-Type':'application/json'},
   body:JSON.stringify({base:au.base,ext:b.dataset.x})}).then(x=>x.json());b.textContent='saved ✓';toast('Saved to '+o.path)});
+ const ad=slot.querySelector('.adrive');if(ad)ad.onclick=()=>toDrive({kind:'audio',base:au.base,ext:m.files.includes('mp3')?'mp3':m.files[0]},'the song');
  slot.querySelector('.retake').onclick=()=>streamCard('/api/audio/rerender',{question:r.question,mode:m.mode,
   tags:m.kind==='song'?m.tags:null,lyrics:m.kind==='song'?m.lyrics:null,duration:m.duration_asked,title:m.kind==='song'?m.title:null},r.question);
  const rr=slot.querySelector('.rerender');if(rr)rr.onclick=()=>streamCard('/api/audio/rerender',{question:r.question,mode:'song',
@@ -1061,7 +1097,7 @@ function fillVideo(d,r){
   <p class="prompt-line"><b>${r.meta.mode==='slides'?'Shots':'Prompt'}</b> ${esc(r.meta.prompt)}</p>
   <div class="dtools">${r.meta.mode==='text'?'<button class="btn retake">↻ another take</button>':''}
    ${r.meta.settings?'<button class="btn vadjust" title="Open this clip\'s settings in the video studio">⚙ adjust</button>':''}
-   <button class="link vsave">save</button><button class="link vopen">open</button>
+   <button class="link vsave">save</button><button class="link vopen">open</button>${CONN.google.connected?'<button class="link vdrive">⇪ Drive</button>':''}
    <select class="vexport" aria-label="Save in another format"><option value="">save as…</option>
     <option value="h264">MP4 · H.264</option><option value="h265">MP4 · H.265 (smaller)</option><option value="webm">WebM · VP9</option>
     <option value="gif">GIF</option><option value="frames">PNG frames (zip)</option></select>
@@ -1069,6 +1105,7 @@ function fillVideo(d,r){
  const post=(u)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:v.file})}).then(x=>x.json());
  slot.querySelector('.vsave').onclick=async e=>{const o=await post('/api/video/save');e.target.textContent='saved ✓';toast('Saved to '+o.path)};
  slot.querySelector('.vopen').onclick=()=>post('/api/video/open');
+ const vd=slot.querySelector('.vdrive');if(vd)vd.onclick=()=>toDrive({kind:'video',file:v.file},'the video');
  const va=slot.querySelector('.vadjust');if(va)va.onclick=()=>openVStudio(r,{seed:v.seed});
  slot.querySelector('.vexport').onchange=async e=>{const fmt=e.target.value;if(!fmt)return;e.target.disabled=true;toast('Exporting…');
   try{const o=await jpost('/api/video/export',{file:v.file,format:fmt});toast('Saved to '+o.path)}catch(err){toast('Export failed: '+err.message)}
@@ -1238,6 +1275,41 @@ $('#updcheck').onclick=async e=>{e.target.disabled=true;const pr=$('#updprog');
 $('#updrbe').onclick=async()=>{try{const o=await jpost('/api/updates/rollback-engine');toast(o.note);loadUpdates()}catch(e){toast(e.message)}};
 $('#updrba').onclick=async()=>{const pr=$('#updprog');try{UPD=await sseJSON('/api/updates/rollback-app',{},m=>pr.textContent=m);pr.textContent=UPD.note;renderUpdates();updBanner()}catch(e){pr.textContent=e.message}};
 setTimeout(loadUpdates,4000);setInterval(loadUpdates,30*60*1000);
+
+/* =========================================================== connections (GitHub, Google) */
+let CONN={github:{},google:{}};
+async function loadConn(){try{CONN=await fetch('/api/connections').then(x=>x.json())}catch(e){}renderConn();return CONN}
+function renderConn(){const box=$('#connbox');if(!box)return;const g=CONN.github||{},o=CONN.google||{};
+ box.innerHTML=`<div class="mrow"><span class="nm">GitHub<span class="mnote">${g.connected?'connected as @'+esc(g.user||'?'):'not connected'}</span></span>${g.connected?'<button class="link" data-dis="github">Disconnect</button>':''}</div>
+  <div class="mrow"><span class="nm">Google<span class="mnote">${o.connected?'connected'+(o.email?' as '+esc(o.email):''):o.configured?'set up; press Connect below':'not connected'}</span></span>${o.connected?'<button class="link" data-dis="google">Disconnect</button>':''}</div>`;
+ box.querySelectorAll('[data-dis]').forEach(b=>b.onclick=async()=>{await jpost(`/api/connections/${b.dataset.dis}/disconnect`);toast('Disconnected');loadConn()})}
+function linkToast(msg,url,extra){const t=document.createElement('div');t.className='toast';t.textContent=msg;
+ if(url){const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent='open';t.append(a)}
+ if(extra){const p=document.createElement('div');p.textContent=extra;p.style.fontSize='.8em';t.append(p)}
+ document.body.append(t);setTimeout(()=>t.remove(),12000)}
+async function toDrive(body,label){toast('Saving to Google Drive…');
+ try{const o=await jpost('/api/share/drive',body);linkToast(`Saved ${label||''} to Google Drive`,o.url)}catch(e){toast(e.message)}}
+function toGitHub(body,{name,site}){
+ const o=document.createElement('div');o.className='sharedlg';o.setAttribute('role','dialog');o.setAttribute('aria-label','Publish to GitHub');
+ const gist=body.kind==='code';
+ o.innerHTML=`<div><h3>${gist?'Publish as a gist':'Publish to GitHub'}</h3>
+  <label style="display:grid;gap:.25rem">${gist?'File name':'Repository name'}<input type="text" class="nm" value="${esc(name||'oracle-project')}"></label>
+  <label><input type="checkbox" class="pv" checked> ${gist?'Secret gist (only people with the link)':'Private repository'}</label>
+  ${site?'<label><input type="checkbox" class="pg"> Publish as a website (GitHub Pages)</label>':''}
+  <p class="hint">Account: @${esc(CONN.github.user||'?')}</p>
+  <div class="addrow"><button class="btn go">Publish</button><button class="btn cancel">Cancel</button></div></div>`;
+ document.body.append(o);const close=()=>o.remove();o.querySelector('.cancel').onclick=close;o.onclick=e=>{if(e.target===o)close()};
+ const pg=o.querySelector('.pg');if(pg)pg.onchange=()=>{if(pg.checked)o.querySelector('.pv').checked=false};
+ o.querySelector('.go').onclick=async e=>{e.target.disabled=true;e.target.textContent='Publishing…';
+  try{const r=await jpost('/api/share/github',Object.assign({},body,{name:o.querySelector('.nm').value,private:o.querySelector('.pv').checked,pages:!!(pg&&pg.checked)}));
+   close();linkToast(gist?'Gist published':'Published to GitHub',r.pages_url||r.url,r.pages_note||'')}
+  catch(err){e.target.disabled=false;e.target.textContent='Publish';toast(err.message)}}}
+$('#openSettings').addEventListener('click',loadConn);
+$('#ghconnect').onclick=async()=>{try{const o=await jpost('/api/connections/github',{token:$('#ghconn').value.trim()});$('#ghconn').value='';toast('Connected to GitHub as @'+o.user);loadConn()}catch(e){toast(e.message)}};
+$('#gconnect').onclick=async()=>{try{if($('#gcid').value.trim())await jpost('/api/connections/google/setup',{client_id:$('#gcid').value,client_secret:$('#gcsec').value});
+ $('#gcsec').value='';await jpost('/api/connections/google/connect');toast('Finish signing in to Google in your browser');
+ let n=0;const t=setInterval(async()=>{await loadConn();if(CONN.google.connected||++n>90){clearInterval(t);if(CONN.google.connected)toast('Connected to Google')}},2000)}catch(e){toast(e.message)}};
+loadConn();
 
 /* =========================================================== fonts */
 let FONTS=null;

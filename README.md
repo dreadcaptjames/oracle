@@ -374,3 +374,17 @@ Before a design is built, ORACLE sets a creative direction the way an art direct
 4. **Guarantees the basics**: colours are adjusted until text meets WCAG contrast, and the chosen fonts (from the ~150-font catalogue) are embedded in the page so it renders exactly as intended, offline.
 
 Instant goes straight to one direction, Think explores three, All in explores five. Every design card has a **Creative direction** panel with the brief, each concept's palette, fonts and scores, and **Design this concept** to build any of the alternatives.
+
+## HTML5: tested pages, games and projects
+
+- **JavaScript is tested, not just looked at.** Every page is opened at phone, tablet and desktop widths. At desktop width ORACLE then uses it like a person: clicks every button, changes every select, fills in and submits every form, and drives any canvas with arrow keys, WASD, space, enter and the mouse. Script errors, buttons that do nothing, forms no script handles, blank or frozen canvases, games that ignore input, and low frame rates are reported and sent back to the model to fix.
+- **Project mode** (games, 3D, charts, or ask for a "multi-file project"): several files (index.html, CSS, JS modules, JSON) with a Files tab, saved as a folder or a zip that runs offline. Bundled libraries, so nothing comes from the internet: **Three.js** r187 (with OrbitControls and PointerLockControls), **Phaser 3.90** and **Chart.js 4.6** (MIT licences in `oracle/vendor/`). Follow-ups and repairs change only the files that need it, and earlier versions are kept.
+
+## Connections: GitHub and Google
+
+⚙ Settings → **Connections**.
+
+- **GitHub** (a fine-grained personal access token): publish a design or project as a repository, optionally as a live website with **GitHub Pages** (⇪ GitHub on the card); publish code from an answer as a **gist**. The same token lets ORACLE read its own private releases for updates.
+- **Google** (your own OAuth client of type *Desktop app*, signed in through your browser): save pictures, videos, songs, designs and projects to an **ORACLE** folder in **Google Drive**, and answers as **Google Docs** (⇪ Drive / ⇪ Docs). ORACLE asks only for the `drive.file` permission, so it can see nothing but the files it creates.
+
+Tokens stay on your computer (in ORACLE's data folder, readable only by you). Nothing is sent unless you press one of those buttons, and only ORACLE's own window can trigger them.

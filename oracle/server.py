@@ -84,6 +84,26 @@ def make_handler(oracle):
             if self.path == "/api/clipboard":  # right-click Paste in the desktop window
                 from . import clipboard
                 return self._send(200, json.dumps({"text": clipboard.read_text()[:1_000_000]}).encode(), "application/json")
+            if self.path == "/api/connections":
+                from . import connections
+                return self._send(200, json.dumps(connections.status()).encode(), "application/json")
+            if self.path.startswith("/api/google/callback"):  # Google sends the browser back here after sign-in
+                from urllib.parse import parse_qs, urlparse
+                from . import connections
+                q = parse_qs(urlparse(self.path).query)
+                try:
+                    if q.get("error"):
+                        raise connections.ConnectionError_(q["error"][0])
+                    who = connections.google_callback(q.get("code", [""])[0], q.get("state", [""])[0])
+                    msg = f"ORACLE is connected to Google{' as ' + who['email'] if who.get('email') else ''}."
+                except Exception as e:
+                    msg = f"Google sign-in didn't complete: {e}"
+                import html as _h
+                page_ = (f"<!DOCTYPE html><html lang=en><meta charset=utf-8><title>ORACLE</title><body style='font:16px "
+                         f"system-ui;background:#07060d;color:#eee;display:grid;place-items:center;height:100vh'><div>"
+                         f"<h1 style='font-weight:300;letter-spacing:.3em'>ORACLE</h1><p>{_h.escape(msg)}</p>"
+                         f"<p>You can close this tab and go back to ORACLE.</p></div>").encode()
+                return self._send(200, page_, "text/html; charset=utf-8")
             if self.path == "/api/updates":
                 from . import updates
                 return self._send(200, json.dumps(updates.status()).encode(), "application/json")
@@ -166,6 +186,8 @@ def make_handler(oracle):
             if self.path == "/api/setup":
                 start_setup(oracle)
                 return self._send(202, b"{}", "application/json")
+            if self.path.startswith("/api/connections/") or self.path.startswith("/api/share/"):
+                return self._connections_api()
             if self.path.startswith("/api/projects/"):
                 return self._projects_api()
             if self.path.startswith("/api/design/"):
@@ -673,6 +695,104 @@ def make_handler(oracle):
                 webbrowser.open(src.as_uri())
                 return self._send(200, json.dumps({"path": str(src)}).encode(), "application/json")
             self._send(404, b"not found", "text/plain")
+
+        def _same_origin(self) -> bool:
+            """Only ORACLE's own window may publish or connect accounts: a web page in your browser could otherwise
+            POST here. JSON requests from other sites need a CORS preflight this server never grants, and the
+            Origin header (when sent) must be this server."""
+            ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+            origin = self.headers.get("Origin")
+            host = self.headers.get("Host", "")
+            return ctype == "application/json" and (not origin or origin in (f"http://{host}", "null"))
+
+        def _connections_api(self):
+            from . import connections as cn
+            if not self._same_origin():
+                return self._send(403, b'{"error":"refused: not from the ORACLE window"}', "application/json")
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(min(n, 4_000_000)) or b"{}")
+            except Exception:
+                return self._send(400, b'{"error":"bad request"}', "application/json")
+            try:
+                p = self.path
+                if p == "/api/connections/github":
+                    out = cn.github_connect(str(body.get("token", "")))
+                elif p == "/api/connections/github/disconnect":
+                    cn.github_disconnect(); out = {"ok": True}
+                elif p == "/api/connections/google/setup":
+                    cn.google_setup(str(body.get("client_id", "")), str(body.get("client_secret", ""))); out = {"ok": True}
+                elif p == "/api/connections/google/connect":
+                    host = self.headers.get("Host", "127.0.0.1")
+                    url = cn.google_auth_url(f"http://{host}/api/google/callback")
+                    webbrowser.open(url)
+                    out = {"url": url}
+                elif p == "/api/connections/google/disconnect":
+                    cn.google_disconnect(); out = {"ok": True}
+                elif p == "/api/share/github":
+                    out = self._share_github(body)
+                elif p == "/api/share/drive":
+                    out = self._share_drive(body)
+                else:
+                    return self._send(404, b"not found", "text/plain")
+            except cn.ConnectionError_ as e:
+                return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+            except Exception as e:
+                return self._send(500, json.dumps({"error": f"{type(e).__name__}: {e}"}).encode(), "application/json")
+            out = out if isinstance(out, dict) else {"ok": True}
+            out["status"] = cn.status()
+            self._send(200, json.dumps(out).encode(), "application/json")
+
+        def _share_github(self, body):
+            from . import connections as cn, projects
+            kind, name = body.get("kind"), str(body.get("name") or "oracle")[:100]
+            private, pages = bool(body.get("private", True)), bool(body.get("pages", False))
+            desc = str(body.get("description") or "Made with ORACLE")[:300]
+            if kind == "project":
+                pid = str(body.get("id", ""))
+                files = dict(projects.load(pid))
+                for lib in projects.summary(pid)["libs"]:
+                    for rel in projects.LIBS[lib]["files"]:
+                        files[f"vendor/{rel}"] = (projects.vendor_dir() / rel).read_bytes()
+                files.setdefault("README.md", f"# {name}\n\n{desc}\n\nOpen `index.html` in a browser.\n")
+                return cn.publish_repo(files, name, desc, private, pages)
+            if kind == "design":
+                html = str(body.get("html", ""))[:3_000_000]
+                return cn.publish_repo({"index.html": html, "README.md": f"# {name}\n\n{desc}\n"}, name, desc,
+                                       private, pages)
+            if kind == "code":
+                ext = {"python": "py", "javascript": "js", "typescript": "ts", "html": "html", "css": "css",
+                       "rust": "rs", "go": "go", "java": "java", "c": "c", "cpp": "cpp", "csharp": "cs", "ruby": "rb",
+                       "php": "php", "bash": "sh", "sql": "sql"}.get(str(body.get("lang", "")).lower(), "txt")
+                return cn.publish_gist({f"{re.sub(r'[^A-Za-z0-9_-]+', '_', name)[:40] or 'main'}.{ext}":
+                                        str(body.get("text", ""))[:900_000]}, desc, public=not private)
+            raise cn.ConnectionError_("nothing to publish")
+
+        def _share_drive(self, body):
+            from . import connections as cn, imagegen, music, projects, videogen
+            kind, title = body.get("kind"), (str(body.get("title") or "ORACLE").strip() or "ORACLE")[:120]
+            if kind in ("image", "video"):
+                name = Path(str(body.get("file", ""))).name
+                d = imagegen.images_dir() if kind == "image" else videogen.videos_dir()
+                f = d / name
+                if not re.fullmatch(r"[\w.-]+\.(png|mp4)", name) or not f.is_file():
+                    raise cn.ConnectionError_("that file is no longer available")
+                return cn.drive_upload(f.read_bytes(), name, "image/png" if kind == "image" else "video/mp4")
+            if kind == "audio":
+                base, ext = str(body.get("base", "")), str(body.get("ext", "mp3"))
+                f = music.music_dir() / f"{base}.{ext}"
+                if not re.fullmatch(r"[\w.-]+", base) or ext not in ("mp3", "wav", "mid") or not f.is_file():
+                    raise cn.ConnectionError_("that file is no longer available")
+                return cn.drive_upload(f.read_bytes(), f.name, {"mp3": "audio/mpeg", "wav": "audio/wav",
+                                                               "mid": "audio/midi"}[ext])
+            if kind == "design":
+                return cn.drive_upload(str(body.get("html", "")).encode(), f"{title}.html", "text/html")
+            if kind == "project":
+                z = projects.export_zip(str(body.get("id", "")))
+                return cn.drive_upload(z.read_bytes(), z.name, "application/zip")
+            if kind == "answer":
+                return cn.drive_upload(str(body.get("text", "")).encode(), title, "text/markdown", as_doc=True)
+            raise cn.ConnectionError_("nothing to save")
 
         def _projects_api(self):
             from . import projects
