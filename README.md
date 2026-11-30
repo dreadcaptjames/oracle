@@ -359,3 +359,7 @@ ORACLE keeps itself and its models current (⚙ Settings → **Updates**), check
 - **Your image models**: new versions of models you added from Civitai are offered, never installed without your OK.
 
 Each can be *Automatic*, *Ask me first* or *Off*. **Only when idle** waits until ORACLE isn't working and the graphics card is quiet, so updates don't slow a game or a stream. Nothing interrupts a running job. **Roll back ORACLE** reinstalls the previous version; the update log lists everything that changed.
+
+## Conversations
+
+Conversations work like ChatGPT, Claude or Gemini: every message continues the current conversation, and ORACLE answers with the whole conversation in view (its own earlier replies included), so "when was he born?" or "make it shorter" just work. Replies are full Markdown answers; the step-by-step thinking is under **show reasoning**. Pictures, songs, videos and pages from earlier in the conversation are part of it too ("now make the jacket blue"). **New conversation** (✎, Ctrl+Shift+O) starts a fresh, independent one; earlier conversations stay in the side panel, and opening one continues it. Very long conversations keep the most recent ~28,000 characters in view.

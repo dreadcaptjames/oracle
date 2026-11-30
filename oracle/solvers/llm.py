@@ -20,6 +20,13 @@ SYSTEM = (
     "End with one line exactly of the form: FINAL ANSWER: <concise answer>")
 
 
+CHAT_SYSTEM = (
+    "You are ORACLE, a rigorous reasoning engine and a helpful assistant, talking with the user in an ongoing "
+    "conversation: earlier messages are context, and follow-ups refer to them. First think the problem through "
+    "step by step inside <think> and </think> (decompose it, check your work, never invent facts). Then, after "
+    "</think>, write your reply to the user in Markdown: lead with the answer, explain as much as is useful, and "
+    "state uncertainty honestly. Finally add one last line exactly of the form: FINAL ANSWER: <concise answer>")
+
 INSTANT_SYSTEM = (
     "You are ORACLE. Answer directly and concisely: lead with the answer, then at most a few short sentences or a "
     "short list if needed. No step-by-step working, no preamble. Never invent facts; say briefly if unsure.")
@@ -74,6 +81,112 @@ class LocalLLMSolver(Solver):
                 if chunk.get("done"):
                     break
             return "".join(parts)
+
+    def chat(self, messages, system=CHAT_SYSTEM, temperature=0.2, on_token=None, model=None, max_tokens=None):
+        """One reply to a list of {'role', 'content'} messages (Ollama /api/chat), streamed to on_token."""
+        import datetime
+        payload = {"model": model or self.model, "stream": on_token is not None,
+                   "messages": [{"role": "system", "content": f"Today's date is {datetime.date.today():%A, %d %B %Y}.\n"
+                                 + system}] + list(messages),
+                   "options": {"temperature": temperature, "num_ctx": 16384}}
+        if max_tokens:
+            payload["options"]["num_predict"] = max_tokens
+        req = urllib.request.Request(f"{self.host}/api/chat", json.dumps(payload).encode(),
+                                     {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=600) as r:
+            if on_token is None:
+                return json.loads(r.read())["message"]["content"]
+            parts = []
+            for line in r:
+                if not line.strip():
+                    continue
+                chunk = json.loads(line)
+                tok = (chunk.get("message") or {}).get("content", "")
+                from .. import jobs
+                jobs.check()
+                if tok:
+                    parts.append(tok); on_token(tok)
+                if chunk.get("done"):
+                    break
+            return "".join(parts)
+
+    @staticmethod
+    def split_reply(txt: str) -> tuple:
+        """(thinking, reply shown to the user, short final answer)."""
+        think = ""
+        m = re.search(r"<think>(.*?)</think>", txt, re.S)
+        if m:
+            think, txt = m.group(1).strip(), txt[m.end():]
+        elif "</think>" in txt:
+            think, txt = txt.split("</think>", 1)
+            think = think.replace("<think>", "").strip()
+        finals = re.findall(r"(?im)^\s*\**FINAL ANSWER:?\**:?\s*(.+)$", txt)
+        final = finals[-1].strip() if finals else ""
+        reply = re.sub(r"(?im)^\s*\**FINAL ANSWER:?\**:?.*$", "", txt).strip()
+        if not reply:  # the model put everything in the thinking
+            reply = final or think
+        return think, reply, final or (reply.strip().splitlines() or [""])[-1][:300]
+
+    def converse(self, messages, effort=None, on_token=None, on_status=None, hint=None):
+        """Answer the last message of a conversation like a chat assistant: a full Markdown reply.
+        Think: one careful pass. All in: several independent replies, majority vote on the final answer,
+        then a verification pass. Instant: a short direct reply."""
+        from .. import effort as eff, jobs
+        e = eff.get(effort)
+        status = on_status or (lambda m: None)
+        msgs = list(messages)
+        if hint is not None:
+            msgs[-1] = dict(msgs[-1], content=msgs[-1]["content"] + f"\n\n(A symbolic engine tentatively suggests: "
+                                                                    f"{hint.answer}. Verify independently.)")
+        if e["name"] == "instant":
+            status(f"answering quickly with {self.model}")
+            txt = self.chat(msgs, system=INSTANT_SYSTEM, on_token=on_token, max_tokens=900)
+            txt = re.sub(r"(?im)^\s*FINAL ANSWER:\s*", "", txt).strip()
+            return Answer(txt, f"{self.name}:{self.model}", 0.6, ["Instant answer: no step-by-step reasoning or "
+                          "cross-checking. Choose Think or All in for harder questions."], format="markdown",
+                          meta={"kind": "likely"})
+        outs = []
+        for i in range(e["samples"]):
+            jobs.check()
+            status(f"reasoning with {self.model}" if i == 0 else
+                   f"cross-checking: independent line of reasoning {i + 1} of {e['samples']}")
+            try:
+                outs.append(self.split_reply(self.chat(msgs, temperature=0.2 if i == 0 else 0.8,
+                                                       on_token=on_token if i == 0 else None)))
+            except Exception:
+                if i == 0:
+                    raise
+        if not outs:
+            return None
+        norm = lambda f: f.lower().strip().rstrip(".")
+        votes = collections.Counter(norm(o[2]) for o in outs)
+        best, n = votes.most_common(1)[0]
+        think, reply, final = next(o for o in outs if norm(o[2]) == best)
+        trace = ([f"Self-consistency: {n}/{len(outs)} independent lines of reasoning agree."] if len(outs) > 1 else [])
+        if think:
+            trace.append(think)
+        conf = 0.85 * n / len(outs) if len(outs) > 1 else 0.72
+        if e["verify"]:
+            jobs.check()
+            status("verifying: checking the answer for mistakes")
+            try:
+                convo = "\n\n".join(f"{m['role'].upper()}: {m['content']}" for m in msgs[-6:])
+                v = self._gen(f"Conversation (latest last):\n{convo}\n\nProposed reply:\n{reply}", 0.1,
+                              system=VERIFY_SYSTEM)
+                fm = re.findall(r"FINAL ANSWER:\s*(.+)", v)
+                verdict = (re.findall(r"VERDICT:\s*(\w+)", v) or ["?"])[-1].lower()
+                if verdict == "corrected" and fm:
+                    note = re.sub(r"(?is)VERDICT:.*", "", v).strip()
+                    reply = f"{reply}\n\n> **Correction after verification:** {fm[-1].strip()}\n\n{note[:1500]}"
+                    trace.insert(0, "Verification found a mistake and corrected the answer.")
+                    conf = min(conf, 0.75)
+                elif verdict == "correct":
+                    trace.insert(0, "Verification: an independent check found no mistakes.")
+                    conf = min(0.92, conf + 0.07)
+            except Exception:
+                trace.insert(0, "Verification could not run.")
+        return Answer(reply, f"{self.name}:{self.model}", conf, trace, format="markdown",
+                      meta={"kind": "likely", "final": final})
 
     def available(self):
         try:

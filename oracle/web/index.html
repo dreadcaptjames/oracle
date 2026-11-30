@@ -1395,7 +1395,8 @@ const slim=t=>({question:t.question,answer:t.answer,raw:t.raw,format:t.format,so
 function persistConv(){if(!conv.turns.length)return;conv.updated=Date.now();
  conv.title=conv.title||conv.turns[0].question||'Conversation';
  const list=loadConvs().filter(c=>c.id!==conv.id);list.unshift(conv);storeConvs(list.slice(0,150));renderConvs()}
-function save(r){conv.turns.push(r);persistConv()}
+function save(r){conv.turns.push(r);persistConv();placeholder()}
+function placeholder(){q.placeholder=conv.turns.length?'Reply to continue this conversation…':'What do you seek to know?'}
 function updateHist(){persistConv()}
 const ago=t=>{const s=(Date.now()-t)/1000;return s<60?'just now':s<3600?Math.floor(s/60)+' min ago':s<86400?Math.floor(s/3600)+' h ago':
  s<7*86400?Math.floor(s/86400)+' d ago':new Date(t).toLocaleDateString()};
@@ -1405,11 +1406,11 @@ function renderConvs(){const ul=$('#hist');ul.innerHTML='';const list=loadConvs(
   li.innerHTML=`<b>${esc(c.title||'Conversation')}</b><span class="meta-line">${c.turns.length} ${c.turns.length===1?'question':'questions'} · ${ago(c.updated)}</span>`;
   li.title=c.title;li.onclick=()=>{openConv(c);closePanels()};ul.append(li)}}
 function openConv(c){if(busy)return toast('Stop or wait for the current answer first');
- conv=c;clearReply();feed.innerHTML='';
+ conv=c;clearReply();feed.innerHTML='';placeholder();
  c.turns.forEach((t,i)=>{const d=newCard(t.question,t.meta&&t.meta.attachments);if(i)d.classList.add('followup');fill(d,t);feed.append(d)});
  document.body.classList.toggle('asked',c.turns.length>0);renderConvs();toBottom(true);q.focus()}
 function startNew(){if(busy)return toast('Stop or wait for the current answer first');
- conv=newConv();clearReply();feed.innerHTML='';document.body.classList.remove('asked');closePanels();renderConvs();q.focus()}
+ conv=newConv();clearReply();feed.innerHTML='';placeholder();document.body.classList.remove('asked');closePanels();renderConvs();q.focus()}
 function setReply(i,card){replyTo=i;document.querySelectorAll('.card.replied').forEach(c=>c.classList.remove('replied'));
  if(card)card.classList.add('replied');$('#replyq').textContent=conv.turns[i].question||'(attachments)';$('#replying').classList.add('on');q.focus()}
 function clearReply(){replyTo=null;$('#replying').classList.remove('on');document.querySelectorAll('.card.replied').forEach(c=>c.classList.remove('replied'))}

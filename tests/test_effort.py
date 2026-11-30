@@ -13,6 +13,10 @@ class FakeOllama(llm_mod.LocalLLMSolver):
     def available(self):
         return True
 
+    def chat(self, messages, system=llm_mod.CHAT_SYSTEM, temperature=0.2, on_token=None, model=None, max_tokens=None):
+        self.calls.append({"system": system, "model": self.model, "max_tokens": max_tokens, "messages": messages})
+        return self.replies.pop(0) if self.replies else "FINAL ANSWER: 42"
+
     def _gen(self, prompt, temperature, on_token=None, system=llm_mod.SYSTEM, model=None, images=None, max_tokens=None):
         self.calls.append({"system": system, "model": self.model, "max_tokens": max_tokens})
         return self.replies.pop(0) if self.replies else "FINAL ANSWER: 42"

@@ -713,12 +713,13 @@ def make_handler(oracle):
 def clean_history(raw) -> list:
     """Earlier turns sent by the window, trimmed to what follow-ups need (and to sane sizes)."""
     out = []
-    for t in (raw if isinstance(raw, list) else [])[-12:]:
+    for t in (raw if isinstance(raw, list) else [])[-60:]:
         if not isinstance(t, dict):
             continue
         meta = t.get("meta") if isinstance(t.get("meta"), dict) else {}
         keep = {k: meta[k] for k in ("kind", "prompt", "negative", "images", "video", "audio", "title", "tags",
-                                     "lyrics", "mode", "attachments", "width", "height", "shape") if k in meta}
+                                     "lyrics", "mode", "attachments", "width", "height", "shape", "settings", "graphic", "edit",
+                                     "effort", "final") if k in meta}
         if isinstance(meta.get("html"), str):
             keep["html"] = meta["html"][:400_000]
         out.append({"question": str(t.get("question", ""))[:4000], "answer": str(t.get("raw") or t.get("answer") or "")[:20_000],

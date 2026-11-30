@@ -147,6 +147,8 @@ class Oracle:
 
     def _ask_effort(self, question, on_token, on_status, web, attachments, history, reply_to, image_mode):
         self._context = ""
+        self._history = list(history or [])
+        self._asked = question.strip()  # the user's own words (follow-ups are also rewritten for the engines)
         self._image_mode = image_mode  # "plan": stop before painting so the image studio can be shown
         if history:
             from . import conversation as conv
@@ -363,8 +365,22 @@ class Oracle:
             use_web = self.web if web is None else web
             sources, web_note = self._research(question, on_status) if use_web else (None, None)
             extra = {"context": self._context} if getattr(self, "_context", "") else {}
-            a = self.llm.solve(question, hint=hint, on_token=on_token, on_status=on_status, sources=sources,
-                               effort=self._effort, model=self._model_for_effort(on_status), **extra)
+            model = self._model_for_effort(on_status)
+            if not sources and hasattr(self.llm, "converse"):
+                # a chat, like ChatGPT/Claude/Gemini: the whole conversation, then the new message
+                from . import conversation as conv
+                msgs = conv.messages(getattr(self, "_history", []) or []) + [
+                    {"role": "user", "content": getattr(self, "_asked", "") or question}]
+                saved = self.llm.model
+                self.llm.model = model or saved
+                try:
+                    a = self.llm.converse(msgs, effort=self._effort, on_token=on_token, on_status=on_status,
+                                          hint=hint) if self.llm.available() else None
+                finally:
+                    self.llm.model = saved
+            else:
+                a = self.llm.solve(question, hint=hint, on_token=on_token, on_status=on_status, sources=sources,
+                                   effort=self._effort, model=model, **extra)
             if a is not None and web_note:
                 a.reasoning.insert(0, web_note)
             if a is not None and (not cands or a.confidence > cands[0].confidence):

@@ -136,5 +136,74 @@ def test_server_trims_history():
     raw = [{"question": "x" * 9000, "answer": "y" * 50000, "format": "design",
             "meta": {"html": "<p>" * 300000, "secret": "drop me", "prompt": "p"}}] * 20 + ["junk"]
     h = clean_history(raw)
-    assert len(h) == 11 and len(h[0]["question"]) == 4000 and len(h[0]["answer"]) == 20000
+    assert len(h) == 20 and len(h[0]["question"]) == 4000 and len(h[0]["answer"]) == 20000
     assert len(h[0]["meta"]["html"]) == 400000 and "secret" not in h[0]["meta"]
+
+
+# ---------------------------------------------------------------- chat continuity (ChatGPT/Claude/Gemini style)
+
+def test_messages_carry_the_whole_conversation():
+    from oracle import conversation as cv
+    hist = [{"question": "Who wrote Dune?", "answer": "Frank Herbert wrote *Dune* (1965).", "format": "markdown"},
+            {"question": "paint a sandworm", "answer": "a sandworm", "format": "image",
+             "meta": {"images": [{"file": "a.png"}], "prompt": "giant sandworm in the desert"}}]
+    m = cv.messages(hist)
+    assert [x["role"] for x in m] == ["user", "assistant", "user", "assistant"]
+    assert m[1]["content"].startswith("Frank Herbert") and "sandworm" in m[3]["content"]
+
+
+def test_long_conversations_keep_the_latest_turns():
+    from oracle import conversation as cv
+    hist = [{"question": f"q{i}", "answer": "a" * 5000, "format": "markdown"} for i in range(20)]
+    m = cv.messages(hist, limit_chars=12000)
+    assert m[0]["content"].startswith("[") and "not shown" in m[0]["content"]
+    assert m[-2]["content"] == "q19"
+
+
+def test_follow_up_sees_earlier_answers_and_gets_a_full_reply():
+    from oracle.core import Oracle
+    from oracle.solvers import llm as llm_mod
+
+    class Chat(llm_mod.LocalLLMSolver):
+        def __init__(self):
+            super().__init__(model="m")
+            self.sent = []
+
+        def available(self):
+            return True
+
+        def chat(self, messages, **kw):
+            self.sent.append(messages)
+            return ("<think>He means Herbert.</think>\nHe was born in **1920** in Tacoma, Washington.\n"
+                    "FINAL ANSWER: 1920")
+
+    o = Oracle(use_llm=False, web=False)
+    o.llm = Chat()
+    hist = [{"question": "Who wrote Dune?", "answer": "Frank Herbert.", "format": "markdown", "solver": "local-llm"}]
+    a = o.ask("When was he born?", history=hist)
+    sent = o.llm.sent[0]
+    assert sent[0] == {"role": "user", "content": "Who wrote Dune?"} and sent[1]["content"] == "Frank Herbert."
+    assert sent[-1] == {"role": "user", "content": "When was he born?"}  # the user's own words
+    assert a.format == "markdown" and a.answer.startswith("He was born in **1920**")
+    assert "FINAL ANSWER" not in a.answer and a.meta["final"] == "1920" and "He means Herbert." in a.reasoning
+
+
+def test_a_new_conversation_starts_clean():
+    from oracle.core import Oracle
+    from oracle.solvers import llm as llm_mod
+
+    class Chat(llm_mod.LocalLLMSolver):
+        sent = []
+
+        def available(self):
+            return True
+
+        def chat(self, messages, **kw):
+            Chat.sent.append(messages)
+            return "Hello!\nFINAL ANSWER: hello"
+
+    o = Oracle(use_llm=False, web=False)
+    o.llm = Chat(model="m")
+    o.ask("Who wrote Dune?", history=[{"question": "x", "answer": "y", "format": "markdown"}])
+    o.ask("hi there, how are you")
+    assert Chat.sent[-1] == [{"role": "user", "content": "hi there, how are you"}]

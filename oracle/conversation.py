@@ -104,6 +104,37 @@ def context(history: list, limit_chars: int = 6000) -> str:
     return "\n\n".join(reversed(parts))
 
 
+def messages(history: list, limit_chars: int = 28000) -> list:
+    """The conversation as chat messages (oldest first), the way ChatGPT/Claude/Gemini see it:
+    each question and ORACLE's full reply. Pictures, songs, videos and pages appear as short
+    descriptions. The oldest turns are dropped (with a one-line note) if it gets too long."""
+    pairs, total = [], 0
+    for turn in reversed(history):
+        meta, kind = turn.get("meta") or {}, artifact_kind(turn)
+        q = str(turn.get("question", "")).strip() or "(sent attachments)"
+        atts = meta.get("attachments") or []
+        if atts:
+            q += "\n[attached: " + ", ".join(x.get("name", "?") for x in atts) + "]"
+        if kind and kind != "code":
+            a = describe(turn).split("ORACLE: ", 1)[-1]
+        else:
+            a = str(turn.get("answer", "")).strip()
+            if len(a) > 8000:
+                a = a[:8000] + " …"
+        if total + len(q) + len(a) > limit_chars and pairs:
+            break
+        pairs.append((q, a or "(no answer)"))
+        total += len(q) + len(a)
+    msgs = []
+    dropped = len(history) - len(pairs)
+    if dropped > 0:
+        msgs += [{"role": "user", "content": f"[{dropped} earlier messages of this conversation are not shown]"},
+                 {"role": "assistant", "content": "Understood."}]
+    for q, a in reversed(pairs):
+        msgs += [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
+    return msgs
+
+
 def find_target(history: list, reply_to: Optional[int] = None) -> Optional[dict]:
     if reply_to is not None and 0 <= reply_to < len(history):
         return history[reply_to]
