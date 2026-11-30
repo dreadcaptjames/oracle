@@ -121,7 +121,9 @@ class Oracle:
         model = self.coding_model(on_status)
         if not model:
             return self._no_model("design")
-        return DesignSolver(self.llm, model).solve(question, on_token=on_token, on_status=on_status)
+        return DesignSolver(self.llm, model).solve(question, on_token=on_token, on_status=on_status,
+                                                   effort=getattr(self, "_effort", None),
+                                                   direction=getattr(self, "_direction", None))
 
     def fix_design(self, question, html, issues):
         from .solvers.design import DesignSolver
@@ -133,13 +135,14 @@ class Oracle:
     def ask(self, question: str, on_token=None, on_status=None, web: Optional[bool] = None,
             attachments: Optional[list] = None, history: Optional[list] = None,
             reply_to: Optional[int] = None, image_mode: Optional[str] = None,
-            effort: Optional[str] = None) -> Answer:
+            effort: Optional[str] = None, direction: Optional[dict] = None) -> Answer:
         """on_token(str) receives live model output; on_status(str) receives progress notes.
         attachments: upload ids (see oracle.attachments).
         history: earlier turns of this conversation (answers as returned to the window), oldest first;
         reply_to: index into history of the turn the user is replying to, if any."""
         from . import effort as eff
-        self._effort = eff.level(effort or getattr(self, "default_effort", None))  # instant | think | deep: how hard to work when a model is needed
+        self._effort = eff.level(effort or getattr(self, "default_effort", None))
+        self._direction = direction if isinstance(direction, dict) else None  # a design concept the user picked  # instant | think | deep: how hard to work when a model is needed
         a = self._ask_effort(question, on_token, on_status, web, attachments, history, reply_to, image_mode)
         if a is not None and a.meta is not None:
             a.meta.setdefault("effort", self._effort)
@@ -150,7 +153,7 @@ class Oracle:
         self._history = list(history or [])
         self._asked = question.strip()  # the user's own words (follow-ups are also rewritten for the engines)
         self._image_mode = image_mode  # "plan": stop before painting so the image studio can be shown
-        if history:
+        if history and not self._direction:  # a chosen design concept is a fresh design, not an edit
             from . import conversation as conv
             if on_status:
                 on_status("following the conversation")

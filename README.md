@@ -363,3 +363,14 @@ Each can be *Automatic*, *Ask me first* or *Off*. **Only when idle** waits until
 ## Conversations
 
 Conversations work like ChatGPT, Claude or Gemini: every message continues the current conversation, and ORACLE answers with the whole conversation in view (its own earlier replies included), so "when was he born?" or "make it shorter" just work. Replies are full Markdown answers; the step-by-step thinking is under **show reasoning**. Pictures, songs, videos and pages from earlier in the conversation are part of it too ("now make the jacket blue"). **New conversation** (✎, Ctrl+Shift+O) starts a fresh, independent one; earlier conversations stay in the side panel, and opening one continues it. Very long conversations keep the most recent ~28,000 characters in view.
+
+## The creativity engine
+
+Before a design is built, ORACLE sets a creative direction the way an art director would:
+
+1. **Understands the brief**: what it is, who it's for, the goal, the tone, constraints, and the assumptions it had to make (shown, so you can correct them).
+2. **Explores concepts**: genuinely different directions, each with an idea, a reason it fits, a mood, a palette, a type pairing, a layout, imagery, signature details and real copy.
+3. **Critiques and chooses**: scores every concept on relevance, clarity, audience fit, originality and feasibility, and picks the strongest; with **All in** the winner is refined using the critique.
+4. **Guarantees the basics**: colours are adjusted until text meets WCAG contrast, and the chosen fonts (from the ~150-font catalogue) are embedded in the page so it renders exactly as intended, offline.
+
+Instant goes straight to one direction, Think explores three, All in explores five. Every design card has a **Creative direction** panel with the brief, each concept's palette, fonts and scores, and **Design this concept** to build any of the alternatives.

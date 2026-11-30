@@ -27,7 +27,7 @@ DESIGN_SYSTEM = """You are ORACLE's design engine: a senior product designer who
 Produce ONE complete, self-contained HTML document in a single ```html code block, then at most 4 short bullet points of design rationale.
 
 Hard requirements (the result is machine-checked):
-- Self-contained: inline <style> and <script> only. NO external URLs of any kind: no CDNs, frameworks, web fonts or remote images. Use system font stacks, CSS gradients, inline SVG and data: URIs.
+- Self-contained: inline <style> and <script> only. NO external URLs of any kind: no CDNs, frameworks, font links or remote images. Use the font-family names you are given (ORACLE embeds those fonts itself) with system fallbacks, CSS gradients, inline SVG and data: URIs.
 - <html lang="en">, a <title>, and <meta name="viewport" content="width=device-width, initial-scale=1">.
 - Responsive from 360px to 1440px wide with no horizontal scrolling: fluid widths, max-width containers, flex/grid with wrapping, clamp() type. Never fixed widths larger than 360px.
 - Accessible: semantic landmarks (header/nav/main/footer), one <h1>, logical heading order, every input has a <label>, every button/link has a readable name, every <img> has alt, text contrast at least 4.5:1 (3:1 for large text), visible :focus-visible styles, tap targets at least 44px tall, honour prefers-reduced-motion.
@@ -71,22 +71,43 @@ class DesignSolver:
         return self.llm.generate(prompt, system=DESIGN_SYSTEM, model=self.model,
                                  temperature=temperature, on_token=on_token)
 
-    def solve(self, question, on_token=None, on_status=None) -> Answer:
+    def solve(self, question, on_token=None, on_status=None, effort=None, direction=None) -> Answer:
+        """direction: a concept the user chose (skips exploring); otherwise the creativity engine sets one."""
+        from .. import creative
         status = on_status or (lambda m: None)
+        trace = [f"Design model: {self.model}"]
+        if direction and isinstance(direction.get("chosen"), dict):
+            d = dict(direction, chosen=creative._clean_concept(direction["chosen"]))
+            d.setdefault("concepts", [d["chosen"]])
+            d.setdefault("pick", 0)
+        else:
+            d = creative.direct(question, self.llm, self.model, effort or "think", on_status)
+        prompt = question
+        if d:
+            c = d["chosen"]
+            prompt = f"{question}\n\n{creative.brief(d)}"
+            trace.insert(0, f"Creative direction: “{c['name']}” — {c['idea']}"
+                         + (f" (chosen from {len(d['concepts'])} concepts)" if len(d.get("concepts", [])) > 1 else ""))
+            if c.get("palette_notes"):
+                trace.append("Palette made accessible: " + "; ".join(c["palette_notes"]))
         status(f"designing with {self.model}")
-        reply = self._ask(question, on_token=on_token)
+        reply = self._ask(prompt, on_token=on_token)
         html = first_html(reply)
         if not html:
             return Answer(reply.strip(), f"design:{self.model}", 0.5, ["The model did not return an HTML page."],
                           format="markdown", meta={"kind": "likely"})
-        return Answer(prose(reply), f"design:{self.model}", 0.6,
-                      [f"Design model: {self.model}"], format="design",
-                      meta={"kind": "draft", "html": html.strip()})
+        meta = {"kind": "draft", "html": html.strip()}
+        if d:
+            status("embedding the chosen fonts")
+            meta["html"] = creative.embed_fonts(meta["html"], d["chosen"], on_status)
+            meta["creative"] = creative.summary(d)
+        return Answer(prose(reply), f"design:{self.model}", 0.6, trace, format="design", meta=meta)
 
     def revise(self, request: str, html: str, on_token=None, on_status=None) -> Answer:
         """Apply a follow-up change ("make the header blue") to an earlier page."""
         if on_status:
             on_status(f"revising the page with {self.model}")
+        html, fonts = strip_fonts(html)
         reply = self._ask("Current page:\n```html\n" + html + "\n```\n\nChange requested: " + request +
                           "\n\nApply exactly that change, keep everything else (content, structure, quality, "
                           "accessibility). Return the complete revised document in one ```html block, then one short "
@@ -96,18 +117,36 @@ class DesignSolver:
             return Answer(reply.strip(), f"design:{self.model}", 0.5, ["The model did not return a revised page."],
                           format="markdown", meta={"kind": "likely"})
         return Answer(prose(reply), f"design:{self.model}", 0.6, [f"Design model: {self.model}", "Revised the earlier page"],
-                      format="design", meta={"kind": "draft", "html": new.strip()})
+                      format="design", meta={"kind": "draft", "html": put_fonts(new.strip(), fonts)})
 
     def fix(self, question: str, html: str, issues: list) -> dict:
         """Repair a page given machine-found issues. Returns {html, notes}."""
         listing = "\n".join(f"- {i}" for i in issues[:25])
+        html, fonts = strip_fonts(html)
         reply = self._ask(
             "Original request:\n" + question + "\n\nCurrent page:\n```html\n" + html + "\n```\n\n"
             "Automated checks of the rendered page at 375px, 768px and 1280px found these problems:\n"
             + listing + "\n\nFix every problem while keeping the design intent and quality. Return the complete "
             "corrected document in one ```html block, then one short line per fix.", temperature=0.2)
         new = first_html(reply)
-        return {"html": (new or html).strip(), "notes": prose(reply), "changed": bool(new)}
+        return {"html": put_fonts((new or html).strip(), fonts), "notes": prose(reply), "changed": bool(new)}
+
+
+_FONT_TAG = re.compile(r"<style id=\"oracle-fonts\">.*?</style>\s*", re.S)
+
+
+def strip_fonts(html: str) -> tuple:
+    """Take ORACLE's embedded fonts out (hundreds of KB the model doesn't need to read or copy)."""
+    m = _FONT_TAG.search(html or "")
+    return (_FONT_TAG.sub("", html), m.group(0).strip()) if m else (html, "")
+
+
+def put_fonts(html: str, tag: str) -> str:
+    if not tag or "oracle-fonts" in html:
+        return html
+    if re.search(r"</head>", html, re.I):
+        return re.sub(r"</head>", tag + "\n</head>", html, count=1, flags=re.I)
+    return tag + html
 
 
 def designs_dir() -> Path:

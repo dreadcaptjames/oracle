@@ -213,6 +213,13 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .updlog ul{margin:.3rem 0 0;padding-left:1rem;font:.72rem var(--sans);color:var(--dim)}
 .updbanner{position:fixed;left:50%;transform:translateX(-50%);top:.6rem;z-index:40;display:flex;gap:.6rem;align-items:center;
  background:var(--bg2);border:1px solid var(--accent);border-radius:.8rem;padding:.4rem .5rem .4rem .9rem;font:.82rem var(--sans);box-shadow:0 6px 24px rgba(0,0,0,.4)}
+.creative{margin:.2rem 0 .8rem;border:1px solid var(--line);border-radius:.8rem;padding:.6rem .8rem;font:.84rem var(--sans)}
+.creative summary{cursor:pointer;color:var(--dim)}.creative summary b{color:var(--fg)}
+.creative .brief{color:var(--dim);margin:.5rem 0}.creative .concepts{display:grid;gap:.6rem;grid-template-columns:repeat(auto-fill,minmax(15rem,1fr))}
+.creative .concept{border:1px solid var(--line);border-radius:.6rem;padding:.6rem;display:grid;gap:.35rem}
+.creative .concept.chosen{border-color:var(--accent)}.creative .concept h4{margin:0;font:600 .9rem var(--sans)}
+.creative .sw{display:flex;gap:3px}.creative .sw i{width:1.3rem;height:1.3rem;border-radius:.3rem;border:1px solid var(--line)}
+.creative .meta2{color:var(--dim);font-size:.76rem}.creative .score{font-size:.72rem;color:var(--dim)}
 .effort{display:inline-flex;margin-right:.5rem;vertical-align:middle}
 .effort button{font:.74rem var(--sans);padding:.12rem .55rem;white-space:nowrap}
 .effort button[aria-pressed=true]{color:var(--accent)}
@@ -781,6 +788,17 @@ async function runQA(html){
  return {results,issues,passed:results.filter(r=>r.ok).length,total:results.length}}
 
 /* ---------- the design card */
+function creativePanel(r){const cr=r.meta&&r.meta.creative;if(!cr||!cr.concepts)return '';
+ const u=cr.understanding||{},sc=s=>s?`<span class="score">relevance ${s.relevance}/10 · audience ${s.audience}/10 · originality ${s.originality}/10${s.note?' — '+esc(s.note):''}</span>`:'';
+ const card=(c,i)=>`<div class="concept${i===cr.pick?' chosen':''}"><h4>${i===cr.pick?'✧ ':''}${esc(c.name)}</h4><div>${esc(c.idea)}</div>
+  <div class="meta2">${esc(c.mood||'')}</div><div class="sw">${['bg','surface','text','primary','accent'].map(k=>`<i title="${k} ${esc(c.palette[k])}" style="background:${esc(c.palette[k])}"></i>`).join('')}</div>
+  <div class="meta2">${esc(c.fonts.heading)} / ${esc(c.fonts.body)}</div>${sc(c.score)}
+  ${i===cr.pick?'<span class="meta2">used for this design</span>':`<button class="btn" data-concept="${i}">Design this concept</button>`}</div>`;
+ return `<details class="creative"${cr.concepts.length>1?'':''}><summary><b>Creative direction</b> · “${esc(cr.concepts[cr.pick].name)}”${cr.concepts.length>1?` · chosen from ${cr.concepts.length} concepts`:''}</summary>
+  <p class="brief">${u.audience?`<b>For</b> ${esc(u.audience)}. `:''}${u.goal?`<b>Goal:</b> ${esc(u.goal)}. `:''}${u.tone?`<b>Tone:</b> ${esc(u.tone)}.`:''}
+  ${(u.assumptions||[]).length?`<br><b>Assumed:</b> ${esc(u.assumptions.join('; '))} — tell ORACLE if any are wrong.`:''}</p>
+  <p class="brief">${esc(cr.concepts[cr.pick].why||'')}${cr.improve?` <b>Critic:</b> ${esc(cr.improve)}`:''}</p>
+  <div class="concepts">${cr.concepts.map(card).join('')}</div></details>`}
 function fillDesign(d,r){
  const html=r.meta.html;d.dataset.device=d.dataset.device||'desktop';
  d.querySelector('.md-slot').innerHTML=`<div class="design">
@@ -791,7 +809,9 @@ function fillDesign(d,r){
    <button class="link full" title="Full screen preview">⤢ full screen</button><button class="link save">save</button><button class="link open">open in browser</button></div>
   <div class="stage"><div class="frame-wrap"><iframe sandbox="allow-scripts allow-forms" title="Design preview"></iframe></div></div>
   <div class="codeview" hidden></div>
-  <div class="qa" aria-live="polite"></div></div>`+(r.answer?`<div class="md rationale">${md(r.answer)}</div>`:'');
+  <div class="qa" aria-live="polite"></div></div>`+creativePanel(r)+(r.answer?`<div class="md rationale">${md(r.answer)}</div>`:'');
+ d.querySelectorAll('[data-concept]').forEach(b=>b.onclick=()=>{const cr=r.meta.creative,c=cr.concepts[+b.dataset.concept];
+  ask(r.question,{direction:{understanding:cr.understanding,chosen:c,concepts:[c],pick:0}})});
  const dz=d.querySelector('.design'),frame=d.querySelector('iframe');
  frame.srcdoc=previewDoc(html);
  const fit=()=>{const [W,H]=DEVICES[d.dataset.device],S=dz.querySelector('.stage').clientWidth,k=Math.min(1,S/W);
@@ -1359,7 +1379,7 @@ async function ask(text,opts){opts=opts||{};
  const status=d.querySelector('.answer-text'),stream=d.querySelector('.stream');let thought='',final=null;
  try{
   const res=await fetch('/api/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
-   body:JSON.stringify({question,web:S.web!=='off',effort:opts.effort||S.effort,attachments:attMeta.map(a=>a.id),
+   body:JSON.stringify({question,web:S.web!=='off',effort:opts.effort||S.effort,direction:opts.direction||null,attachments:attMeta.map(a=>a.id),
     history:conv.turns.map(slim),reply_to:replying,image_mode:S.imageStudio==='on'?'plan':null})});
   const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});

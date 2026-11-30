@@ -206,13 +206,14 @@ def make_handler(oracle):
                 reply_to = reply_to if isinstance(reply_to, int) and history and 0 <= reply_to < len(history) else None
                 image_mode = "plan" if body.get("image_mode") == "plan" else None
                 effort = str(body.get("effort") or "")[:20] or None
+                direction = body.get("direction") if isinstance(body.get("direction"), dict) else None
                 web = body.get("web")
                 web = None if web is None else bool(web)
                 attach = [str(x)[:20] for x in body.get("attachments", [])][:12]
             except Exception:
                 return self._send(400, b'{"error":"bad request"}', "application/json")
             if self.path == "/api/stream":
-                return self._stream(q, web, attach, history, reply_to, image_mode, effort)
+                return self._stream(q, web, attach, history, reply_to, image_mode, effort, direction)
             with lock:
                 a = oracle.ask(q, web=web, effort=effort)
             self._send(200, json.dumps(result(q, a)).encode(), "application/json")
@@ -691,7 +692,8 @@ def make_handler(oracle):
                     job.event.set()
                 raise jobs.Cancelled("the window disconnected")
 
-        def _stream(self, q, web=None, attach=None, history=None, reply_to=None, image_mode=None, effort=None):
+        def _stream(self, q, web=None, attach=None, history=None, reply_to=None, image_mode=None, effort=None,
+                    direction=None):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
@@ -700,7 +702,8 @@ def make_handler(oracle):
                 with lock:
                     a = oracle.ask(q, on_token=lambda t: self._event("token", t),
                                    on_status=lambda m: self._event("status", m), web=web, attachments=attach,
-                                   history=history, reply_to=reply_to, image_mode=image_mode, effort=effort)
+                                   history=history, reply_to=reply_to, image_mode=image_mode, effort=effort,
+                                   direction=direction)
                 self._event("answer", result(q, a))
             except jobs.Cancelled:
                 self._stopped()
@@ -719,7 +722,7 @@ def clean_history(raw) -> list:
         meta = t.get("meta") if isinstance(t.get("meta"), dict) else {}
         keep = {k: meta[k] for k in ("kind", "prompt", "negative", "images", "video", "audio", "title", "tags",
                                      "lyrics", "mode", "attachments", "width", "height", "shape", "settings", "graphic", "edit",
-                                     "effort", "final") if k in meta}
+                                     "effort", "final", "creative") if k in meta}
         if isinstance(meta.get("html"), str):
             keep["html"] = meta["html"][:400_000]
         out.append({"question": str(t.get("question", ""))[:4000], "answer": str(t.get("raw") or t.get("answer") or "")[:20_000],
