@@ -63,6 +63,9 @@ def make_handler(oracle):
                 return self._ranged(music.music_dir() / name)
             if self.path.startswith("/api/image/file/"):
                 return self._image_file(self.path.rsplit("/", 1)[-1])
+            if self.path == "/api/clipboard":  # right-click Paste in the desktop window
+                from . import clipboard
+                return self._send(200, json.dumps({"text": clipboard.read_text()[:1_000_000]}).encode(), "application/json")
             if self.path == "/api/video/models":
                 from . import videogen
                 return self._send(200, json.dumps(videogen.listing()).encode(), "application/json")

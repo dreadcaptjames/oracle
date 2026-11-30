@@ -156,3 +156,10 @@ def test_attached_photo_edit_routes_to_the_editor(monkeypatch, tmp_path):
     info = att.save("me.png", io.BytesIO(b"\x89PNG"), 4)
     o.ask("change the background to a beach", attachments=[info["id"]])
     assert got["edit"][0] == "change the background to a beach" and got["edit"][1].endswith("me.png")
+
+
+def test_clipboard_read_never_raises(monkeypatch):
+    from oracle import clipboard
+    monkeypatch.setattr(clipboard.shutil, "which", lambda c: None)
+    monkeypatch.setattr(clipboard, "_gtk", lambda: (_ for _ in ()).throw(RuntimeError("no display")))
+    assert clipboard.read_text() == "" or sys.platform in ("win32", "darwin")

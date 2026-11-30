@@ -196,6 +196,13 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .editor .ed-side textarea{min-height:5rem}.editor .ed-side label{display:grid;gap:.25rem;color:var(--dim)}
 .editor .ed-side textarea,.editor .ed-side input,.editor .ed-side select{background:var(--code-bg);color:var(--fg);border:1px solid var(--line);border-radius:.45rem;padding:.35rem .5rem;font:inherit;width:100%;box-sizing:border-box}
 .editor .ed-side input[type=range]{padding:0}.editor [hidden]{display:none!important}
+.ctxmenu{position:fixed;z-index:90;min-width:12rem;padding:.3rem;background:var(--bg2);border:1px solid var(--line);border-radius:.6rem;
+ box-shadow:0 10px 30px rgba(0,0,0,.45);font:.84rem var(--sans);color:var(--fg)}
+.ctxmenu button{display:flex;width:100%;justify-content:space-between;gap:1.5rem;background:none;border:0;color:inherit;font:inherit;
+ text-align:left;padding:.38rem .6rem;border-radius:.4rem;cursor:pointer}
+.ctxmenu button:hover:not(:disabled),.ctxmenu button:focus-visible{background:color-mix(in srgb,var(--accent) 22%,transparent);outline:none}
+.ctxmenu button:disabled{opacity:.4;cursor:default}.ctxmenu kbd{color:var(--dim);font:.72rem var(--sans);border:0;background:none}
+.ctxmenu hr{border:0;border-top:1px solid var(--line);margin:.25rem .2rem}
 .studio{display:grid;gap:.6rem;font:.82rem var(--sans)}.studio label{display:grid;gap:.2rem;color:var(--dim)}
 .studio .row{display:grid;grid-template-columns:repeat(auto-fill,minmax(7.5rem,1fr));gap:.5rem}
 .studio textarea{min-height:4.5rem;resize:vertical;width:100%}.studio input,.studio select{width:100%;min-width:0;box-sizing:border-box}
@@ -1087,6 +1094,60 @@ async function openEditor(ref,src){
   close();streamCard('/api/image/edit',body,'✎ '+t)};
  o.querySelector('.instr').focus()}
 window.openEditor=openEditor;
+/* =========================================================== right-click menu */
+const MAC=/Mac/.test(navigator.platform),MOD=MAC?'⌘':'Ctrl+';
+async function readClip(){try{if(navigator.clipboard&&navigator.clipboard.readText)return await navigator.clipboard.readText()}catch(e){}
+ try{return (await fetch('/api/clipboard').then(x=>x.json())).text||''}catch(e){return ''}}
+async function writeClip(t){try{await navigator.clipboard.writeText(t);return}catch(e){}
+ const ta=document.createElement('textarea');ta.value=t;ta.style.cssText='position:fixed;opacity:0';document.body.append(ta);ta.select();
+ document.execCommand('copy');ta.remove()}
+function insertText(el,t){el.focus();if(el.isContentEditable){document.execCommand('insertText',false,t);return}
+ const a=el.selectionStart??el.value.length,b=el.selectionEnd??a;el.setRangeText(t,a,b,'end');el.dispatchEvent(new Event('input',{bubbles:true}))}
+function closeCtx(){const m=document.querySelector('.ctxmenu');if(m)m.remove()}
+addEventListener('contextmenu',e=>{
+ if(e.shiftKey)return; // Shift+right-click: the web view's own menu, where available
+ e.preventDefault();closeCtx();
+ const t=e.target,field=t.closest('textarea,input:not([type=range]):not([type=radio]):not([type=checkbox]):not([type=file]),[contenteditable=true]');
+ const sel=String(getSelection()||''),fsel=field&&field.selectionStart!=null?field.value.slice(field.selectionStart,field.selectionEnd):'';
+ const link=t.closest('a[href]'),img=t.closest('img'),items=[];
+ const add=(label,fn,key,ok=true)=>items.push({label,fn,key,ok}),sep=()=>items.length&&items[items.length-1]!=='-'&&items.push('-');
+ if(field){const ro=field.readOnly||field.disabled;
+  add('Undo',()=>{field.focus();document.execCommand('undo')},MOD+'Z',!ro);add('Redo',()=>{field.focus();document.execCommand('redo')},MOD+(MAC?'⇧Z':'Y'),!ro);sep();
+  add('Cut',async()=>{await writeClip(fsel);insertText(field,'')},MOD+'X',!!fsel&&!ro);
+  add('Copy',()=>writeClip(fsel),MOD+'C',!!fsel);
+  add('Paste',async()=>{const c=await readClip();if(c)insertText(field,c);else toast('The clipboard has no text')},MOD+'V',!ro);
+  add('Delete',()=>insertText(field,''),'',!!fsel&&!ro);sep();
+  add('Select all',()=>{field.focus();field.select?field.select():document.execCommand('selectAll')},MOD+'A')}
+ else{
+  if(sel){add('Copy',()=>writeClip(sel),MOD+'C');add('Ask ORACLE about this',()=>{q.value=`"${sel.trim().slice(0,2000)}"\n\n`;grow();q.focus();q.setSelectionRange(q.value.length,q.value.length)});sep()}
+  if(link){add('Open link',()=>window.open(link.href,'_blank','noopener'));add('Copy link address',()=>writeClip(link.href));sep()}
+  if(img){add('Open image',()=>lightbox(img.src));
+   add('Copy image',async()=>{try{const b=await fetch(img.src).then(x=>x.blob());const png=b.type==='image/png'?b:await new Promise(res=>{
+     const c=document.createElement('canvas');c.width=img.naturalWidth;c.height=img.naturalHeight;c.getContext('2d').drawImage(img,0,0);c.toBlob(res,'image/png')});
+     await navigator.clipboard.write([new ClipboardItem({'image/png':png})]);toast('Image copied')}catch(err){toast('This window can\'t copy images; use Save instead')}});
+   const f=(img.src.match(/\/api\/image\/file\/([^?#]+)/)||[])[1];
+   if(f){add('Save image',()=>jpost('/api/image/save',{file:decodeURIComponent(f)}).then(o=>toast('Saved to '+o.path)));
+    add('Edit image…',()=>openEditor(decodeURIComponent(f),img.src))}
+   add('Copy image address',()=>writeClip(new URL(img.src,location.href).href));sep()}
+  add('Paste into the question',async()=>{const c=await readClip();if(c){insertText(q,c)}else toast('The clipboard has no text')},'');
+  add('Select all',()=>{const r=document.createRange();r.selectNodeContents(t.closest('.card')||feed);const s0=getSelection();s0.removeAllRanges();s0.addRange(r)},MOD+'A')}
+ if(items[items.length-1]==='-')items.pop();
+ const m=document.createElement('div');m.className='ctxmenu';m.setAttribute('role','menu');
+ for(const it of items){if(it==='-'){m.append(document.createElement('hr'));continue}
+  const b=document.createElement('button');b.setAttribute('role','menuitem');b.disabled=!it.ok;
+  b.innerHTML=`<span>${esc(it.label)}</span>${it.key?`<kbd>${esc(it.key)}</kbd>`:''}`;
+  b.onmousedown=ev=>ev.preventDefault(); // keep the field's selection
+  b.onclick=()=>{closeCtx();it.fn()};m.append(b)}
+ document.body.append(m);
+ const w=m.offsetWidth,h=m.offsetHeight;m.style.left=Math.min(e.clientX,innerWidth-w-6)+'px';m.style.top=Math.min(e.clientY,innerHeight-h-6)+'px';
+ const first=m.querySelector('button:not(:disabled)');if(first)first.focus({preventScroll:true})});
+addEventListener('mousedown',e=>{if(!e.target.closest('.ctxmenu'))closeCtx()},true);
+addEventListener('blur',closeCtx);addEventListener('resize',closeCtx);
+addEventListener('scroll',closeCtx,true);
+addEventListener('keydown',e=>{const m=document.querySelector('.ctxmenu');if(!m)return;
+ if(e.key==='Escape'){e.preventDefault();e.stopPropagation();closeCtx();return}
+ if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const bs=[...m.querySelectorAll('button:not(:disabled)')],i=bs.indexOf(document.activeElement);
+  bs[(i+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length].focus()}},true);
 /* A new answer card fed by a streaming endpoint (animate, another take). */
 async function streamCard(url,body,label){
  if(busy)return toast('ORACLE is still working on the last request');
