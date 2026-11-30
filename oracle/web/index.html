@@ -184,6 +184,18 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .imgmodels .mrow .nm{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.imgmodels select{font:.72rem var(--sans)}
 .pbadge{font:.66rem var(--sans);padding:.05rem .4rem;border:1px solid var(--line);border-radius:1rem;color:var(--dim)}
 .addrow{display:flex;gap:.4rem;flex-wrap:wrap;margin:.3rem 0}.addrow input{flex:1;min-width:8rem}
+.mnote{display:block;font:.7rem var(--sans);color:var(--dim);white-space:normal}
+.editor .ed-body{flex:1;display:grid;grid-template-columns:1fr minmax(16rem,22rem);min-height:0}
+@media (max-width:760px){.editor .ed-body{grid-template-columns:1fr;grid-template-rows:1fr auto}}
+.editor .ed-stage{position:relative;display:grid;place-items:center;overflow:hidden;padding:1rem;background:var(--code-bg)}
+.editor .ed-wrap{position:relative;max-width:100%;max-height:100%}
+.editor .ed-wrap img,.editor .ed-wrap canvas{display:block;max-width:100%;max-height:calc(100vh - 7rem);width:auto;height:auto}
+.editor .ed-wrap canvas{position:absolute;inset:0;width:100%;height:100%;max-height:none;opacity:.55;cursor:crosshair;touch-action:none}
+.editor .ed-wrap canvas.off{pointer-events:none;opacity:0}
+.editor .ed-side{overflow:auto;padding:1rem;border-left:1px solid var(--line);display:grid;gap:.7rem;align-content:start;font:.85rem var(--sans)}
+.editor .ed-side textarea{min-height:5rem}.editor .ed-side label{display:grid;gap:.25rem;color:var(--dim)}
+.editor .ed-side textarea,.editor .ed-side input,.editor .ed-side select{background:var(--code-bg);color:var(--fg);border:1px solid var(--line);border-radius:.45rem;padding:.35rem .5rem;font:inherit;width:100%;box-sizing:border-box}
+.editor .ed-side input[type=range]{padding:0}.editor [hidden]{display:none!important}
 .studio{display:grid;gap:.6rem;font:.82rem var(--sans)}.studio label{display:grid;gap:.2rem;color:var(--dim)}
 .studio .row{display:grid;grid-template-columns:repeat(auto-fill,minmax(7.5rem,1fr));gap:.5rem}
 .studio textarea{min-height:4.5rem;resize:vertical;width:100%}.studio input,.studio select{width:100%;min-width:0;box-sizing:border-box}
@@ -210,6 +222,7 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .toast{position:fixed;left:50%;bottom:11rem;transform:translateX(-50%);z-index:40;background:var(--card-solid);border:1px solid var(--line);
  border-radius:.7rem;padding:.55rem 1rem;font:.82rem var(--sans);box-shadow:0 .5rem 2rem rgba(0,0,0,.4);max-width:90vw;overflow-wrap:anywhere;animation:rise .3s ease-out}
 .fullview{position:fixed;inset:0;z-index:50;background:var(--bg);display:flex;flex-direction:column}
+.fv-bar .seg button{white-space:nowrap}
 .fv-bar{display:flex;align-items:center;gap:.8rem;padding:.7rem 1rem;border-bottom:1px solid var(--line)}
 .fv-bar .sp{flex:1}
 .fv-stage{flex:1;display:grid;place-items:center;overflow:hidden;background:repeating-conic-gradient(color-mix(in srgb,var(--ink) 4%,transparent) 0 25%,transparent 0 50%) 0 0/16px 16px}
@@ -407,9 +420,11 @@ aside.on{transform:none}
   <div class="group"><div class="lbl">Motion</div><div class="seg" data-key="motion">
     <button data-v="full">Full</button><button data-v="reduced">Calm</button><button data-v="off">Still</button></div>
     <p class="hint">Calm keeps the look but stops movement; Still also removes the glow.</p></div>
-  <div class="group"><div class="lbl">Pictures</div><div class="seg" data-key="imageStudio">
+  <div class="group"><div class="lbl">Pictures &amp; videos</div><div class="seg" data-key="imageStudio">
     <button data-v="off">Paint right away</button><button data-v="on">Show the studio first</button></div>
-    <p class="hint">The studio lets you check and change the prompt, model, size, steps, seed and LoRAs before painting.</p></div>
+    <p class="hint">The studio lets you check and change the prompt, model, size, steps, seed (and LoRAs, or length and frame rate) before anything is painted or filmed.</p></div>
+  <div class="group"><div class="lbl">Video models</div><div id="vidmodels" class="imgmodels"><p class="hint">Loading…</p></div>
+    <p class="hint">Each model downloads the first time it's used.</p></div>
   <div class="group"><div class="lbl">Image models</div><div id="imgmodels" class="imgmodels"><p class="hint">Loading…</p></div>
     <div class="addrow"><input id="modelurl" placeholder="Civitai or Hugging Face link" aria-label="Model link"><button class="btn" id="modeladd">Add</button></div>
     <p class="hint" id="modelprog"></p>
@@ -596,20 +611,21 @@ $('#f').onsubmit=e=>{e.preventDefault();busy?stop():ask()};
 const nearBottom=()=>scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight<120;
 const toBottom=(force)=>{if(force||nearBottom())scroller.scrollTop=scroller.scrollHeight};
 function attRow(list){if(!list||!list.length)return'';
- return `<div class="q-att">${list.map(a=>`<a class="th-link" href="${esc(a.url)}" target="_blank" rel="noopener">${chipHTML(Object.assign({state:'ready',supported:true},a),false)}</a>`).join('')}</div>`}
+ return `<div class="q-att">${list.map(a=>`<a class="th-link" href="${esc(a.url)}" target="_blank" rel="noopener">${chipHTML(Object.assign({state:'ready',supported:true},a),false)}</a>`+
+  (a.kind==='image'?`<button class="link" onclick="openEditor('${esc(a.id)}','${esc(a.url)}')" title="Change part of this photo">✎ edit</button>`:'')).join('')}</div>`}
 function newCard(question,list){const d=document.createElement('article');d.className='card enter pending';
  d.addEventListener('animationend',()=>d.classList.remove('enter'),{once:true});
  d.innerHTML=`<div class="q">${esc(question)}</div>${attRow(list)}<div class="answer-text">consulting the exact engines</div><div class="stream"></div>`;
  return d}
 function fill(d,r){
- const isPlan=r.format==='image_plan',isImage=r.format==='image',isVideo=r.format==='video',isAudio=r.format==='audio';
+ const isVPlan=r.format==='video_plan',isPlan=r.format==='image_plan',isImage=r.format==='image',isVideo=r.format==='video',isAudio=r.format==='audio';
  const isMd=r.format==='markdown'||r.format==='design',isDesign=r.format==='design',k=(r.meta&&r.meta.kind)||r.kind||'unknown';
  const steps=(r.reasoning||[]).map(s=>isMd?`<li class="md-step">${md(s)}</li>`:`<li>${esc(s)}</li>`).join('');
  const label=(LABEL[k]||k.toUpperCase())+(r.meta&&r.meta.tests?` · ${r.meta.tests}`:'');
  const long=!isMd&&r.answer.length>140;
  d.className='card '+(TONE[k]||'k-warn')+' '+k+(long?' long':'');
  d.innerHTML=`<div class="q">${esc(r.question)}</div>${attRow(r.meta&&r.meta.attachments)}`+
-  (isPlan?'<div class="studio-slot"></div>':isAudio?'<div class="aud-slot"></div>':isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
+  (isPlan||isVPlan?'<div class="studio-slot"></div>':isAudio?'<div class="aud-slot"></div>':isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
   `<div class="meta"><span class="badge">${esc(label)}</span><span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
    <span>${Math.round(r.confidence*100)}% · ${esc(r.solver)}</span><span class="sp"></span>
    <button class="link copy">copy</button><button class="link again" title="Ask again">↻ ask again</button><button class="link reply" title="Ask a follow-up about this answer">↪ reply</button>
@@ -629,6 +645,7 @@ function fill(d,r){
   const body=d.querySelector('.md,.answer-text');
   if(body)body.innerHTML=body.innerHTML.replace(/\[(\d+)\](?![^<]*>)/g,(m,n)=>{const x=srcs.find(y=>y.n==n);
    return x?`<a class="cite" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" title="${esc(x.title)}">${n}</a>`:m})}
+ if(isVPlan){fillVideoStudio(d,r);d.querySelector('.copy').textContent='copy prompt'}
  if(isPlan){fillStudio(d,r);d.querySelector('.copy').textContent='copy prompt'}
  if(isImage){fillImage(d,r);d.querySelector('.copy').textContent='copy prompt'}
  if(isAudio){fillAudio(d,r)}
@@ -794,20 +811,21 @@ function lightbox(src){const o=document.createElement('div');o.className='lightb
 function fillImage(d,r){
  const m=r.meta,slot=d.querySelector('.img-slot'),ar=(m.width/m.height)||1;
  const figs=m.images.map(i=>`<figure><img src="${imgUrl(i.file)}" alt="${esc(m.prompt)}" loading="lazy" style="aspect-ratio:${m.width}/${m.height}">
-  <figcaption><button data-act="animate" data-f="${esc(i.file)}" title="Turn this picture into a short video">▶ animate</button>${m.settings?`<button data-act="adjust" data-seed="${i.seed}" title="Open this picture's settings in the studio">⚙ adjust</button>`:''}<button data-act="save" data-f="${esc(i.file)}">save</button><button data-act="open" data-f="${esc(i.file)}">open</button></figcaption></figure>`).join('');
+  <figcaption><button data-act="animate" data-f="${esc(i.file)}" title="Turn this picture into a short video">▶ animate</button><button data-act="edit" data-f="${esc(i.file)}" title="Change part of this picture">✎ edit</button>${m.settings?`<button data-act="adjust" data-seed="${i.seed}" title="Open this picture's settings in the studio">⚙ adjust</button>`:''}<button data-act="save" data-f="${esc(i.file)}">save</button><button data-act="open" data-f="${esc(i.file)}">open</button></figcaption></figure>`).join('');
  slot.innerHTML=`<div class="gallery ${m.images.length===1&&!d._painting?'one':''}" style="--ar:${ar}">${figs}${d._painting?
    `<div class="painting" style="aspect-ratio:${m.width}/${m.height}"><span>${esc(d._painting)}</span></div>`.repeat(d._pending||1):''}</div>
   <p class="prompt-line"><b>Prompt</b> ${esc(m.prompt)}</p>
-  <div class="dtools"><button class="btn vary"${d._painting?' disabled':''}>✧ 2 variations</button>
+  <div class="dtools">${m.edit?'':`<button class="btn vary"${d._painting?' disabled':''}>✧ 2 variations</button>`}
    <span class="hint">${m.width}×${m.height} · ${m.images.length} image${m.images.length>1?'s':''}</span></div>`;
  slot.querySelectorAll('img').forEach(im=>im.onclick=()=>lightbox(im.src));
  slot.querySelectorAll('figcaption button').forEach(b=>b.onclick=async()=>{
   if(b.dataset.act==='adjust')return openStudio(r,{seed:+b.dataset.seed});
+  if(b.dataset.act==='edit')return openEditor(b.dataset.f,imgUrl(b.dataset.f));
   if(b.dataset.act==='animate')return streamCard('/api/video/animate',{image:b.dataset.f,question:'animate: '+m.prompt},'animate: '+m.prompt);
   const o=await fetch('/api/image/'+b.dataset.act,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:b.dataset.f})}).then(x=>x.json());
   if(b.dataset.act==='save'){b.textContent='saved ✓';toast('Saved to '+o.path)}});
  d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(m.prompt);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy prompt',1200)};
- slot.querySelector('.vary').onclick=()=>vary(d,r,2)}
+ const vb=slot.querySelector('.vary');if(vb)vb.onclick=()=>vary(d,r,2)}
 async function vary(d,r,n){
  if(busy)return;setBusy(true);document.body.classList.add('thinking');d._pending=n;
  for(let k=0;k<n;k++){d._painting='painting…';d._pending=n-k;fillImage(d,r);
@@ -860,11 +878,19 @@ function fillVideo(d,r){
    poster="/api/video/file/${encodeURIComponent(v.poster)}" src="${src}" style="aspect-ratio:${v.width}/${v.height}"></video></div>
   <p class="prompt-line"><b>${r.meta.mode==='slides'?'Shots':'Prompt'}</b> ${esc(r.meta.prompt)}</p>
   <div class="dtools">${r.meta.mode==='text'?'<button class="btn retake">↻ another take</button>':''}
+   ${r.meta.settings?'<button class="btn vadjust" title="Open this clip\'s settings in the video studio">⚙ adjust</button>':''}
    <button class="link vsave">save</button><button class="link vopen">open</button>
+   <select class="vexport" aria-label="Save in another format"><option value="">save as…</option>
+    <option value="h264">MP4 · H.264</option><option value="h265">MP4 · H.265 (smaller)</option><option value="webm">WebM · VP9</option>
+    <option value="gif">GIF</option><option value="frames">PNG frames (zip)</option></select>
    <span class="hint">${v.width}×${v.height} · ${v.duration} s · rendered in ${v.seconds} s</span></div>`;
  const post=(u)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:v.file})}).then(x=>x.json());
  slot.querySelector('.vsave').onclick=async e=>{const o=await post('/api/video/save');e.target.textContent='saved ✓';toast('Saved to '+o.path)};
  slot.querySelector('.vopen').onclick=()=>post('/api/video/open');
+ const va=slot.querySelector('.vadjust');if(va)va.onclick=()=>openVStudio(r,{seed:v.seed});
+ slot.querySelector('.vexport').onchange=async e=>{const fmt=e.target.value;if(!fmt)return;e.target.disabled=true;toast('Exporting…');
+  try{const o=await jpost('/api/video/export',{file:v.file,format:fmt});toast('Saved to '+o.path)}catch(err){toast('Export failed: '+err.message)}
+  e.target.value='';e.target.disabled=false};
  const rt=slot.querySelector('.retake');if(rt)rt.onclick=()=>streamCard('/api/video/retake',{question:r.question},r.question);
  d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(r.meta.prompt);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy prompt',1200)}}
 /* =========================================================== image studio + models */
@@ -939,6 +965,128 @@ async function fillStudio(d,r){
    strength:num('strength'),seed:f('seed').value===''?null:+f('seed').value,prompt:f('prompt').value,negative:f('negative').value,loras});
   streamCard('/api/image/paint',{settings:out,question:r.question},r.question)};
  d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(f('prompt').value);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy prompt',1200)}}
+/* =========================================================== video studio + video models */
+let VMODELS=null;
+async function loadVModels(){try{VMODELS=await fetch('/api/video/models').then(x=>x.json())}catch(e){VMODELS=null}renderVModels();return VMODELS}
+function renderVModels(){const box=$('#vidmodels');if(!box)return;if(!VMODELS){box.innerHTML='<p class="hint">Video models are not available.</p>';return}
+ const vram=(VMODELS.gpu&&VMODELS.gpu.vram_mb)||0;
+ box.innerHTML=VMODELS.models.map(m=>`<label class="mrow"><input type="radio" name="defvmodel" value="${m.id}"${m.id===VMODELS.default?' checked':''}>
+  <span class="nm">${esc(m.name)}${m.installed?'':' <i class="hint">(downloads on first use)</i>'}<span class="mnote">${esc(m.note)}${vram&&vram<m.vram?' ⚠ more video memory than this card has':''}</span></span></label>`).join('');
+ box.querySelectorAll('input').forEach(i=>i.onchange=()=>jpost('/api/video/models/default',{id:i.value}).then(loadVModels))}
+$('#openSettings').addEventListener('click',loadVModels);
+function openVStudio(r,over){const st=Object.assign({},r.meta.settings,over||{});
+ const plan={question:r.question,answer:'',format:'video_plan',kind:'plan',confidence:1,solver:'studio',reasoning:[],meta:{kind:'plan',settings:st}};
+ const d=newCard(r.question);feed.append(d);fill(d,plan);toBottom(true)}
+async function fillVideoStudio(d,r){
+ const st=r.meta.settings,slot=d.querySelector('.studio-slot');if(!VMODELS)await loadVModels();
+ const M=(VMODELS&&VMODELS.models)||[{id:st.model_id,name:st.model,sizes:{landscape:[st.width,st.height]},image:true}];
+ const cur=()=>M.find(x=>x.id===f('model_id').value)||M[0];
+ slot.innerHTML=`<div class="studio">
+  <div class="row"><label>Model<select data-k="model_id">${M.map(m=>`<option value="${m.id}"${m.id===st.model_id?' selected':''}${st.init_image&&!m.image?' disabled':''}>${esc(m.name)}</option>`).join('')}</select></label>
+   <label>Length (s)<input data-k="seconds" type="number" min="1" max="8" step="0.5" value="${st.seconds}"></label>
+   <label>Frame rate<input data-k="fps" type="number" min="8" max="30" value="${st.fps}"></label>
+   <label>Steps<input data-k="steps" type="number" min="1" max="80" value="${st.steps}"></label>
+   <label>CFG<input data-k="cfg" type="number" min="0" max="20" step="0.5" value="${st.cfg}"></label>
+   <label>Flow shift<input data-k="flow_shift" type="number" min="0" max="20" step="0.5" value="${st.flow_shift}"></label></div>
+  <div class="row"><label>Width<input data-k="width" type="number" min="256" max="1280" step="16" value="${st.width}"></label>
+   <label>Height<input data-k="height" type="number" min="256" max="1280" step="16" value="${st.height}"></label>
+   <label>Seed<input data-k="seed" type="number" placeholder="random" value="${st.seed??''}"></label></div>
+  <div class="seg sizes"></div>
+  <label>Prompt (describe the motion)<textarea data-k="prompt">${esc(st.prompt)}</textarea></label>
+  <label>Avoid (negative prompt)<textarea data-k="negative">${esc(st.negative||'')}</textarea></label>
+  <p class="hint">${st.init_image?'Starts from your picture. ':''}Longer clips, higher frame rates and bigger sizes take longer and need more video memory. A lower frame rate plays the same frames slower (slow motion).</p>
+  <div class="dtools"><button class="btn film">🎬 Film</button><button class="btn reset">Reset to model defaults</button></div></div>`;
+ const f=k=>slot.querySelector(`[data-k="${k}"]`);
+ const sizes=()=>{const m=cur(),box=slot.querySelector('.sizes');box.innerHTML=Object.entries(m.sizes||{}).map(([n,[w,h]])=>
+   `<button type="button" data-w="${w}" data-h="${h}" data-n="${n}" aria-pressed="${w==f('width').value&&h==f('height').value}">${n[0].toUpperCase()+n.slice(1)}</button>`).join('');
+  box.querySelectorAll('button').forEach(b=>b.onclick=()=>{f('width').value=b.dataset.w;f('height').value=b.dataset.h;
+   box.querySelectorAll('button').forEach(x=>x.setAttribute('aria-pressed',x===b))})};sizes();
+ const defaults=()=>{const m=cur();for(const k of ['fps','steps','cfg','flow_shift'])if(m[k]!=null)f(k).value=m[k];
+  const sh=(m.sizes||{})[st.shape]||(m.sizes||{}).landscape;if(sh){f('width').value=sh[0];f('height').value=sh[1]}sizes()};
+ f('model_id').onchange=defaults;slot.querySelector('.reset').onclick=defaults;
+ slot.querySelector('.film').onclick=()=>{const m=cur(),num=k=>+f(k).value;
+  const shape=(slot.querySelector('.sizes [aria-pressed=true]')||{}).dataset?.n||st.shape;
+  const out=Object.assign({},st,{model_id:m.id,model:m.name,seconds:num('seconds'),fps:num('fps'),steps:num('steps'),cfg:num('cfg'),
+   flow_shift:num('flow_shift'),width:num('width'),height:num('height'),shape,seed:f('seed').value===''?null:+f('seed').value,
+   prompt:f('prompt').value,negative:f('negative').value});
+  streamCard('/api/video/render',{settings:out,question:r.question},r.question)};
+ d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(f('prompt').value);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy prompt',1200)}}
+
+/* =========================================================== photo editor */
+async function openEditor(ref,src){
+ if(!MODELS)loadModels();
+ const o=document.createElement('div');o.className='fullview editor';o.setAttribute('role','dialog');o.setAttribute('aria-label','Edit photo');
+ o.innerHTML=`<div class="fv-bar"><b>Edit photo</b><div class="seg tabs"><button data-t="describe" aria-pressed="true">Describe the change</button><button data-t="mask" aria-pressed="false">Paint the area</button></div>
+  <span class="sp"></span><button class="btn close">Close  Esc</button></div>
+  <div class="ed-body"><div class="ed-stage"><div class="ed-wrap"><img alt="Photo to edit"><canvas class="off"></canvas></div></div>
+  <div class="ed-side">
+   <div data-pane="describe"><label>What should change?<textarea class="instr" placeholder="change the background to a snowy forest at dusk&#10;put her in a red leather jacket&#10;remove the people in the background"></textarea></label>
+    <p class="hint">Uses FLUX.1 Kontext, which keeps the face, pose and lighting and changes only what you ask. The first edit downloads it (about 10–17 GB, sized to your graphics card).</p>
+    <button class="btn apply-d">✎ Apply edit</button></div>
+   <div data-pane="mask" hidden>
+    <p class="hint">Paint over the part to change, or select it automatically.</p>
+    <div class="addrow"><button class="btn auto-bg">Select background</button></div>
+    <div class="addrow"><input class="auto-t" placeholder="or select… (jacket, hair, the car)"><button class="btn auto-go">Find</button></div>
+    <p class="hint selstat"></p>
+    <label>Brush size<input type="range" class="brush" min="5" max="200" value="40"></label>
+    <div class="seg tool"><button data-tool="paint" aria-pressed="true">Paint</button><button data-tool="erase" aria-pressed="false">Erase</button></div>
+    <div class="addrow"><button class="btn inv">Invert</button><button class="btn clr">Clear</button></div>
+    <label>What goes there?<textarea class="mprompt" placeholder="a red leather jacket"></textarea></label>
+    <label>Image model<select class="mmodel"></select></label>
+    <label>Strength <span class="sv">0.90</span><input type="range" class="mstr" min="0.4" max="1" step="0.05" value="0.9"></label>
+    <p class="hint">1 replaces the area completely; lower keeps more of its shapes and colours.</p>
+    <button class="btn apply-m">🎨 Repaint the area</button></div>
+  </div></div>`;
+ document.body.append(o);
+ const img=o.querySelector('img'),cv=o.querySelector('canvas'),g=cv.getContext('2d');img.src=src;
+ await new Promise(res=>{img.onload=res;img.onerror=res});cv.width=img.naturalWidth||1024;cv.height=img.naturalHeight||1024;
+ const close=()=>{removeEventListener('keydown',key,true);o.remove()},key=e=>{if(e.key==='Escape'){e.stopPropagation();close()}};
+ addEventListener('keydown',key,true);o.querySelector('.close').onclick=close;
+ o.querySelector('.tabs').onclick=e=>{const b=e.target.closest('button');if(!b)return;
+  o.querySelectorAll('.tabs button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  o.querySelectorAll('[data-pane]').forEach(p=>p.hidden=p.dataset.pane!==b.dataset.t);cv.classList.toggle('off',b.dataset.t!=='mask')};
+ // brush
+ let tool='paint',down=false,last=null;
+ o.querySelector('.tool').onclick=e=>{const b=e.target.closest('button');if(!b)return;tool=b.dataset.tool;o.querySelectorAll('.tool button').forEach(x=>x.setAttribute('aria-pressed',x===b))};
+ const pt=e=>{const r0=cv.getBoundingClientRect();return [(e.clientX-r0.left)*cv.width/r0.width,(e.clientY-r0.top)*cv.height/r0.height]};
+ const stroke=(a,b)=>{const k=cv.width/cv.getBoundingClientRect().width;g.globalCompositeOperation=tool==='erase'?'destination-out':'source-over';
+  g.strokeStyle='#ff3b6b';g.lineCap=g.lineJoin='round';g.lineWidth=+o.querySelector('.brush').value*k;g.beginPath();g.moveTo(...a);g.lineTo(...b);g.stroke()};
+ cv.onpointerdown=e=>{down=true;cv.setPointerCapture(e.pointerId);last=pt(e);stroke(last,last)};
+ cv.onpointermove=e=>{if(!down)return;const p=pt(e);stroke(last,p);last=p};cv.onpointerup=cv.onpointercancel=()=>{down=false};
+ const pixels=fn=>{const d=g.getImageData(0,0,cv.width,cv.height),a=d.data;for(let i=0;i<a.length;i+=4){const v=fn(a[i+3],i,a);a[i]=255;a[i+1]=59;a[i+2]=107;a[i+3]=v}g.putImageData(d,0,0)};
+ o.querySelector('.inv').onclick=()=>pixels(v=>v>0?0:255);
+ o.querySelector('.clr').onclick=()=>g.clearRect(0,0,cv.width,cv.height);
+ const maskData=()=>{const m=document.createElement('canvas');m.width=cv.width;m.height=cv.height;const h=m.getContext('2d');
+  h.drawImage(cv,0,0);h.globalCompositeOperation='source-in';h.fillStyle='#fff';h.fillRect(0,0,m.width,m.height);
+  h.globalCompositeOperation='destination-over';h.fillStyle='#000';h.fillRect(0,0,m.width,m.height);return m.toDataURL('image/png')};
+ const painted=()=>{const a=g.getImageData(0,0,cv.width,cv.height).data;for(let i=3;i<a.length;i+=16)if(a[i])return true;return false};
+ // automatic selection
+ const auto=async target=>{const s=o.querySelector('.selstat');s.textContent='selecting…';
+  try{const res=await fetch('/api/image/mask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:ref,target})});
+   const rd=res.body.getReader(),dec=new TextDecoder();let buf='',got=null,err=null;
+   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
+    while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
+     const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
+     if(ev==='status')s.textContent=data;else if(ev==='mask')got=data;else if(ev==='error')err=data}}
+   if(err||!got)throw new Error(err||'nothing found');
+   const mi=new Image();mi.src=got.url;await new Promise(r=>mi.onload=r);
+   const t=document.createElement('canvas');t.width=cv.width;t.height=cv.height;const tg=t.getContext('2d');tg.drawImage(mi,0,0,cv.width,cv.height);
+   const md=tg.getImageData(0,0,cv.width,cv.height).data;pixels((v,i)=>Math.max(v,md[i]>127?255:0));s.textContent='Selected. Paint or erase to fix the edges.'}
+  catch(e){s.textContent='Selection failed: '+e.message}};
+ o.querySelector('.auto-bg').onclick=()=>auto('background');
+ o.querySelector('.auto-go').onclick=()=>{const t=o.querySelector('.auto-t').value.trim();if(t)auto(t)};
+ // models for repainting
+ const fillModels=()=>{const sel=o.querySelector('.mmodel');if(!MODELS)return;sel.innerHTML=MODELS.models.map(m=>`<option value="${esc(m.id)}"${m.id===MODELS.default?' selected':''}>${esc(m.name)}</option>`).join('')};
+ fillModels();if(!MODELS)loadModels().then(fillModels);
+ const str=o.querySelector('.mstr');str.oninput=()=>o.querySelector('.sv').textContent=(+str.value).toFixed(2);
+ o.querySelector('.apply-d').onclick=()=>{const t=o.querySelector('.instr').value.trim();if(!t)return toast('Describe what should change');
+  close();streamCard('/api/image/edit',{image:ref,mode:'describe',instruction:t,question:t},'✎ '+t)};
+ o.querySelector('.apply-m').onclick=()=>{const t=o.querySelector('.mprompt').value.trim();if(!t)return toast('Say what goes in the painted area');
+  if(!painted())return toast('Paint over the area to change first (or use Select)');
+  const body={image:ref,mode:'mask',mask_data:maskData(),prompt:t,question:t,settings:{model_id:o.querySelector('.mmodel').value,strength:+str.value}};
+  close();streamCard('/api/image/edit',body,'✎ '+t)};
+ o.querySelector('.instr').focus()}
+window.openEditor=openEditor;
 /* A new answer card fed by a streaming endpoint (animate, another take). */
 async function streamCard(url,body,label){
  if(busy)return toast('ORACLE is still working on the last request');
@@ -949,7 +1097,8 @@ async function streamCard(url,body,label){
   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
    while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
     const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
-    if(ev==='status')st.textContent=data;else if(ev==='answer')final=data;else if(ev==='stopped')final=stoppedCard(label)}}
+    if(ev==='status')st.textContent=data;else if(ev==='answer')final=data;else if(ev==='stopped')final=stoppedCard(label);
+    else if(ev==='error')final={question:label,answer:'That did not work: '+data,kind:'unknown',confidence:0,solver:'error',reasoning:[]}}}
   if(!final)throw new Error('no answer');fill(d,final);if(final.kind!=='stopped')save(final)}
  catch(e){fill(d,e.name==='AbortError'?stoppedCard(label):{question:label,answer:'That did not work: '+e.message,kind:'unknown',confidence:0,solver:'error',reasoning:[]})}
  document.body.classList.remove('thinking');setBusy(false);toBottom();q.dispatchEvent(new Event('input'))}

@@ -10,6 +10,7 @@ from importlib import resources
 from pathlib import Path
 
 from . import jobs, setup
+from .imagegen import ImageError
 from .core import Oracle
 from .pretty import kind, pretty
 
@@ -62,6 +63,9 @@ def make_handler(oracle):
                 return self._ranged(music.music_dir() / name)
             if self.path.startswith("/api/image/file/"):
                 return self._image_file(self.path.rsplit("/", 1)[-1])
+            if self.path == "/api/video/models":
+                from . import videogen
+                return self._send(200, json.dumps(videogen.listing()).encode(), "application/json")
             if self.path == "/api/image/models":
                 from . import imagegen, imagemodels
                 out = imagemodels.listing()
@@ -131,6 +135,9 @@ def make_handler(oracle):
                 return self._send(202, b"{}", "application/json")
             if self.path.startswith("/api/design/"):
                 return self._design_api()
+            if self.path in ("/api/image/edit", "/api/image/mask", "/api/video/plan", "/api/video/render",
+                             "/api/video/export", "/api/video/models/default"):
+                return self._media_api()
             if self.path.startswith("/api/image/models/") or self.path in ("/api/image/plan", "/api/image/paint"):
                 return self._studio_api()
             if self.path.startswith("/api/image/"):
@@ -288,6 +295,107 @@ def make_handler(oracle):
                 webbrowser.open(src.as_uri())
                 return self._send(200, json.dumps({"path": str(src)}).encode(), "application/json")
             self._send(404, b"not found", "text/plain")
+
+        def _source_image(self, ref):
+            """A picture ORACLE painted (file name) or one the user attached (upload id)."""
+            from . import attachments as att, imagegen
+            ref = str(ref or "")
+            if re.fullmatch(r"[0-9a-f]{12}", ref):
+                p = att.find(ref)
+                return p if p and att.kind_of(p.name) == "image" else None
+            p = imagegen.images_dir() / Path(ref).name
+            return p if re.fullmatch(r"[\w.-]+\.png", p.name) and p.is_file() else None
+
+        def _media_api(self):
+            """Photo editing, the video studio, video models and video export."""
+            from . import imageedit, imagegen, videogen
+            from .solvers.image import EditSolver
+            from .solvers.video import VideoSolver
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                if n > 48 * 2**20:
+                    return self._send(413, b'{"error":"too large"}', "application/json")
+                body = json.loads(self.rfile.read(n) or b"{}")
+            except Exception:
+                return self._send(400, b'{"error":"bad request"}', "application/json")
+            try:
+                if self.path == "/api/video/models/default":
+                    videogen.set_default(str(body.get("id")))
+                    return self._send(200, b'{"ok":true}', "application/json")
+                if self.path == "/api/video/export":
+                    name = str(body.get("file", ""))
+                    src = videogen.videos_dir() / name
+                    if not re.fullmatch(r"[\w.-]+\.mp4", name) or not src.is_file():
+                        return self._send(404, b'{"error":"no such video"}', "application/json")
+                    with lock:
+                        out = videogen.export(src, str(body.get("format", "h264")))
+                    home = Path.home()
+                    dest_dir = next((d for d in (home / "Videos", home / "Movies", home / "OneDrive" / "Videos")
+                                     if d.is_dir()), home) / "ORACLE"
+                    dest_dir.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(out, dest_dir / out.name)
+                    return self._send(200, json.dumps({"path": str(dest_dir / out.name)}).encode(), "application/json")
+                if self.path == "/api/video/plan":
+                    init = self._source_image(body.get("image")) if body.get("image") else None
+                    with lock:
+                        st = VideoSolver(oracle.llm).plan(str(body.get("question", ""))[:4000],
+                                                          init_image=str(init) if init else None,
+                                                          model_id=body.get("model_id") or None,
+                                                          base=body.get("base") if isinstance(body.get("base"), dict) else None)
+                    return self._send(200, json.dumps(st).encode(), "application/json")
+            except ImageError as e:
+                return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+            # the rest take minutes: stream progress
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            say = lambda m: self._event("status", m)
+            try:
+                with lock:
+                    if self.path == "/api/video/render":
+                        st = dict(body.get("settings") or {})
+                        init = st.get("init_image")
+                        if init:
+                            p = Path(str(init)).resolve()
+                            from . import attachments as att
+                            ok = any(str(p).startswith(str(d.resolve())) for d in (imagegen.images_dir(), att.uploads_dir()))
+                            st["init_image"] = str(p) if ok and p.is_file() else None
+                        st["prompt"] = str(st.get("prompt", ""))[:4000]
+                        a = VideoSolver(oracle.llm).render(st, on_status=say)
+                        q = str(body.get("question") or st["prompt"])[:2000]
+                    else:
+                        src = self._source_image(body.get("image"))
+                        if not src:
+                            raise ImageError("that picture is no longer available")
+                        if self.path == "/api/image/mask":
+                            m = imageedit.select(src, str(body.get("target", "")), progress=say)
+                            self._event("mask", {"file": m.name, "url": "/api/image/file/" + m.name})
+                            return
+                        q = str(body.get("question") or body.get("instruction") or body.get("prompt") or "")[:2000]
+                        if body.get("mode") == "mask":
+                            if body.get("mask_data"):
+                                mask = imageedit.save_mask(str(body["mask_data"]))
+                            else:
+                                mask = self._source_image(body.get("mask"))
+                            if not mask:
+                                raise ImageError("mark the area to change first")
+                            st = dict(body.get("settings") or {}, prompt=str(body.get("prompt", ""))[:4000],
+                                      question=q)
+                            a = EditSolver(oracle.llm).masked(st, src, mask, on_status=say)
+                        else:
+                            a = EditSolver(oracle.llm).solve(str(body.get("instruction", ""))[:2000], src,
+                                                             on_status=say, seed=body.get("seed"))
+                self._event("answer", result(q, a))
+            except jobs.Cancelled:
+                self._stopped()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception as e:
+                try:
+                    self._event("error", str(e))
+                except Exception:
+                    pass
 
         def _studio_api(self):
             """Image models (add / remove / default / Civitai key) and the image studio (plan, paint)."""
@@ -494,7 +602,7 @@ def clean_history(raw) -> list:
 
 
 def result(q, a):
-    code = a.format in ("markdown", "design", "image", "video", "audio", "image_plan")
+    code = a.format in ("markdown", "design", "image", "video", "audio", "image_plan", "video_plan")
     fmt = (lambda t: t) if code else pretty
     return {"question": q, "answer": fmt(a.answer), "raw": a.answer, "solver": a.solver,
             "confidence": a.confidence, "kind": kind(a), "format": a.format, "meta": a.meta,

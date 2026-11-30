@@ -285,7 +285,8 @@ def samplers_supported(binary: Path | None = None) -> list:
 def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, height: int = 1024,
              seed: int | None = None, progress=None, init_image: str | None = None, strength: float = 0.6,
              model_id: str | None = None, steps: int | None = None, cfg: float | None = None,
-             sampler: str | None = None, clip_skip: int | None = None, loras: list | None = None) -> dict:
+             sampler: str | None = None, clip_skip: int | None = None, loras: list | None = None,
+             mask: str | None = None) -> dict:
     """Paint one image with the chosen model and settings (unset ones come from the model's preset).
     loras: [{"id": ..., "weight": 0.8}]. Returns {path, seed, seconds, settings}."""
     from . import imagemodels
@@ -329,16 +330,27 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
     if init_image:  # restyle an existing picture: strength 0 keeps it, 1 ignores it
         if not _flag(helptext, "--strength"):
             raise ImageError("this build of the image engine can't restyle pictures")
-        cmd += ["-i", str(init_image), "--strength", f"{max(0.15, min(float(strength), 0.95)):.2f}"]
+        top = 1.0 if mask else 0.95
+        cmd += ["-i", str(init_image), "--strength", f"{max(0.15, min(float(strength), top)):.2f}"]
+        if mask:  # repaint only the white part of the mask
+            if not _flag(helptext, "--mask"):
+                raise ImageError("this build of the image engine can't repaint part of a picture")
+            cmd += ["--mask", str(mask)]
     settings = {"model_id": m["id"], "model": m["name"], "preset": m["preset"], "steps": steps, "cfg": cfg,
                 "sampler": sampler, "clip_skip": clip_skip, "width": width, "height": height, "seed": seed,
                 "loras": lora_used, "prompt": prompt, "negative": negative}
-    setup._say(progress, "painting: loading the image model")
-    kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     t0 = time.time()
+    run_engine(cmd, out, progress, cwd=binary.parent)
+    return {"path": str(out), "seed": seed, "seconds": round(time.time() - t0, 1), "settings": settings}
+
+
+def run_engine(cmd: list, out: Path, progress=None, cwd=None, verb: str = "painting", timeout: int = 900):
+    """Run stable-diffusion.cpp, report its steps, and raise ImageError with a useful hint on failure."""
+    setup._say(progress, f"{verb}: loading the model")
+    kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     from . import jobs
     p = jobs.track(subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
-                                    cwd=str(binary.parent), start_new_session=sys.platform != "win32", **kw))
+                                    cwd=str(cwd or Path(cmd[0]).parent), start_new_session=sys.platform != "win32", **kw))
     tail = []
     try:
         for line in p.stdout:
@@ -349,17 +361,16 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
             if m and ("|" in line or "step" in line.lower() or "it/s" in line or "s/it" in line):
                 a, b = int(m.group(1)), int(m.group(2))
                 if 0 < b <= 200:
-                    setup._say(progress, f"painting: step {a} of {b} ({a * 100 // b}%)")
+                    setup._say(progress, f"{verb}: step {a} of {b} ({a * 100 // b}%)")
             elif "decod" in line.lower():
-                setup._say(progress, "painting: decoding the image")
-        p.wait(timeout=900)
+                setup._say(progress, f"{verb}: decoding the image")
+        p.wait(timeout=timeout)
         jobs.check()
     except subprocess.TimeoutExpired:
         p.kill()
-        raise ImageError("the image engine took longer than 15 minutes")
-    if p.returncode != 0 or not out.exists():
+        raise ImageError(f"the image engine took longer than {timeout // 60} minutes")
+    if p.returncode != 0 or not Path(out).exists():
         hint = " ".join(tail[-4:])
-        if re.search(r"out of memory|cudaMalloc|CUDA error", hint, re.I):
+        if re.search(r"out of memory|cudaMalloc|CUDA error|ErrorOutOfDeviceMemory", hint, re.I):
             hint = "the GPU ran out of memory. Close other GPU-heavy apps (games, browsers with video) and retry. " + hint
         raise ImageError(f"the image engine failed (exit {p.returncode}): {hint[:600]}")
-    return {"path": str(out), "seed": seed, "seconds": round(time.time() - t0, 1), "settings": settings}

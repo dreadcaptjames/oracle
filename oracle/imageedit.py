@@ -1,0 +1,273 @@
+"""Editing existing photos.
+
+Two ways:
+  describe  an instruction-following editor (FLUX.1 Kontext, quantized, in stable-diffusion.cpp):
+            "change the background to a snowy forest", "put her in a red leather jacket".
+            It keeps the face, pose and lighting and changes what was asked.
+  mask      repaint only a marked area with any image model (inpainting). The area is painted
+            by hand in the window, or selected automatically: the background, or anything you
+            name ("the jacket", "hair") with a text-to-mask model (CLIPSeg).
+
+Model addresses can be overridden in <data>/image/edit-model.json without a new release.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import random
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import imagegen, setup
+from .imagegen import ImageError
+
+HF = "https://huggingface.co"
+ENC = f"{HF}/comfyanonymous/flux_text_encoders/resolve/main"
+KONTEXT = {
+    "name": "FLUX.1 Kontext",
+    "files": {  # role -> [file name, url, fallback urls...]
+        "diffusion_small": ["flux1-kontext-dev-Q4_K_S.gguf",
+                            f"{HF}/QuantStack/FLUX.1-Kontext-dev-GGUF/resolve/main/flux1-kontext-dev-Q4_K_S.gguf"],
+        "diffusion_large": ["flux1-kontext-dev-Q8_0.gguf",
+                            f"{HF}/QuantStack/FLUX.1-Kontext-dev-GGUF/resolve/main/flux1-kontext-dev-Q8_0.gguf"],
+        "clip_l": ["clip_l.safetensors", f"{ENC}/clip_l.safetensors"],
+        "t5xxl": ["t5xxl_fp8_e4m3fn.safetensors", f"{ENC}/t5xxl_fp8_e4m3fn.safetensors"],
+        "vae": ["flux_ae.safetensors",
+                f"{HF}/Comfy-Org/Lumina_Image_2.0_Repackaged/resolve/main/split_files/vae/ae.safetensors",
+                f"{HF}/Comfy-Org/z_image_turbo/resolve/main/split_files/vae/ae.safetensors"],
+    },
+    "steps": 24, "guidance": 2.5, "sampler": "euler",
+}
+SEGMENTER = "CIDAS/clipseg-rd64-refined"
+SUBJECT = ["a person", "the main subject"]
+
+
+def kontext() -> dict:
+    over = imagegen.root() / "edit-model.json"
+    k = json.loads(json.dumps(KONTEXT))
+    if over.exists():
+        try:
+            k.update(json.loads(over.read_text()))
+        except Exception:
+            pass
+    return k
+
+
+def large_card() -> bool:
+    g = imagegen.gpu()
+    return g.get("vendor") == "apple" or (g.get("vram_mb") or 0) >= 15000
+
+
+def _download_any(name: str, urls: list, progress, label: str) -> Path:
+    d = imagegen.root() / "models"
+    d.mkdir(parents=True, exist_ok=True)
+    p = d / name
+    if p.exists():
+        return p
+    err = None
+    for url in urls:
+        try:
+            imagegen.download(url, p, progress, label)
+            return p
+        except Exception as e:  # moved or gated: try the next address
+            err = e
+    raise ImageError(f"couldn't download {name}: {err}")
+
+
+def ensure_kontext(progress=None) -> dict:
+    k = kontext()
+    want = "diffusion_large" if large_card() else "diffusion_small"
+    paths = {}
+    for role, entry in k["files"].items():
+        if role.startswith("diffusion") and role != want:
+            continue
+        paths["diffusion" if role.startswith("diffusion") else role] = _download_any(
+            entry[0], entry[1:], progress, f"downloading the photo editor ({k['name']}: {role.replace('_', ' ')})")
+    return paths
+
+
+def _size_for(path: Path, megapixels: float) -> tuple:
+    from .videogen import probe
+    info = probe(path)
+    w, h = info.get("width") or 1024, info.get("height") or 1024
+    k = (megapixels * 1e6 / (w * h)) ** 0.5
+    return (max(256, int(w * k) // 64 * 64), max(256, int(h * k) // 64 * 64))
+
+
+def fit(src: Path, w: int, h: int, dest: Path, gray: bool = False) -> Path:
+    """Resize (stretching to exactly w×h) with ffmpeg; masks become grayscale."""
+    from .videogen import _run, ffmpeg
+    vf = f"scale={w}:{h}:flags=lanczos" + (",format=gray" if gray else "")
+    _run([ffmpeg(), "-y", "-loglevel", "error", "-i", str(src), "-vf", vf, "-frames:v", "1", str(dest)])
+    return dest
+
+
+def edit(image: Path, instruction: str, seed=None, steps=None, guidance=None, progress=None) -> dict:
+    """Instruction edit with FLUX.1 Kontext. Returns {path, seed, seconds, settings}."""
+    binary = imagegen.ensure_runtime(progress)
+    helptext = imagegen._supported(binary)
+    if not imagegen._flag(helptext, "--ref-image") and not imagegen._flag(helptext, "-r"):
+        raise ImageError("this build of the image engine can't edit photos by instruction yet")
+    files = ensure_kontext(progress)
+    imagegen.free_gpu_memory()
+    k = kontext()
+    seed = random.randint(1, 2**31 - 1) if seed in (None, "", -1) else int(seed)
+    steps = max(4, min(int(steps or k["steps"]), 60))
+    guidance = float(guidance if guidance not in (None, "") else k["guidance"])
+    w, h = _size_for(image, 1.0 if large_card() else 0.75)
+    if image.suffix.lower() not in (".png", ".jpg", ".jpeg"):  # webp, heic-converted, tiff…: the engine wants PNG
+        work = imagegen.images_dir() / "work"
+        work.mkdir(exist_ok=True)
+        image = fit(image, w, h, work / f"ref-{time.time_ns()}.png")
+    out = imagegen.images_dir() / f"oracle-edit-{time.strftime('%Y%m%d-%H%M%S')}-{seed}.png"
+    ref = "--ref-image" if imagegen._flag(helptext, "--ref-image") else "-r"
+    cmd = [str(binary), "--diffusion-model", str(files["diffusion"]), "--vae", str(files["vae"]),
+           "--clip_l", str(files["clip_l"]), "--t5xxl", str(files["t5xxl"]), ref, str(image),
+           "-p", instruction, "-W", str(w), "-H", str(h), "--steps", str(steps), "--cfg-scale", "1.0",
+           "-s", str(seed), "-o", str(out)]
+    if imagegen._flag(helptext, "--guidance"):
+        cmd += ["--guidance", f"{guidance:g}"]
+    if imagegen._flag(helptext, "--sampling-method"):
+        cmd += ["--sampling-method", k["sampler"]]
+    for flag in ("--diffusion-fa", "--vae-tiling") + (() if large_card() else ("--offload-to-cpu", "--clip-on-cpu")):
+        if imagegen._flag(helptext, flag):
+            cmd.append(flag)
+    t0 = time.time()
+    imagegen.run_engine(cmd, out, progress, cwd=binary.parent, verb="editing", timeout=1800)
+    return {"path": str(out), "seed": seed, "seconds": round(time.time() - t0, 1),
+            "settings": {"mode": "describe", "instruction": instruction, "steps": steps, "guidance": guidance,
+                         "width": w, "height": h, "seed": seed, "model": k["name"]}}
+
+
+def inpaint(image: Path, mask: Path, prompt: str, negative: str = "", model_id=None, strength: float = 0.9,
+            seed=None, steps=None, cfg=None, sampler=None, clip_skip=None, loras=None, progress=None) -> dict:
+    """Repaint the white part of the mask with an image model; the rest stays."""
+    from . import imagemodels
+    m = imagemodels.get(model_id)
+    preset = imagemodels.PRESETS[m["preset"]]
+    base = preset.get("base", 1024)
+    if preset.get("prefix") and not prompt.lower().startswith(preset["prefix"].split(",")[0].strip().lower()):
+        prompt = preset["prefix"] + prompt
+    negative = ", ".join(x for x in (negative, preset.get("negative", "")) if x)
+    w, h = _size_for(image, (base / 1024) ** 2 * 1.05)
+    work = imagegen.images_dir() / "work"
+    work.mkdir(exist_ok=True)
+    stamp = f"{time.time_ns()}"
+    src = fit(image, w, h, work / f"src-{stamp}.png")
+    msk = fit(mask, w, h, work / f"mask-{stamp}.png", gray=True)
+    try:
+        out = imagegen.generate(prompt, negative or imagegen.DEFAULT_NEGATIVE, w, h, seed=seed, progress=progress,
+                                init_image=str(src), strength=strength, model_id=model_id, steps=steps, cfg=cfg,
+                                sampler=sampler, clip_skip=clip_skip, loras=loras, mask=str(msk))
+    finally:
+        src.unlink(missing_ok=True); msk.unlink(missing_ok=True)
+    out["settings"].update(mode="mask", strength=strength)
+    return out
+
+
+# ---------------------------------------------------------------- masks
+
+def save_mask(data_url: str) -> Path:
+    """A mask painted in the window (PNG data URL; white = change)."""
+    m = re.match(r"data:image/png;base64,([A-Za-z0-9+/=\s]+)$", data_url or "")
+    if not m:
+        raise ImageError("the mask wasn't a PNG")
+    raw = base64.b64decode(m.group(1))
+    if len(raw) > 40 * 2**20 or not raw.startswith(b"\x89PNG"):
+        raise ImageError("the mask wasn't a PNG")
+    p = imagegen.images_dir() / f"mask-{time.strftime('%Y%m%d-%H%M%S')}-{random.randint(1000, 9999)}.png"
+    p.write_bytes(raw)
+    return p
+
+
+SEG_WORKER = r'''
+"""ORACLE's text-to-mask worker (CLIPSeg): runs inside the private Python environment."""
+import json, sys
+job = json.load(open(sys.argv[1], encoding="utf-8"))
+def say(msg): print("ORACLE " + msg, flush=True)
+say("loading the selection model")
+import torch
+from PIL import Image, ImageFilter
+from transformers import CLIPSegForImageSegmentation, CLIPSegProcessor
+proc = CLIPSegProcessor.from_pretrained(job["model"])
+model = CLIPSegForImageSegmentation.from_pretrained(job["model"]).eval()
+img = Image.open(job["image"]).convert("RGB")
+texts = job["texts"]
+say("finding " + ", ".join(texts))
+inputs = proc(text=texts, images=[img] * len(texts), padding=True, return_tensors="pt")
+with torch.no_grad():
+    logits = model(**inputs).logits
+prob = torch.sigmoid(logits).reshape(len(texts), *logits.shape[-2:]).max(0).values
+lo, hi = float(prob.min()), float(prob.max())
+prob = (prob - lo) / max(hi - lo, 1e-6)  # CLIPSeg is shy: stretch before thresholding
+sel = (prob > job["threshold"]).float()
+if job["invert"]:
+    sel = 1 - sel
+m = Image.fromarray((sel.numpy() * 255).astype("uint8")).resize(img.size, Image.BILINEAR)
+grow = int(job["grow"]) | 1
+if grow > 1:
+    m = m.filter(ImageFilter.MaxFilter(grow))
+m = m.filter(ImageFilter.GaussianBlur(3)).point(lambda v: 255 if v > 100 else 0)
+m.save(job["out"])
+say("done")
+'''
+
+
+def ensure_segmenter(progress=None) -> Path:
+    """The private Python (shared with the song engine) plus PyTorch and transformers."""
+    from . import songgen
+    py = songgen.ensure_python(progress)
+    stamp = songgen.env_dir() / "segment.json"
+    if stamp.exists():
+        return py
+    g = imagegen.gpu()
+    e = songgen.engine()
+    torch_args = ["torch"]
+    if g["vendor"] == "nvidia" and sys.platform != "darwin":
+        torch_args += ["--index-url", e["torch_index_nvidia"]]
+    elif g["vendor"] == "amd" and sys.platform.startswith("linux"):
+        torch_args += ["--index-url", e["torch_index_amd"]]
+    songgen._pip(py, torch_args, progress, "installing PyTorch for automatic selection (one time, about 3 GB)")
+    songgen._pip(py, ["transformers>=4.40", "pillow"], progress, "installing the selection model's library")
+    stamp.write_text(json.dumps({"when": time.time()}))
+    return py
+
+
+def select(image: Path, target: str, progress=None) -> Path:
+    """Mask of `target` in the photo ('background', 'the jacket', 'her hair'). White = selected."""
+    target = re.sub(r"\s+", " ", str(target or "")).strip()[:120]
+    if not target:
+        raise ImageError("say what to select (for example: background, jacket, hair)")
+    background = bool(re.fullmatch(r"(the )?(background|backdrop|scenery|sky and background|setting)", target, re.I))
+    job_texts = SUBJECT if background else [target]
+    py = ensure_segmenter(progress)
+    from . import songgen, jobs
+    work = imagegen.images_dir() / "work"
+    work.mkdir(exist_ok=True)
+    out = imagegen.images_dir() / f"mask-{time.strftime('%Y%m%d-%H%M%S')}-{random.randint(1000, 9999)}.png"
+    job = work / f"seg-{time.time_ns()}.json"
+    job.write_text(json.dumps({"model": SEGMENTER, "image": str(image), "texts": job_texts, "invert": background,
+                               "threshold": 0.3 if background else 0.45, "grow": 5 if background else 21,
+                               "out": str(out)}))
+    script = songgen.env_dir() / "oracle_segment.py"
+    script.write_text(SEG_WORKER, encoding="utf-8")
+    env = dict(__import__("os").environ, HF_HOME=str(imagegen.root() / "hf"), PYTHONIOENCODING="utf-8")
+    kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+    p = jobs.track(subprocess.Popen([str(py), str(script), str(job)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, bufsize=1, env=env, start_new_session=sys.platform != "win32", **kw))
+    tail = []
+    for line in p.stdout:
+        line = line.rstrip()
+        if line.startswith("ORACLE "):
+            setup._say(progress, "selecting: " + line[7:])
+        elif line:
+            tail = (tail + [line])[-6:]
+    p.wait()
+    job.unlink(missing_ok=True)
+    jobs.check()
+    if p.returncode != 0 or not out.exists():
+        raise ImageError("automatic selection failed: " + " ".join(tail[-3:])[:500])
+    return out

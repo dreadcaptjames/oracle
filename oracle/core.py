@@ -166,8 +166,10 @@ class Oracle:
         q = question or ("What is this?" if media else "Summarise this.")
         if images and re.search(r"\b(animate|bring (it|this|them) to life|make (it|this) (move|come alive)|"
                                 r"(turn|make) (it|this) into a (video|clip|animation)|video|clip)\b", q, re.I):
-            from .solvers.video import VideoSolver
-            return done(VideoSolver(self.llm).solve(q, on_status=on_status, init_image=str(images[0]["path"])))
+            return done(self._video(q, on_status, init_image=str(images[0]["path"])))
+        from .solvers.image import wants_edit
+        if images and wants_edit(q):
+            return done(self._edit(q, on_status, str(images[0]["path"])))
         if images and (wants_image(q) or re.search(
                 r"\b(restyle|re-?style|reimagine|redraw|repaint|variation|in the style of|turn (it|this) into|"
                 r"make (it|this) (look|into)|as an? [\w -]{0,20}(painting|sketch|drawing|illustration|render|photo)|"
@@ -206,6 +208,23 @@ class Oracle:
                           format="image_plan", meta={"kind": "plan", "settings": st})
         return solver.solve(question, on_status=on_status, init_image=init_image, base=base)
 
+    def _video(self, question, on_status, init_image=None, base=None):
+        from .solvers.video import VideoSolver, mode_of
+        solver = VideoSolver(self.llm)
+        if getattr(self, "_image_mode", None) == "plan" and (init_image or mode_of(question) != "slides"):
+            try:
+                st = solver.plan(question, on_status, init_image=init_image, base=base)
+            except Exception as e:
+                return Answer(f"I couldn't plan that video: {e}", "video", 0.0, [], meta={"kind": "unknown"})
+            return Answer(st["prompt"], "video:studio", 0.5, ["Waiting for you to adjust the settings and film."],
+                          format="video_plan", meta={"kind": "plan", "settings": st})
+        return solver.solve(question, on_status=on_status, init_image=init_image, base=base)
+
+    def _edit(self, question, on_status, image, base=None):
+        """Change part of an existing photo by instruction ("change the background to a beach")."""
+        from .solvers.image import EditSolver
+        return EditSolver(self.llm).solve(question, image, on_status=on_status, base=base)
+
     def _continue(self, kind, f, on_token, on_status):
         """Change (or redo) the result of an earlier turn."""
         from pathlib import Path
@@ -217,10 +236,12 @@ class Oracle:
             base = meta.get("settings")  # keep the model, sampler, LoRAs… of the earlier picture
             if f.again or not last.is_file():
                 return self._image(f.standalone, on_status, base=base)
+            from .solvers.image import wants_edit
+            if f.edits and wants_edit(f.standalone):  # "now change the background": edit, don't repaint
+                return self._edit(f.standalone, on_status, str(last))
             return self._image(f.standalone, on_status, init_image=str(last), base=base)
         if kind == "video":
-            from .solvers.video import VideoSolver
-            return VideoSolver(self.llm).solve(f.standalone, on_status=on_status)
+            return self._video(f.standalone, on_status, base=meta.get("settings"))
         if kind == "audio":
             from .solvers.music import MusicSolver
             prev = (f"\n\nPrevious version: \"{meta.get('title', '')}\" — style: {meta.get('tags', '')}"
@@ -256,8 +277,7 @@ class Oracle:
         question = question.strip()
         from .solvers.video import wants_video
         if wants_video(question) and getattr(self, "images", True):
-            from .solvers.video import VideoSolver
-            return VideoSolver(self.llm).solve(question, on_status=on_status)
+            return self._video(question, on_status)
         from .solvers.music import wants_music
         if wants_music(question) and getattr(self, "images", True):
             from .solvers.music import MusicSolver

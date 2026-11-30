@@ -72,43 +72,85 @@ class VideoSolver:
         except Exception:
             return {}
 
-    def solve(self, question, on_status=None, init_image=None) -> Answer:
+    def plan(self, question, on_status=None, init_image=None, model_id=None, base=None) -> dict:
+        """Settings for a text/photo-to-video clip, for the video studio. base: an earlier clip's settings."""
+        say = on_status or (lambda m: None)
+        base = dict(base or {})
+        m = videogen.model(model_id or base.get("model_id"))
+        if init_image and not m["image"]:
+            m = videogen.model(videogen.DEFAULT)
+        say("writing a motion prompt")
+        plan = self._json(PROMPT_SYSTEM, question)
+        prompt = plan.get("prompt") if isinstance(plan.get("prompt"), str) and len(plan.get("prompt")) > 5 \
+            else _plain(question)
+        shape = shape_of(question) or plan.get("shape") or base.get("shape") or "landscape"
+        if shape not in m["sizes"]:
+            shape = "landscape"
+        if init_image:  # follow the photo's shape
+            info = videogen.probe(__import__("pathlib").Path(init_image))
+            if info.get("width") and info.get("height"):
+                ar = info["width"] / info["height"]
+                shape = min(m["sizes"], key=lambda k: abs(m["sizes"][k][0] / m["sizes"][k][1] - ar))
+        w, h = m["sizes"][shape]
+        same = base.get("model_id") == m["id"]
+        seconds = {"short": 3, "normal": 4, "long": 5}.get(length_of(question), 4)
+        pick = lambda k: base.get(k) if same and base.get(k) not in (None, "") else m[k]
+        return {"model_id": m["id"], "model": m["name"], "prompt": prompt, "negative": videogen.NEGATIVE,
+                "shape": shape, "width": w, "height": h, "seconds": base.get("seconds") if same and base.get("seconds") else seconds,
+                "fps": pick("fps"), "steps": pick("steps"), "cfg": pick("cfg"), "flow_shift": pick("flow_shift"),
+                "seed": None, "init_image": init_image, "expanded": bool(plan.get("prompt")), "question": question}
+
+    def render(self, st: dict, on_status=None) -> Answer:
+        trace = [("Prompt written by the language model:\n" if st.get("expanded") else "Prompt:\n") + st["prompt"]]
+        try:
+            v = videogen.generate(st["prompt"], st.get("shape", "landscape"), init_image=st.get("init_image"),
+                                  negative=st.get("negative") or videogen.NEGATIVE, seed=st.get("seed"),
+                                  progress=on_status, model_id=st.get("model_id"), width=st.get("width"),
+                                  height=st.get("height"), seconds=st.get("seconds"), fps=st.get("fps"),
+                                  steps=st.get("steps"), cfg=st.get("cfg"), flow_shift=st.get("flow_shift"))
+        except Exception as e:
+            return Answer(f"I couldn't make that video: {e}", "video", 0.0, trace, meta={"kind": "unknown"})
+        return self._answer(v, st["prompt"], st.get("shape", "landscape"), trace,
+                            dict(v["settings"], question=st.get("question", ""), init_image=st.get("init_image")))
+
+    def _answer(self, v, prompt, shape, trace, settings=None) -> Answer:
+        mname = (settings or {}).get("model") or videogen.model()["name"]
+        label = {"slides": f"slideshow of {len(v.get('stills', []))} painted shots",
+                 "image": f"{mname}, animating your image", "text": mname}[v["mode"]]
+        st = settings or {}
+        trace.append(f"Made with {label} · {v['width']}×{v['height']} · {v['duration']} s long · "
+                     + (f"{st['fps']} fps · {st['steps']} steps · CFG {st['cfg']} · " if st.get("steps") else "")
+                     + f"rendered in {v['seconds']} s" + (f" · seed {v['seed']}" if v.get("seed") else ""))
+        name = lambda p: p.replace("\\", "/").rsplit("/", 1)[-1]
+        meta = {"kind": "video", "prompt": prompt, "shape": shape, "mode": v["mode"],
+                "video": {"file": name(v["path"]), "poster": name(v["poster"]), "duration": v["duration"],
+                          "width": v["width"], "height": v["height"], "seconds": v["seconds"], "seed": v.get("seed")}}
+        if settings:
+            meta["settings"] = settings
+        return Answer(prompt, f"video:{label}", 0.9, trace, format="video", meta=meta)
+
+    def solve(self, question, on_status=None, init_image=None, model_id=None, base=None) -> Answer:
         say = on_status or (lambda m: None)
         mode = "image" if init_image else mode_of(question)
+        if mode != "slides":
+            try:
+                st = self.plan(question, on_status, init_image, model_id, base)
+            except Exception as e:
+                return Answer(f"I couldn't make that video: {e}", "video", 0.0, [], meta={"kind": "unknown"})
+            return self.render(st, on_status)
         shape = shape_of(question)
         trace = []
         try:
-            if mode == "slides":
-                say("planning the shots")
-                plan = self._json(SHOTS_SYSTEM, question)
-                shots = [s for s in plan.get("shots", []) if isinstance(s, str) and len(s) > 5][:6]
-                if len(shots) < 2:
-                    base = _plain(question)
-                    shots = [f"{base}, wide establishing shot", f"{base}, close-up detail",
-                             f"{base}, dramatic low angle", f"{base}, closing wide shot at golden hour"]
-                shape = shape or plan.get("shape") or "landscape"
-                trace.append("Shots:\n" + "\n".join(f"{i}. {s}" for i, s in enumerate(shots, 1)))
-                v = videogen.slideshow(shots, shape, progress=on_status)
-                prompt = " → ".join(shots)
-            else:
-                say("writing a motion prompt")
-                plan = self._json(PROMPT_SYSTEM, question)
-                prompt = plan.get("prompt") if isinstance(plan.get("prompt"), str) and len(plan.get("prompt")) > 5 \
-                    else _plain(question)
-                shape = shape or plan.get("shape") or "landscape"
-                length = length_of(question)
-                trace.append(("Prompt written by the language model:\n" if plan.get("prompt") else "Prompt:\n") + prompt)
-                v = videogen.generate(prompt, shape, length, init_image=init_image, progress=on_status)
+            say("planning the shots")
+            plan = self._json(SHOTS_SYSTEM, question)
+            shots = [s for s in plan.get("shots", []) if isinstance(s, str) and len(s) > 5][:6]
+            if len(shots) < 2:
+                base_p = _plain(question)
+                shots = [f"{base_p}, wide establishing shot", f"{base_p}, close-up detail",
+                         f"{base_p}, dramatic low angle", f"{base_p}, closing wide shot at golden hour"]
+            shape = shape or plan.get("shape") or "landscape"
+            trace.append("Shots:\n" + "\n".join(f"{i}. {s}" for i, s in enumerate(shots, 1)))
+            v = videogen.slideshow(shots, shape, progress=on_status)
         except Exception as e:
             return Answer(f"I couldn't make that video: {e}", "video", 0.0, trace, meta={"kind": "unknown"})
-        label = {"slides": f"slideshow of {len(v.get('stills', []))} painted shots",
-                 "image": f"{videogen.model()['name']}, animating your image",
-                 "text": videogen.model()["name"]}[v["mode"]]
-        trace.append(f"Made with {label} · {v['width']}×{v['height']} · {v['duration']} s long · "
-                     f"rendered in {v['seconds']} s" + (f" · seed {v['seed']}" if v.get("seed") else ""))
-        name = lambda p: p.replace("\\", "/").rsplit("/", 1)[-1]
-        return Answer(prompt, f"video:{label}", 0.9, trace, format="video",
-                      meta={"kind": "video", "prompt": prompt, "shape": shape, "mode": v["mode"],
-                            "video": {"file": name(v["path"]), "poster": name(v["poster"]), "duration": v["duration"],
-                                      "width": v["width"], "height": v["height"], "seconds": v["seconds"],
-                                      "seed": v.get("seed")}})
+        return self._answer(v, " → ".join(shots), shape, trace)

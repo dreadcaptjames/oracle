@@ -298,3 +298,22 @@ ORACLE paints with SDXL-Lightning out of the box. To add another model (for exam
 Some Civitai downloads need an API key (civitai.com → Account settings → API keys). Paste it into the key field; it is stored only on your computer.
 
 **Control before painting:** set *Pictures → Show the studio first*. Image requests then open a studio card with the written prompt, negative prompt, model, size, steps, CFG, sampler, CLIP skip, seed, batch, LoRAs (with weights) and restyle strength; edit anything and press 🎨 Paint. On any finished picture, **⚙ adjust** reopens the studio with that picture's exact settings and seed. Variations and follow-ups keep the picture's model and settings.
+
+## Video models, the video studio and export
+
+⚙ Settings → **Video models** picks the default:
+
+| Model | Best for | Memory |
+|---|---|---|
+| Wan 2.1 1.3B | quick drafts (text only) | ~6 GB |
+| Wan 2.2 TI2V-5B | all-rounder, text or a starting photo | 8 GB |
+| Wan 2.2 A14B | best motion and detail (text or photo) | 16 GB+ (e.g. Radeon 7900 XTX), slow |
+
+With *Show the studio first* on, video requests open a studio card: model, length, frame rate, steps, CFG, flow shift, size, seed, prompt and negative prompt, then 🎬 Film. Finished clips have **⚙ adjust** (reopen with the same settings and seed) and **save as…**: MP4 H.264, MP4 H.265, WebM (VP9), GIF, or a zip of PNG frames.
+
+## Editing existing photos
+
+Attach a photo and say what to change ("change the background to a snowy forest", "put her in a red leather jacket"), or press **✎ edit** on any picture or attached photo:
+
+- **Describe the change** uses FLUX.1 Kontext (downloaded on first use; a smaller version on 8 GB cards). It keeps the face, pose and lighting and changes only what you ask. Follow-ups like "now make the jacket blue" keep editing the result.
+- **Paint the area** lets you brush over what to change, or select it automatically (**Select background**, or type what to select: "jacket", "hair"). Only that area is repainted, with any of your image models. Automatic selection uses CLIPSeg in ORACLE's private Python (PyTorch is installed once, shared with the song engine).

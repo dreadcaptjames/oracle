@@ -205,7 +205,7 @@ def test_restyle_and_animate_route_with_the_picture(oracle_with_files, monkeypat
     monkeypatch.setattr(image_solver.ImageSolver, "solve",
                         lambda self, q, on_status=None, init_image=None, base=None: got.setdefault("img", init_image) and Answer("i", "image", 1, []))
     monkeypatch.setattr(video_solver.VideoSolver, "solve",
-                        lambda self, q, on_status=None, init_image=None: got.setdefault("vid", init_image) and Answer("v", "video", 1, []))
+                        lambda self, q, on_status=None, init_image=None, base=None: got.setdefault("vid", init_image) and Answer("v", "video", 1, []))
     pid = add("photo.png", png)
     o.ask("turn this into a watercolor painting", attachments=[pid])
     o.ask("animate this", attachments=[pid])

@@ -37,21 +37,91 @@ MODEL = {
     },
     "fps": 24, "steps": 20, "cfg": 5.0, "flow_shift": 5.0, "sampler": "euler",
 }
+C21 = f"{HF}/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files"
+UMT5 = ["umt5-xxl-encoder-Q8_0.gguf", f"{HF}/city96/umt5-xxl-encoder-gguf/resolve/main/umt5-xxl-encoder-Q8_0.gguf"]
+WAN21_VAE = ["wan_2.1_vae.safetensors", f"{C21}/vae/wan_2.1_vae.safetensors"]
+
+
+def _a14b(kind):
+    repo = f"{HF}/QuantStack/Wan2.2-{kind}-A14B-GGUF/resolve/main"
+    return {"diffusion": [f"Wan2.2-{kind}-A14B-LowNoise-Q4_K_M.gguf", f"{repo}/LowNoise/Wan2.2-{kind}-A14B-LowNoise-Q4_K_M.gguf"],
+            "high_noise": [f"Wan2.2-{kind}-A14B-HighNoise-Q4_K_M.gguf", f"{repo}/HighNoise/Wan2.2-{kind}-A14B-HighNoise-Q4_K_M.gguf"],
+            "vae": WAN21_VAE, "text": UMT5}
+
+
+# Video models you can choose from (Settings -> Video models, or the video studio).
+MODELS = {
+    "wan21-1.3b": {"name": "Wan 2.1 1.3B (fast drafts)", "files": {
+        "diffusion": ["wan2.1_t2v_1.3B_fp16.safetensors", f"{C21}/diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors"],
+        "vae": WAN21_VAE, "text": UMT5},
+        "fps": 16, "steps": 20, "cfg": 6.0, "flow_shift": 3.0, "sampler": "euler", "image": False,
+        "sizes": {"landscape": (832, 480), "portrait": (480, 832), "square": (624, 624)}, "vram": 6000,
+        "note": "Quick, lower detail. Text only (can't start from a photo)."},
+    "wan22-5b": dict(MODEL, note="Good all-rounder; text or a starting photo. Fits 8 GB cards.", image=True,
+                     sizes={"landscape": (832, 480), "portrait": (480, 832), "square": (640, 640)}, vram=8000),
+    "wan22-14b": {"name": "Wan 2.2 A14B (best quality)", "files": _a14b("T2V"), "image_files": _a14b("I2V"),
+                  "fps": 16, "steps": 20, "high_noise_steps": 10, "cfg": 3.5, "flow_shift": 3.0, "sampler": "euler",
+                  "image": True, "sizes": {"landscape": (832, 480), "portrait": (480, 832), "square": (640, 640)},
+                  "vram": 16000, "note": "Much better motion and detail. Needs a 16 GB+ card (your 7900 XTX); slow."},
+}
+DEFAULT = "wan22-5b"
+EXPORTS = {"h264": "MP4 · H.264 (plays everywhere)", "h265": "MP4 · H.265 (smaller)", "webm": "WebM · VP9",
+           "gif": "GIF (short loops)", "frames": "PNG frames (zip)"}
 SIZES = {"landscape": (832, 480), "portrait": (480, 832), "square": (640, 640)}
 FRAMES = {"short": 49, "normal": 65, "long": 81}  # Wan needs 4k+1 frames
 NEGATIVE = "blurry, low quality, static, flickering, distorted, deformed, watermark, text, jpeg artifacts"
 
 
-def model() -> dict:
-    over = imagegen.root() / "video-model.json"
-    if over.exists():
-        try:
-            m = dict(MODEL)
-            m.update(json.loads(over.read_text()))
-            return m
-        except Exception:
-            pass
-    return MODEL
+def _settings_path() -> Path:
+    return imagegen.root() / "video-settings.json"
+
+
+def default_id() -> str:
+    try:
+        d = json.loads(_settings_path().read_text()).get("default")
+        return d if d in MODELS else DEFAULT
+    except Exception:
+        return DEFAULT
+
+
+def set_default(model_id: str):
+    if model_id not in MODELS:
+        raise ImageError(f"no video model called {model_id!r}")
+    _settings_path().write_text(json.dumps({"default": model_id}))
+
+
+def model(model_id: str | None = None) -> dict:
+    """A video model's description. <data>/image/video-model.json (or video-model-<id>.json) can override
+    its file addresses without a new release."""
+    mid = model_id if model_id in MODELS else default_id()
+    m = dict(MODELS[mid], id=mid)
+    for name in ([f"video-model-{mid}.json"] + (["video-model.json"] if mid == DEFAULT else [])):
+        over = imagegen.root() / name
+        if over.exists():
+            try:
+                m.update(json.loads(over.read_text()))
+            except Exception:
+                pass
+    return m
+
+
+def listing() -> dict:
+    d = imagegen.root() / "models"
+    out = []
+    for mid in MODELS:
+        m = model(mid)
+        files = list(m["files"].values()) + list((m.get("image_files") or {}).values())
+        out.append({"id": mid, "name": m["name"], "note": m["note"], "image": m["image"], "vram": m["vram"],
+                    "installed": all((d / f[0]).exists() for f in m["files"].values()),
+                    "fps": m["fps"], "steps": m["steps"], "cfg": m["cfg"], "flow_shift": m["flow_shift"],
+                    "sizes": m["sizes"]})
+    return {"models": out, "default": default_id(), "exports": EXPORTS, "gpu": imagegen.gpu()}
+
+
+def frames_for(seconds: float, fps: int) -> int:
+    """Wan needs 4k+1 frames; at most ~121 (memory)."""
+    n = int(round(max(1.0, float(seconds)) * fps / 4)) * 4 + 1
+    return max(17, min(n, 121))
 
 
 def videos_dir() -> Path:
@@ -114,12 +184,13 @@ def _frame_number(p: Path):
     return (int(nums[-1]) if nums else -1, p.name)
 
 
-def ensure_model(progress=None) -> dict:
-    m = model()
+def ensure_model(progress=None, model_id=None, image=False) -> dict:
+    m = model(model_id)
     d = imagegen.root() / "models"
     d.mkdir(parents=True, exist_ok=True)
     paths = {}
-    for role, (name, url) in m["files"].items():
+    files = m.get("image_files") if image and m.get("image_files") else m["files"]
+    for role, (name, url) in files.items():
         p = d / name
         if not p.exists():
             imagegen.download(url, p, progress, f"downloading the video model ({m['name']}: {role})")
@@ -128,18 +199,31 @@ def ensure_model(progress=None) -> dict:
 
 
 def generate(prompt: str, shape: str = "landscape", length: str = "normal", init_image: str | None = None,
-             negative: str = NEGATIVE, seed: int | None = None, progress=None) -> dict:
-    """Text-to-video, or image-to-video when init_image is a path. Returns {path, poster, seed, seconds, ...}."""
-    m = model()
+             negative: str = NEGATIVE, seed: int | None = None, progress=None, model_id: str | None = None,
+             width: int | None = None, height: int | None = None, seconds: float | None = None,
+             fps: int | None = None, steps: int | None = None, cfg: float | None = None,
+             flow_shift: float | None = None) -> dict:
+    """Text-to-video, or image-to-video when init_image is a path. Unset settings come from the model.
+    Returns {path, poster, seed, seconds, ..., settings}."""
+    m = model(model_id)
+    if init_image and not m["image"]:  # this model can't start from a picture: use the all-rounder
+        m = model(DEFAULT)
     binary = imagegen.ensure_runtime(progress, need_video=True)
     helptext = imagegen._supported(binary)
     if "vid_gen" not in helptext:
         raise ImageError("this build of the image engine can't make video yet; try again after its next release")
-    files = ensure_model(progress)
+    files = ensure_model(progress, m["id"], image=bool(init_image))
     imagegen.free_gpu_memory()
-    w, h = SIZES.get(shape, SIZES["landscape"])
-    frames = FRAMES.get(length, FRAMES["normal"])
-    seed = random.randint(1, 2**31 - 1) if seed is None else int(seed)
+    w, h = m["sizes"].get(shape, m["sizes"]["landscape"])
+    if width and height:
+        w, h = (max(256, min(int(v) // 16 * 16, 1280)) for v in (width, height))
+    fps = int(fps or m["fps"])
+    fps = max(8, min(fps, 30))
+    frames = frames_for(seconds, m["fps"]) if seconds else FRAMES.get(length, FRAMES["normal"])
+    steps = max(1, min(int(steps or m["steps"]), 80))
+    cfg = float(cfg if cfg not in (None, "") else m["cfg"])
+    flow_shift = float(flow_shift if flow_shift not in (None, "") else m["flow_shift"])
+    seed = random.randint(1, 2**31 - 1) if seed in (None, "", -1) else int(seed)
     stamp = f"{time.strftime('%Y%m%d-%H%M%S')}-{seed}"
     work = videos_dir() / f"work-{stamp}"
     work.mkdir()
@@ -149,12 +233,20 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
         return re.search(re.escape(flag) + r"[\s,=\[<]", helptext) is not None
 
     cmd = [str(binary), "-M", "vid_gen", "--diffusion-model", str(files["diffusion"]), "--vae", str(files["vae"]),
-           "-p", prompt, "-n", negative, "-W", str(w), "-H", str(h), "--steps", str(m["steps"]),
-           "--cfg-scale", str(m["cfg"]), "-s", str(seed), "-o", str(raw)]
+           "-p", prompt, "-n", negative, "-W", str(w), "-H", str(h), "--steps", str(steps),
+           "--cfg-scale", f"{cfg:g}", "-s", str(seed), "-o", str(raw)]
     cmd += ["--t5xxl", str(files["text"])] if has("--t5xxl") else ["--text-encoder", str(files["text"])]
-    for flag, val in (("--video-frames", frames), ("--flow-shift", m["flow_shift"]), ("--sampling-method", m["sampler"])):
+    for flag, val in (("--video-frames", frames), ("--flow-shift", flow_shift), ("--sampling-method", m["sampler"])):
         if has(flag):
             cmd += [flag, str(val)]
+    if "high_noise" in files:  # Wan 2.2 A14B: two experts, the high-noise one shapes the motion first
+        if not has("--high-noise-diffusion-model"):
+            raise ImageError("this build of the image engine can't run Wan 2.2 A14B yet; pick another video model")
+        cmd += ["--high-noise-diffusion-model", str(files["high_noise"])]
+        for flag, val in (("--high-noise-steps", m.get("high_noise_steps", steps // 2)), ("--high-noise-cfg-scale", f"{cfg:g}"),
+                          ("--high-noise-sampling-method", m["sampler"])):
+            if has(flag):
+                cmd += [flag, str(val)]
     for flag in ("--diffusion-fa", "--offload-to-cpu", "--clip-on-cpu", "--vae-tiling"):
         if has(flag):  # these keep a 5B video model within an 8 GB card
             cmd.append(flag)
@@ -204,12 +296,58 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
     else:  # numbered frames: rename to a clean sequence for ffmpeg
         for i, f in enumerate(frames_png):
             f.rename(work / f"frame_{i:05d}.png")
-        to_mp4(work / "frame_%05d.png", out, fps=m["fps"])
+        to_mp4(work / "frame_%05d.png", out, fps=fps)
     shutil.rmtree(work, ignore_errors=True)
+    if fps != m["fps"] and produced:  # play the frames at the chosen rate (slower = slow motion)
+        tmp = out.with_suffix(".fps.mp4")
+        _run([ffmpeg(), "-y", "-loglevel", "error", "-i", str(out), "-vf", f"setpts={m['fps'] / fps:.4f}*PTS",
+              "-r", str(fps), "-an", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-movflags", "+faststart",
+              str(tmp)])
+        tmp.replace(out)
     info = probe(out)
+    settings = {"model_id": m["id"], "model": m["name"], "prompt": prompt, "negative": negative, "width": w, "height": h,
+                "seconds": round(frames / m["fps"], 1), "fps": fps, "steps": steps, "cfg": cfg, "flow_shift": flow_shift,
+                "seed": seed, "shape": shape}
     return {"path": str(out), "poster": str(thumbnail(out)), "seed": seed, "seconds": round(time.time() - t0, 1),
             "duration": info["seconds"], "width": info["width"] or w, "height": info["height"] or h,
-            "mode": "image" if init_image else "text"}
+            "mode": "image" if init_image else "text", "settings": settings}
+
+
+def export(path: Path, fmt: str) -> Path:
+    """Re-encode a finished clip: h264, h265, webm, gif, or frames (a zip of PNGs)."""
+    if fmt not in EXPORTS:
+        raise ImageError(f"unknown export format {fmt!r}")
+    out_dir = videos_dir() / "exports"
+    out_dir.mkdir(exist_ok=True)
+    stem, ff = path.stem, ffmpeg()
+    if fmt == "h264":
+        return path
+    if fmt == "h265":
+        out = out_dir / f"{stem}-h265.mp4"
+        _run([ff, "-y", "-loglevel", "error", "-i", str(path), "-c:v", "libx265", "-crf", "26", "-preset", "medium",
+              "-tag:v", "hvc1", "-pix_fmt", "yuv420p", "-movflags", "+faststart", "-an", str(out)], timeout=900)
+    elif fmt == "webm":
+        out = out_dir / f"{stem}.webm"
+        _run([ff, "-y", "-loglevel", "error", "-i", str(path), "-c:v", "libvpx-vp9", "-crf", "32", "-b:v", "0",
+              "-row-mt", "1", "-an", str(out)], timeout=900)
+    elif fmt == "gif":
+        out = out_dir / f"{stem}.gif"
+        _run([ff, "-y", "-loglevel", "error", "-i", str(path), "-vf",
+              "fps=12,scale='min(640,iw)':-1:flags=lanczos,split[a][b];[a]palettegen=stats_mode=diff[p];"
+              "[b][p]paletteuse=dither=sierra2_4a", str(out)], timeout=900)
+    else:
+        import zipfile
+        tmp = out_dir / f"{stem}-frames"
+        shutil.rmtree(tmp, ignore_errors=True); tmp.mkdir()
+        _run([ff, "-y", "-loglevel", "error", "-i", str(path), str(tmp / "frame_%04d.png")], timeout=900)
+        out = out_dir / f"{stem}-frames.zip"
+        with zipfile.ZipFile(out, "w", zipfile.ZIP_STORED) as z:
+            for f in sorted(tmp.glob("*.png")):
+                z.write(f, f.name)
+        shutil.rmtree(tmp, ignore_errors=True)
+    if not out.exists() or out.stat().st_size == 0:
+        raise ImageError("the export didn't produce a file")
+    return out
 
 
 # ---------------------------------------------------------------- slideshow

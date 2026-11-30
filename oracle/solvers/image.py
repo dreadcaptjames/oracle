@@ -174,3 +174,87 @@ class ImageSolver:
         except Exception as e:
             return Answer(f"I couldn't paint that: {e}", "image", 0.0, [], meta={"kind": "unknown"})
         return self.paint(st, on_status)
+
+
+# ---------------------------------------------------------------- editing existing photos
+
+_EDIT = re.compile(
+    r"\b(change|replace|swap|switch|remove|erase|get rid of|take out|add|put|place|insert|give (him|her|them|it)|"
+    r"(make|have) (him|her|them|the \w+) wear|wear(ing)?|dress(ed)? (him|her|them)|recolou?r|"
+    r"background|backdrop|outfit|clothes|clothing|shirt|jacket|dress|hat|hair ?colou?r|hairstyle|"
+    r"(make|turn) (the|his|her|their) \w+( \w+)? (red|blue|green|black|white|gold|pink|purple|yellow|orange|brown|grey|gray))\b",
+    re.I)
+_RESTYLE = re.compile(r"\b(in the style of|as an? [\w -]{0,20}(painting|sketch|drawing|illustration|render)|watercolou?r|"
+                      r"oil painting|anime|pixel art|cartoon|claymation|line art|restyle|reimagine)\b", re.I)
+
+EDIT_SYSTEM = """You turn a user's request to change a photo into one clear instruction for an image-editing model
+(FLUX Kontext). Say exactly what to change and how, with concrete visual detail, then say what must stay the same
+(the person's face, identity, pose, expression, framing, lighting) unless the user asked to change those.
+One or two sentences. Reply with JSON only: {"instruction": "..."}"""
+
+
+def wants_edit(question: str) -> bool:
+    """A request to change part of a photo (background, clothes, objects) rather than restyle all of it."""
+    return bool(_EDIT.search(question)) and not _RESTYLE.search(question)
+
+
+class EditSolver:
+    name = "image-edit"
+
+    def __init__(self, llm=None):
+        self.llm = llm
+
+    def instruction(self, question: str) -> tuple:
+        q = re.sub(r"^\s*(please\s+)?(can you\s+|could you\s+)?", "", question.strip(), flags=re.I).rstrip("?")
+        if self.llm is not None and self.llm.available():
+            try:
+                raw = self.llm.generate(f"Request: {question}", system=EDIT_SYSTEM, temperature=0.3)
+                m = re.search(r"\{.*\}", raw, re.S)
+                text = (json.loads(m.group(0)) if m else {}).get("instruction")
+                if isinstance(text, str) and len(text) > 8:
+                    return text.strip(), True
+            except Exception:
+                pass
+        return q[:1].upper() + q[1:] + ". Keep the person's face, pose, framing and lighting unchanged.", False
+
+    def _answer(self, img, prompt, trace, source, extra=None) -> Answer:
+        name = img["path"].replace("\\", "/").rsplit("/", 1)[-1]
+        st = dict(img["settings"], source=Path_name(source), **(extra or {}))
+        trace.append(f"Done in {img['seconds']} s (seed {img['seed']}).")
+        return Answer(prompt, f"image-edit:{st.get('model', '')}", 0.85, trace, format="image",
+                      meta={"kind": "image", "prompt": prompt, "negative": st.get("negative", ""),
+                            "width": st["width"], "height": st["height"],
+                            "images": [{"file": name, "seed": img["seed"], "seconds": img["seconds"]}],
+                            "edit": st})
+
+    def solve(self, question, image, on_status=None, base=None, seed=None, steps=None, guidance=None) -> Answer:
+        from .. import imageedit
+        say = on_status or (lambda m: None)
+        say("working out the edit")
+        text, expanded = self.instruction(question)
+        trace = [("Edit instruction written by the language model:\n" if expanded else "Edit instruction:\n") + text,
+                 f"Editing with {imageedit.kontext()['name']} (keeps everything you didn't ask to change)"]
+        try:
+            img = imageedit.edit(__import__("pathlib").Path(image), text, seed=seed, steps=steps, guidance=guidance,
+                                 progress=on_status)
+        except Exception as e:
+            return Answer(f"I couldn't edit that photo: {e}", "image-edit", 0.0, trace, meta={"kind": "unknown"})
+        return self._answer(img, text, trace, image, {"question": question})
+
+    def masked(self, st: dict, image, mask, on_status=None) -> Answer:
+        """Repaint the masked area. st: {prompt, negative, model_id, strength, seed, steps, cfg, sampler, loras}."""
+        from .. import imageedit
+        trace = [f"Repainting the selected area: {st['prompt']}"]
+        try:
+            img = imageedit.inpaint(__import__("pathlib").Path(image), __import__("pathlib").Path(mask), st["prompt"],
+                                    st.get("negative", ""), model_id=st.get("model_id"),
+                                    strength=float(st.get("strength") or 0.9), seed=st.get("seed"),
+                                    steps=st.get("steps"), cfg=st.get("cfg"), sampler=st.get("sampler"),
+                                    clip_skip=st.get("clip_skip"), loras=st.get("loras"), progress=on_status)
+        except Exception as e:
+            return Answer(f"I couldn't repaint that area: {e}", "image-edit", 0.0, trace, meta={"kind": "unknown"})
+        return self._answer(img, st["prompt"], trace, image, {"question": st.get("question", "")})
+
+
+def Path_name(p) -> str:
+    return str(p).replace("\\", "/").rsplit("/", 1)[-1]
