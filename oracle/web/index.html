@@ -466,6 +466,8 @@ aside.on{transform:none}
      <label>Models &amp; engines<select data-u="models"><option value="auto">Automatic</option><option value="ask">Ask me first</option><option value="off">Off</option></select></label>
      <label>Your image models<select data-u="own"><option value="ask">Ask me first</option><option value="off">Off</option></select></label></div>
     <label class="upd-idle"><input type="checkbox" data-u="idle_only"> Only when idle (no job running, graphics card quiet)</label>
+    <div class="addrow"><input id="ghtoken" type="password" placeholder="GitHub access token (private releases)" aria-label="GitHub access token"><button class="btn" id="ghsave">Save</button></div>
+    <p class="hint">Needed only while ORACLE's GitHub repository is private: a fine-grained token with read-only access to its Contents. It stays on this computer.</p>
     <div class="addrow"><button class="btn" id="updcheck">Check now</button><button class="btn" id="updrbe" hidden>Roll back engine</button><button class="btn" id="updrba" hidden>Roll back ORACLE</button></div>
     <p class="hint" id="updprog"></p>
     <details class="updlog"><summary>Update log</summary><ul id="updlog"></ul></details></div>
@@ -1129,6 +1131,7 @@ function renderUpdates(){const box=$('#updbox');if(!box||!UPD)return;const s=UPD
    :'<p class="hint">Everything is up to date.</p>')+
   (UPD.errors&&UPD.errors.length?`<p class="hint">Couldn't check: ${esc(UPD.errors.join('; '))}</p>`:'');
  $('#updlog').innerHTML=(UPD.log||[]).map(l=>`<li>${esc(new Date(l.t*1000).toLocaleString())} — ${esc(l.msg)}</li>`).join('')||'<li>Nothing yet.</li>';
+ $('#ghtoken').placeholder=UPD.github_token?'GitHub token saved (type to replace)':'GitHub access token (private releases)';
  $('#updrbe').hidden=!UPD.can_roll_back.engine;$('#updrba').hidden=!UPD.can_roll_back.app;
  box.querySelectorAll('[data-apply]').forEach(b=>b.onclick=async()=>{b.disabled=true;const pr=$('#updprog');
   try{UPD=await sseJSON('/api/updates/apply',{id:b.dataset.apply},m=>pr.textContent=m);pr.textContent=UPD.note||'Done';renderUpdates();updBanner()}
@@ -1147,6 +1150,7 @@ async function loadUpdates(){try{UPD=await fetch('/api/updates').then(x=>x.json(
 $('#openSettings').addEventListener('click',loadUpdates);
 $$('[data-u]').forEach(el=>el.onchange=async()=>{const v=el.type==='checkbox'?el.checked:el.value;
  UPD=await jpost('/api/updates/settings',{[el.dataset.u]:v});renderUpdates();updBanner()});
+$('#ghsave').onclick=async()=>{UPD=await jpost('/api/updates/settings',{github_token:$('#ghtoken').value.trim()});$('#ghtoken').value='';toast('GitHub token saved');renderUpdates()};
 $('#updcheck').onclick=async e=>{e.target.disabled=true;const pr=$('#updprog');
  try{UPD=await sseJSON('/api/updates/check',{},m=>pr.textContent=m);pr.textContent='';renderUpdates();updBanner()}catch(err){pr.textContent=err.message}e.target.disabled=false};
 $('#updrbe').onclick=async()=>{try{const o=await jpost('/api/updates/rollback-engine');toast(o.note);loadUpdates()}catch(e){toast(e.message)}};

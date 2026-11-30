@@ -26,6 +26,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from pathlib import Path
@@ -101,8 +102,37 @@ def parse_version(v: str) -> tuple:
     return tuple(int(n) for n in nums[:4]) if nums else (0,)
 
 
+def github_token() -> str:
+    """Read-only GitHub token for a private repository's releases (Settings → Updates)."""
+    env = os.environ.get("ORACLE_GITHUB_TOKEN")
+    if env:
+        return env
+    from .imagemodels import _secrets_path
+    try:
+        return json.loads(_secrets_path().read_text()).get("github", "")
+    except Exception:
+        return ""
+
+
+def set_github_token(token: str):
+    from .imagemodels import _secrets_path
+    p = _secrets_path()
+    try:
+        data = json.loads(p.read_text())
+    except Exception:
+        data = {}
+    data["github"] = token.strip()[:300]
+    p.write_text(json.dumps(data))
+    try:
+        os.chmod(p, 0o600)
+    except OSError:
+        pass
+
+
 def _get_json(url: str, headers: dict | None = None, timeout: int = 20):
     h = {"User-Agent": "oracle-engine", "Accept": "application/json"}
+    if url.startswith(API) and github_token():
+        h["Authorization"] = f"Bearer {github_token()}"
     h.update(headers or {})
     with urllib.request.urlopen(urllib.request.Request(url, headers=h), timeout=timeout) as r:
         return json.loads(r.read())
@@ -130,8 +160,38 @@ def _asset_for(kind: str, assets: list) -> dict | None:
 
 # ---------------------------------------------------------------- checks
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+def asset_download_url(asset: dict) -> str:
+    """Where to download a release file. Public repository: its normal link. Private: ask the API with the
+    token, which answers with a short-lived signed link (fetched without the token)."""
+    tok = github_token()
+    if not tok or not asset.get("api_url"):
+        return asset["url"]
+    req = urllib.request.Request(asset["api_url"], headers={"User-Agent": "oracle-engine",
+                                                            "Accept": "application/octet-stream",
+                                                            "Authorization": f"Bearer {tok}"})
+    try:
+        urllib.request.build_opener(_NoRedirect).open(req, timeout=30)
+    except urllib.error.HTTPError as e:
+        if e.code in (301, 302, 303, 307, 308) and e.headers.get("Location"):
+            return e.headers["Location"]
+        raise
+    return asset["url"]
+
+
 def check_app() -> dict | None:
-    rel = _get_json(f"{API}{REPO}/releases/latest", {"Accept": "application/vnd.github+json"})
+    try:
+        rel = _get_json(f"{API}{REPO}/releases/latest", {"Accept": "application/vnd.github+json"})
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403, 404):
+            raise UpdateError("ORACLE's releases aren't public, so updates need a GitHub access token: add one "
+                              "under Updates (or make the repository public)" if not github_token() else
+                              "GitHub refused the access token: check that it's valid and can read this repository")
+        raise
     latest, cur = rel.get("tag_name", ""), version()
     if parse_version(latest) <= parse_version(cur):
         return None
@@ -139,7 +199,8 @@ def check_app() -> dict | None:
     a = _asset_for(kind, rel.get("assets", []))
     return {"kind": "app", "id": "app", "name": f"ORACLE {latest}", "current": cur, "latest": latest,
             "notes": (rel.get("body") or "")[:3000], "url": rel.get("html_url"), "install": kind,
-            "asset": a and {"name": a["name"], "url": a["browser_download_url"], "size": a.get("size")},
+            "asset": a and {"name": a["name"], "url": a["browser_download_url"], "api_url": a.get("url"),
+                            "size": a.get("size")},
             "can_install": bool(a) and kind not in ("source", "windows-portable")}
 
 
@@ -260,6 +321,7 @@ def status() -> dict:
     return {"version": version(), "install": install_kind(), "settings": settings(),
             "available": st.get("available") or [], "last_check": st.get("last_check"),
             "errors": st.get("errors") or [], "log": (st.get("log") or [])[:20], "staged": st.get("staged"),
+            "github_token": bool(github_token()),
             "can_roll_back": {"engine": _engine_prev().exists(), "app": bool(st.get("previous_version"))},
             "busy": _lock.locked()}
 
@@ -380,7 +442,7 @@ def stage_app(item: dict, progress=None) -> str:
     for old in _dir().glob("*"):
         if old.is_file() and old.name not in ("state.json",) and old != dest and not old.name.endswith(".part"):
             old.unlink(missing_ok=True)
-    download(a["url"], dest, progress, f"downloading {item['name']}")
+    download(asset_download_url(a), dest, progress, f"downloading {item['name']}")
     if a.get("size") and dest.stat().st_size != a["size"]:
         dest.unlink(missing_ok=True)
         raise UpdateError("the download was incomplete; it will be tried again")
@@ -443,7 +505,8 @@ def roll_back_app(progress=None) -> str:
     kind = install_kind()
     a = _asset_for(kind, rel.get("assets", []))
     item = {"name": f"ORACLE {rel.get('tag_name')}", "latest": rel.get("tag_name"), "install": kind,
-            "asset": a and {"name": a["name"], "url": a["browser_download_url"], "size": a.get("size")},
+            "asset": a and {"name": a["name"], "url": a["browser_download_url"], "api_url": a.get("url"),
+                            "size": a.get("size")},
             "can_install": bool(a) and kind not in ("source", "windows-portable")}
     note = stage_app(item, progress).replace("Downloaded", "Rolling back to")
     log(note)

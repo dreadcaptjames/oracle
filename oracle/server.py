@@ -356,6 +356,8 @@ def make_handler(oracle):
                 return self._send(400, b'{"error":"bad request"}', "application/json")
             try:
                 if self.path == "/api/updates/settings":
+                    if isinstance(body.get("github_token"), str):
+                        updates.set_github_token(body["github_token"])
                     updates.set_settings(body)
                     return self._send(200, json.dumps(updates.status()).encode(), "application/json")
                 if self.path == "/api/updates/restart":  # install the downloaded update now and reopen

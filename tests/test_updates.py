@@ -135,3 +135,25 @@ def test_app_update_is_staged_then_installed_on_close(home, monkeypatch):
 def test_settings_are_validated(home):
     s = updates.set_settings({"app": "sometimes", "models": "off", "idle_only": 0})
     assert s["app"] == "auto" and s["models"] == "off" and s["idle_only"] is False
+
+
+def test_private_releases_explain_the_token(home, monkeypatch):
+    import urllib.error
+    def nope(url, headers=None, timeout=20):
+        raise urllib.error.HTTPError(url, 404, "Not Found", {}, None)
+    monkeypatch.setattr(updates, "_get_json", nope)
+    with pytest.raises(updates.UpdateError, match="access token"):
+        updates.check_app()
+
+
+def test_token_is_sent_to_the_api_and_kept_private(home, monkeypatch):
+    updates.set_github_token("ghp_example")
+    sent = {}
+    class R:
+        def __enter__(self): return self
+        def __exit__(self, *a): pass
+        def read(self): return b"{}"
+    monkeypatch.setattr(updates.urllib.request, "urlopen", lambda req, timeout=20: sent.update(req.headers) or R())
+    updates._get_json(updates.API + "x/y/releases/latest")
+    assert sent.get("Authorization") == "Bearer ghp_example"
+    assert updates.status()["github_token"] is True and "ghp_example" not in json.dumps(updates.status())
