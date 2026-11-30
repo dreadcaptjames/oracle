@@ -197,6 +197,10 @@ class Oracle:
         if images and re.search(r"\b(animate|bring (it|this|them) to life|make (it|this) (move|come alive)|"
                                 r"(turn|make) (it|this) into a (video|clip|animation)|video|clip)\b", q, re.I):
             return done(self._video(q, on_status, init_image=str(images[0]["path"])))
+        from .graphics import wants_graphic
+        if images and wants_graphic(q):  # "make a thumbnail from this photo"
+            from .solvers.graphic import GraphicSolver
+            return done(GraphicSolver(self.llm).solve(q, on_status=on_status, background=str(images[0]["path"])))
         from .solvers.image import wants_edit
         if images and wants_edit(q):
             return done(self._edit(q, on_status, str(images[0]["path"])))
@@ -264,6 +268,24 @@ class Oracle:
             from .solvers.image import ImageSolver
             last = imagegen.images_dir() / Path(str(meta["images"][-1].get("file", ""))).name
             base = meta.get("settings")  # keep the model, sampler, LoRAs… of the earlier picture
+            g = meta.get("graphic")
+            if g and not f.again:  # a thumbnail/poster: change its text and layout without repainting
+                import re as _re
+                if _re.search(r"\b(text|title|headline|words?|font|style|bigger|smaller|larger|move|left|right|top|"
+                              r"bottom|cent(er|re)|badge|subtext|caption|say|says|colou?r|darker|brighter|letters?)\b",
+                              f.standalone, _re.I):
+                    from . import graphics
+                    from .solvers.graphic import GraphicSolver
+                    solver = GraphicSolver(self.llm)
+                    spec = solver.retext(g, f.standalone)
+                    bg = imagegen.images_dir() / Path(str(g.get("background", ""))).name
+                    if bg.is_file():
+                        out = imagegen.images_dir() / f"oracle-graphic-{graphics.stamp()}.png"
+                        try:
+                            used = graphics.render(bg, spec, out)
+                        except Exception as e:
+                            return Answer(f"I couldn't re-set the text: {e}", "graphic", 0.0, [], meta={"kind": "unknown"})
+                        return solver.answer(out, bg, used, ["Re-set the text on the same picture."])
             if f.again or not last.is_file():
                 return self._image(f.standalone, on_status, base=base)
             from .solvers.image import wants_edit
@@ -312,6 +334,10 @@ class Oracle:
         if wants_music(question) and getattr(self, "images", True):
             from .solvers.music import MusicSolver
             return MusicSolver(self.llm).solve(question, on_status=on_status)
+        from .graphics import wants_graphic
+        if wants_graphic(question) and getattr(self, "images", True):
+            from .solvers.graphic import GraphicSolver
+            return GraphicSolver(self.llm).solve(question, on_status=on_status)
         from .solvers.image import wants_image
         if wants_image(question) and getattr(self, "images", True):
             return self._image(question, on_status)

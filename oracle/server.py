@@ -138,6 +138,8 @@ def make_handler(oracle):
                 return self._send(202, b"{}", "application/json")
             if self.path.startswith("/api/design/"):
                 return self._design_api()
+            if self.path == "/api/graphic/render":  # re-set the text on a graphic (no repainting)
+                return self._graphic_render()
             if self.path in ("/api/image/edit", "/api/image/mask", "/api/video/plan", "/api/video/render",
                              "/api/video/export", "/api/video/models/default"):
                 return self._media_api()
@@ -299,6 +301,21 @@ def make_handler(oracle):
                 webbrowser.open(src.as_uri())
                 return self._send(200, json.dumps({"path": str(src)}).encode(), "application/json")
             self._send(404, b"not found", "text/plain")
+
+        def _graphic_render(self):
+            from . import graphics, imagegen
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                spec = dict(json.loads(self.rfile.read(min(n, 100_000))).get("graphic") or {})
+                bg = imagegen.images_dir() / Path(str(spec.get("background", ""))).name
+                if not re.fullmatch(r"graphic-bg-[\w.-]+\.png", bg.name) or not bg.is_file():
+                    return self._send(404, b'{"error":"the background is no longer available"}', "application/json")
+                out = imagegen.images_dir() / f"oracle-graphic-{graphics.stamp()}-{int(__import__('time').time() * 1000) % 100000}.png"
+                used = graphics.render(bg, spec, out)
+                used["background"] = bg.name
+            except Exception as e:
+                return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+            self._send(200, json.dumps({"file": out.name, "graphic": used}).encode(), "application/json")
 
         def _source_image(self, ref):
             """A picture ORACLE painted (file name) or one the user attached (upload id)."""
@@ -527,6 +544,15 @@ def make_handler(oracle):
                 dest_dir.mkdir(parents=True, exist_ok=True)
                 dest = dest_dir / name
                 shutil.copy2(src, dest)
+                if name.startswith("oracle-graphic-"):  # thumbnails: also a JPG under YouTube's 2 MB limit
+                    from PIL import Image
+                    im = Image.open(src).convert("RGB")
+                    jpg = dest.with_suffix(".jpg")
+                    for q in (95, 90, 85, 80, 70):
+                        im.save(jpg, quality=q, optimize=True, progressive=True)
+                        if jpg.stat().st_size < 2 * 2**20:
+                            break
+                    dest = jpg
                 return self._send(200, json.dumps({"path": str(dest)}).encode(), "application/json")
             if self.path == "/api/image/open":
                 webbrowser.open(src.as_uri())

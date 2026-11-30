@@ -54,6 +54,19 @@ if len(sys.argv) >= 2 and sys.argv[1] == "--oracle-selftest":
     except Exception as e:
         r["tinysoundfont"] = f"failed: {e}"
         ok = False
+    try:  # graphics: bundled fonts and the text renderer must work inside the packaged app
+        import tempfile
+        from pathlib import Path
+        from PIL import Image
+        from oracle import graphics
+        d = Path(tempfile.mkdtemp())
+        Image.new("RGB", (1344, 768), (40, 60, 120)).save(d / "bg.png")
+        graphics.render(d / "bg.png", {"format": "youtube", "headline": "Self test", "style": "comic"}, d / "t.png")
+        r["graphics"] = "ok" if Image.open(d / "t.png").size == (1280, 720) else "wrong size"
+        ok = ok and r["graphics"] == "ok"
+    except Exception as e:
+        r["graphics"] = f"failed: {e}"
+        ok = False
     out = os.environ.get("ORACLE_SELFTEST_OUT")
     if out:
         with open(out, "w") as f:

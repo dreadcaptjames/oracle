@@ -331,3 +331,17 @@ Under the question box, choose how hard ORACLE works (also **Alt+1 / 2 / 3**, or
 | Designs | 1 check | up to 2 repair rounds | up to 3 |
 
 Answers show **▲ think harder** / **☄ go all in** to re-ask at the next level. Extra models download the first time they're used.
+
+## Thumbnails, posters and other graphics with text
+
+Ask for a *YouTube thumbnail*, *poster*, *album/podcast cover*, *banner*, *Instagram post* or *story* (or any picture "that says …"). Image models can't spell, so ORACLE paints the picture **without** text, leaving room on one side, then sets the type itself:
+
+- the right canvas: 1280×720 thumbnails, 1080×1080 posts, 1080×1920 stories, 2:3 posters, 3:1 banners, square covers;
+- a short, punchy headline (your exact words if you quote them) as large as the space allows, on balanced lines;
+- placed on the calm side of the picture, away from the subject and out of YouTube's timestamp corner;
+- a style that fits the topic: bold condensed (classic), punchy yellow, boxed highlight, clean, comic, gaming neon, horror, elegant serif, retro script, marker. Each has an outline, shadow or glow and a soft darkening behind the text so it reads on anything;
+- one accent word, an optional badge ("NEW", "PART 2") and a second line.
+
+**Aa edit text** on the result changes the words, style, position, size and darkening instantly, without repainting. Follow-ups work too ("make the text bigger", "say SECRET REVEALED instead"). Attach a photo and ask for a thumbnail to use your own picture. **save** also writes a JPG under YouTube's 2 MB limit.
+
+Fonts are bundled (SIL Open Font License / Apache 2.0; licences in `oracle/fonts/`).

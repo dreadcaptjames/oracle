@@ -25,12 +25,13 @@ GTK_IMPORTS = ["gi", "gi.repository.Gtk", "gi.repository.Gdk", "gi.repository.GL
 a = Analysis(
     [os.path.join(SPECPATH, "launch.py")],
     pathex=[ROOT],
-    datas=[(os.path.join(ROOT, "oracle", "web", "index.html"), "oracle/web")]
+    datas=[(os.path.join(ROOT, "oracle", "web", "index.html"), "oracle/web"),
+           (os.path.join(ROOT, "oracle", "fonts"), "oracle/fonts")]
           + ([] if sys.platform.startswith("linux") else collect_data_files("imageio_ffmpeg", subdir="binaries")),
-    hiddenimports=collect_submodules("oracle") + ["webview", "tinysoundfont", "pypdf"] + ([] if LINUX else ["imageio_ffmpeg"]) + GTK_IMPORTS + STDLIB,
+    hiddenimports=collect_submodules("oracle") + ["webview", "tinysoundfont", "pypdf", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont", "PIL.ImageFilter", "PIL.ImageStat"] + ([] if LINUX else ["imageio_ffmpeg"]) + GTK_IMPORTS + STDLIB,
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "numpy.testing", "test", "idlelib"]
              # Linux: Qt isn't used (system WebKitGTK is); ffmpeg comes from the system package
-             + (["PyQt5", "PyQt6", "PySide2", "PySide6", "qtpy", "imageio_ffmpeg", "PIL", "cryptography"] if LINUX else []),
+             + (["PyQt5", "PyQt6", "PySide2", "PySide6", "qtpy", "imageio_ffmpeg", "cryptography"] if LINUX else []),
     hooksconfig={"gi": {"module-versions": {"Gtk": "3.0", "WebKit2": "4.1"}, "icons": [], "themes": [], "languages": []}},
 )
 if LINUX:

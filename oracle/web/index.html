@@ -840,7 +840,7 @@ function fillImage(d,r){
  slot.innerHTML=`<div class="gallery ${m.images.length===1&&!d._painting?'one':''}" style="--ar:${ar}">${figs}${d._painting?
    `<div class="painting" style="aspect-ratio:${m.width}/${m.height}"><span>${esc(d._painting)}</span></div>`.repeat(d._pending||1):''}</div>
   <p class="prompt-line"><b>Prompt</b> ${esc(m.prompt)}</p>
-  <div class="dtools">${m.edit?'':`<button class="btn vary"${d._painting?' disabled':''}>✧ 2 variations</button>`}
+  <div class="dtools">${m.graphic?'<button class="btn gtext">Aa edit text</button>':m.edit?'':`<button class="btn vary"${d._painting?' disabled':''}>✧ 2 variations</button>`}
    <span class="hint">${m.width}×${m.height} · ${m.images.length} image${m.images.length>1?'s':''}</span></div>`;
  slot.querySelectorAll('img').forEach(im=>im.onclick=()=>lightbox(im.src));
  slot.querySelectorAll('figcaption button').forEach(b=>b.onclick=async()=>{
@@ -850,7 +850,29 @@ function fillImage(d,r){
   const o=await fetch('/api/image/'+b.dataset.act,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:b.dataset.f})}).then(x=>x.json());
   if(b.dataset.act==='save'){b.textContent='saved ✓';toast('Saved to '+o.path)}});
  d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(m.prompt);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy prompt',1200)};
- const vb=slot.querySelector('.vary');if(vb)vb.onclick=()=>vary(d,r,2)}
+ const vb=slot.querySelector('.vary');if(vb)vb.onclick=()=>vary(d,r,2);
+ const gt=slot.querySelector('.gtext');if(gt)gt.onclick=()=>textPanel(d,r)}
+const GSTYLES=[['bold','Bold (classic thumbnail)'],['punch','Punchy yellow'],['boxed','Boxed highlight'],['clean','Clean & modern'],
+ ['comic','Comic / fun'],['gaming','Gaming / tech (neon)'],['horror','Horror'],['elegant','Elegant serif'],['script','Retro script'],['marker','Hand-written marker']];
+function textPanel(d,r){
+ const old=d.querySelector('.gpanel');if(old){old.remove();return}
+ const g=r.meta.graphic,box=document.createElement('div');box.className='studio gpanel';
+ const opt=(list,v)=>list.map(([k,n])=>`<option value="${k}"${k===v?' selected':''}>${n}</option>`).join('');
+ box.innerHTML=`<label>Headline<input data-k="headline" value="${esc(g.headline||'')}"></label>
+  <div class="row"><label>Accent word<input data-k="emphasis" value="${esc(g.emphasis||'')}"></label>
+   <label>Second line<input data-k="subtext" value="${esc(g.subtext||'')}"></label>
+   <label>Badge<input data-k="badge" value="${esc(g.badge||'')}" placeholder="NEW, PART 2…"></label></div>
+  <div class="row"><label>Style<select data-k="style">${opt(GSTYLES,g.style)}</select></label>
+   <label>Position<select data-k="position">${opt([['auto','Automatic'],['left','Left'],['right','Right'],['top','Top'],['bottom','Bottom'],['center','Center']],g.position)}</select></label>
+   <label>Text size<input data-k="size" type="range" min="0.6" max="1.3" step="0.05" value="${g.size||1}"></label>
+   <label>Darken behind text<input data-k="scrim" type="range" min="0" max="0.9" step="0.05" value="${g.scrim??0.55}"></label></div>
+  <div class="dtools"><button class="btn apply">Aa Apply</button><span class="hint">Only the text is re-set; the picture stays.</span></div>`;
+ d.querySelector('.img-slot').append(box);
+ const f=k=>box.querySelector(`[data-k="${k}"]`);
+ box.querySelector('.apply').onclick=async()=>{const spec=Object.assign({},g);
+  for(const k of ['headline','emphasis','subtext','badge','style','position'])spec[k]=f(k).value;spec.size=+f('size').value;spec.scrim=+f('scrim').value;
+  try{const o=await jpost('/api/graphic/render',{graphic:spec});r.meta.graphic=o.graphic;r.meta.images.push({file:o.file,seed:null,seconds:0});
+   r.answer=o.graphic.headline;fillImage(d,r);updateHist(r);textPanel(d,r)}catch(e){toast('Couldn\'t set the text: '+e.message)}}}
 async function vary(d,r,n){
  if(busy)return;setBusy(true);document.body.classList.add('thinking');d._pending=n;
  for(let k=0;k<n;k++){d._painting='painting…';d._pending=n-k;fillImage(d,r);
