@@ -21,7 +21,9 @@ class GraphicSolver:
         w, h, label, paint = graphics.FORMATS[spec["format"]]
         trace = [f"Format: {label}, {w}×{h}",
                  ("Planned by the language model" if spec["expanded"] else "Planned from your request")
-                 + f": headline “{spec['headline']}”, style {graphics.STYLES[spec['style']]['label']}"]
+                 + f": headline “{spec['headline']}”, "
+                 + (f"theme {spec['theme'].get('name', '')} ({spec['theme'].get('font')})" if spec.get("theme")
+                    else f"style {graphics.STYLES[spec['style']]['label']}")]
         stamp = graphics.stamp()
         try:
             if background:
@@ -49,7 +51,8 @@ class GraphicSolver:
     @staticmethod
     def answer(out: Path, bg: Path, spec: dict, trace: list) -> Answer:
         w, h = graphics.FORMATS[spec["format"]][:2]
-        return Answer(spec["headline"], f"graphic:{spec['style']}", 0.9, trace, format="image",
+        look = (spec.get("theme") or {}).get("name") or spec["style"]
+        return Answer(spec["headline"], f"graphic:{look}", 0.9, trace, format="image",
                       meta={"kind": "image", "prompt": spec.get("image_prompt", ""), "negative": "", "width": w,
                             "height": h, "images": [{"file": out.name, "seed": None, "seconds": 0}],
                             "graphic": dict(spec, background=bg.name)})
@@ -59,6 +62,10 @@ class GraphicSolver:
         import json
         import re
         spec = dict(graphic)
+        from .. import themes
+        game = themes.match_game(instruction)  # "use the Halo style", "make it look like Fallout"
+        if game:
+            spec["theme"] = game
         if self.llm is not None and self.llm.available():
             try:
                 raw = self.llm.generate(
@@ -73,8 +80,9 @@ class GraphicSolver:
                 for k in ("headline", "emphasis", "subtext", "badge"):
                     if isinstance(data.get(k), str):
                         spec[k] = data[k]
-                if data.get("style") in graphics.STYLES:
+                if data.get("style") in graphics.STYLES and data.get("style") != graphic.get("style") and not game:
                     spec["style"] = data["style"]
+                    spec.pop("theme", None)  # a built-in style replaces the theme
                 if data.get("position") in graphics.POSITIONS:
                     spec["position"] = data["position"]
                 for k in ("size", "scrim"):
@@ -84,6 +92,10 @@ class GraphicSolver:
             except Exception:
                 pass
         q = instruction.lower()
+        from .. import themes
+        game = themes.match_game(instruction)
+        if game:
+            spec["theme"] = game
         exact = graphics.quoted_text(instruction)
         if exact:
             spec["headline"] = exact

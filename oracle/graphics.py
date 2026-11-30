@@ -179,9 +179,11 @@ def _lines_options(words: list, max_lines: int = 3) -> list:
     return opts
 
 
-def fit_headline(text: str, font_file: str, box: tuple, tracking: float = 0.0, max_size: int = 400) -> dict:
-    """Largest size and line breaks that fill the box. Returns {size, lines, widths, line_h, height}."""
+def fit_headline(text: str, font_file, box: tuple, tracking: float = 0.0, max_size: int = 400) -> dict:
+    """Largest size and line breaks that fill the box. Returns {size, lines, widths, line_h, height}.
+    font_file: a path, or a function size -> font."""
     _, ImageDraw, _, ImageFont, _ = _pil()
+    mk = font_file if callable(font_file) else (lambda sz: ImageFont.truetype(font_file, sz))
     bw, bh = box[2] - box[0], box[3] - box[1]
     words = text.split()
     if not words:
@@ -191,7 +193,7 @@ def fit_headline(text: str, font_file: str, box: tuple, tracking: float = 0.0, m
         lo, hi = 8, max_size
         while lo < hi:  # binary search the size
             mid = (lo + hi + 1) // 2
-            f = ImageFont.truetype(font_file, mid)
+            f = mk(mid)
             widths = [_line_width(f, ln, mid * tracking) for ln in lines]
             asc, desc = f.getmetrics()
             line_h = round((asc + desc) * 0.92)
@@ -199,7 +201,7 @@ def fit_headline(text: str, font_file: str, box: tuple, tracking: float = 0.0, m
                 lo = mid
             else:
                 hi = mid - 1
-        f = ImageFont.truetype(font_file, lo)
+        f = mk(lo)
         widths = [_line_width(f, ln, lo * tracking) for ln in lines]
         asc, desc = f.getmetrics()
         line_h = round((asc + desc) * 0.92)
@@ -288,7 +290,9 @@ def render(background: Path, spec: dict, out: Path) -> dict:
     Image, ImageDraw, ImageFilter, ImageFont, _ = _pil()
     fmt = spec.get("format") if spec.get("format") in FORMATS else "youtube"
     W, H = FORMATS[fmt][:2]
-    style = dict(STYLES.get(spec.get("style"), STYLES["bold"]))
+    style, fpath, fweight = resolve_style(spec)
+    from .typefaces import make_font
+    mk = lambda sz: make_font(fpath, sz, fweight)
     img = cover_fit(Image.open(background).convert("RGB"), W, H)
     position = choose_position(img, fmt, spec.get("position", "auto"))
     headline = re.sub(r"\s+", " ", str(spec.get("headline", "")).strip())[:120]
@@ -300,9 +304,8 @@ def render(background: Path, spec: dict, out: Path) -> dict:
     sub = re.sub(r"\s+", " ", str(spec.get("subtext") or "").strip())[:90]
     sub_h = round((box[3] - box[1]) * 0.16) if sub else 0
     head_box = (box[0], box[1], box[2], box[3] - (sub_h + round(H * 0.02) if sub else 0))
-    fpath = font_path(style["font"])
     tracking = style.get("tracking", 0.0)
-    fit = fit_headline(headline, fpath, head_box, tracking, max_size=round(H * 0.42))
+    fit = fit_headline(headline, mk, head_box, tracking, max_size=round(H * 0.42))
     if fit["height"] < (head_box[3] - head_box[1]):  # keep the subtext tucked under the headline
         slack = (head_box[3] - head_box[1]) - fit["height"]
         if position == "bottom":
@@ -314,12 +317,12 @@ def render(background: Path, spec: dict, out: Path) -> dict:
     if scrim > 0:
         img = _scrim(img, position, max(0.0, min(scrim, 0.9)))
     size = fit["size"]
-    font = ImageFont.truetype(fpath, size)
+    font = mk(size)
     lines, align = _layout(dict(spec, position=position), fit, head_box)
     stroke_w = round(size * style["stroke_w"]) if style.get("stroke") else 0
     tracking_px = size * tracking
     luma = _region_luma(img, head_box)
-    fill = spec.get("fill") or style["fill"]
+    fill = spec.get("fill") or (style.get("box_text") if style["effect"] == "box" and style.get("box_text") else style["fill"])
     accent = spec.get("accent") or style["accent"]
     if accent == "auto":
         accent = "#ffd400" if luma < 0.6 else "#e11d2e"
@@ -373,11 +376,16 @@ def render(background: Path, spec: dict, out: Path) -> dict:
     layer = Image.alpha_composite(layer, text)
     # subtext: a smaller line in the same family, under the headline
     if sub:
-        sf_path = font_path("bebas" if style["font"] in ("anton", "archivo", "bangers", "russo", "marker") else style["font"])
+        if style.get("_theme"):
+            sf_path, sf_weight = fpath, fweight
+        else:
+            sf_path, sf_weight = font_path("bebas" if style["font"] in ("anton", "archivo", "bangers", "russo", "marker")
+                                           else style["font"]), None
+        smk = lambda sz: make_font(sf_path, sz, sf_weight)
         sbox = (box[0], head_box[3] + round(H * 0.015), box[2], head_box[3] + round(H * 0.015) + sub_h)
-        sfit = fit_headline(sub.upper() if style["upper"] else sub, sf_path, sbox, 0.04,
+        sfit = fit_headline(sub.upper() if style["upper"] else sub, smk, sbox, 0.04,
                             max_size=max(10, round(size * 0.42)))
-        sfont = ImageFont.truetype(sf_path, sfit["size"])
+        sfont = smk(sfit["size"])
         sd = ImageDraw.Draw(layer)
         for i, (ln, lw) in enumerate(zip(sfit["lines"][:1], sfit["widths"][:1])):
             x = sbox[0] if align == "left" else sbox[2] - lw if align == "right" else sbox[0] + (sbox[2] - sbox[0] - lw) // 2
@@ -389,11 +397,33 @@ def render(background: Path, spec: dict, out: Path) -> dict:
     out_img = Image.alpha_composite(img.convert("RGBA"), layer)
     badge = re.sub(r"\s+", " ", str(spec.get("badge") or "").strip())[:24]
     if badge:
-        out_img = _badge(out_img, badge, position, accent if style["effect"] != "box" else style["accent"])
+        out_img = _badge(out_img, badge, position, style.get("badge_color") or
+                         (accent if style["effect"] != "box" else style.get("box", accent)))
     out_img.convert("RGB").save(out, optimize=True)
     used = dict(spec, format=fmt, style=spec.get("style") if spec.get("style") in STYLES else "bold",
+                font_used=Path(fpath).stem,
                 position=position, headline=str(spec.get("headline", "")), size=scale, scrim=scrim)
     return used
+
+
+def resolve_style(spec: dict) -> tuple:
+    """(style, font path, weight) from a theme (spec['theme']) or a built-in style preset."""
+    from . import themes, typefaces
+    t = spec.get("theme")
+    if isinstance(t, dict) and t.get("font"):
+        st = themes.clean(t)
+        path, weight = typefaces.find(st["font"], st.get("prefer"))
+        if path:
+            if st.get("prefer"):  # the real logo font, if you have it, is used as-is
+                real, _ = typefaces.find(None, st["prefer"])
+                weight = None if real == path else st.get("weight") or weight
+            else:
+                weight = st.get("weight") or weight
+            st["_theme"] = True
+            st["font_name"] = st["font"]
+            return st, path, weight
+    st = dict(STYLES.get(spec.get("style"), STYLES["bold"]))
+    return st, font_path(st["font"]), None
 
 
 def _badge(img, text, position, color):
@@ -512,6 +542,13 @@ def plan(question: str, llm=None, fmt: str | None = None) -> dict:
             pass
     if exact:
         spec["headline"] = exact  # the user's words, exactly
+    from . import themes
+    theme = themes.match_game(question)
+    if theme is None and llm is not None:
+        from .typefaces import catalog_text
+        theme = themes.design(question, llm, catalog_text())
+    if theme:
+        spec["theme"] = theme
     if not spec["headline"]:
         words = re.sub(r"^\s*(make|create|design|generate|give me|draw)\s+(me\s+)?(an?\s+)?", "", question, flags=re.I)
         words = re.sub(_GRAPHIC.pattern, "", words, flags=re.I)

@@ -66,6 +66,15 @@ def make_handler(oracle):
             if self.path == "/api/clipboard":  # right-click Paste in the desktop window
                 from . import clipboard
                 return self._send(200, json.dumps({"text": clipboard.read_text()[:1_000_000]}).encode(), "application/json")
+            if self.path == "/api/fonts":
+                from . import typefaces
+                try:
+                    names = sorted({k for k in typefaces.installed()})  # normalised; for counting only
+                except Exception:
+                    names = []
+                return self._send(200, json.dumps({"catalog": sorted(typefaces.catalog()), "user": typefaces.user_fonts(),
+                                                   "installed": len(names), "folder": str(typefaces.user_dir())}).encode(),
+                                  "application/json")
             if self.path == "/api/video/models":
                 from . import videogen
                 return self._send(200, json.dumps(videogen.listing()).encode(), "application/json")
@@ -138,6 +147,33 @@ def make_handler(oracle):
                 return self._send(202, b"{}", "application/json")
             if self.path.startswith("/api/design/"):
                 return self._design_api()
+            if self.path == "/api/fonts/upload":  # a .ttf/.otf picked in the window
+                from urllib.parse import unquote
+                from . import attachments as att, typefaces
+                n = int(self.headers.get("Content-Length", 0))
+                if n > 60 * 2**20:
+                    return self._send(413, b'{"error":"too large for a font"}', "application/json")
+                name = att.safe_name(unquote(self.headers.get("X-Filename", "font.ttf")))
+                tmp = typefaces.user_dir() / f".upload-{name}"
+                tmp.write_bytes(self.rfile.read(n))
+                try:
+                    out = typefaces.add_user_font(tmp, name)
+                except Exception as e:
+                    tmp.unlink(missing_ok=True)
+                    return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                return self._send(200, json.dumps(out).encode(), "application/json")
+            if self.path in ("/api/fonts/open", "/api/fonts/remove"):
+                from . import typefaces
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(min(n, 10_000)) or b"{}")
+                if self.path == "/api/fonts/open":
+                    webbrowser.open(typefaces.user_dir().as_uri())
+                else:
+                    p = typefaces.user_dir() / Path(str(body.get("file", ""))).name
+                    if p.suffix.lower() in typefaces.FONT_EXT and p.is_file():
+                        p.unlink()
+                        typefaces.installed(refresh=True)
+                return self._send(200, b'{"ok":true}', "application/json")
             if self.path == "/api/graphic/render":  # re-set the text on a graphic (no repainting)
                 return self._graphic_render()
             if self.path in ("/api/image/edit", "/api/image/mask", "/api/video/plan", "/api/video/render",

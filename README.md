@@ -345,3 +345,7 @@ Ask for a *YouTube thumbnail*, *poster*, *album/podcast cover*, *banner*, *Insta
 **Aa edit text** on the result changes the words, style, position, size and darkening instantly, without repainting. Follow-ups work too ("make the text bigger", "say SECRET REVEALED instead"). Attach a photo and ask for a thumbnail to use your own picture. **save** also writes a JPG under YouTube's 2 MB limit.
 
 Fonts are bundled (SIL Open Font License / Apache 2.0; licences in `oracle/fonts/`).
+
+### Text that matches the topic
+
+The type adapts to what the graphic is about. Name a game and ORACLE uses its look: over 60 franchises are built in (Assassin's Creed, No Man's Sky, Helldivers 2, Elden Ring, Halo, Cyberpunk 2077, Fallout, Fortnite, Minecraft, Valorant, Red Dead, Zelda, Pokémon, Diablo, Warcraft…). Official logo fonts are licensed, so ORACLE recreates each look with free look-alike fonts, colours and effects. If you own a game's real font (or a fan-made one), add it in ⚙ Settings → **Fonts**; ORACLE then uses it for that game. For anything else, the language model designs a theme for the topic from a catalogue of about 150 free display fonts (fantasy, sci-fi, military, horror, pixel, western, script…), downloaded the first time each is used. Any font installed on your computer can be used by name in **Aa edit text**, along with text and accent colours.

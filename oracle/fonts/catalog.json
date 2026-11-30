@@ -1,0 +1,896 @@
+{
+"Cinzel": {
+"path": "ofl/cinzel/Cinzel[wght].ttf",
+"category": "SERIF",
+"wght": 800,
+"tags": "classical Roman capitals, Trajan-like; epic, historical, fantasy, cinematic titles"
+},
+"Cinzel Decorative": {
+"path": "ofl/cinzeldecorative/CinzelDecorative-Bold.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "ornate Roman capitals with swashes; high fantasy, mythic, Greek/Roman epic"
+},
+"Cormorant SC": {
+"path": "ofl/cormorantsc/CormorantSC-Bold.ttf",
+"category": "SERIF",
+"wght": null,
+"tags": "elegant high-contrast small caps; regal, fantasy, Zelda/Hollow Knight-like serif"
+},
+"Cormorant Garamond": {
+"path": "ofl/cormorantgaramond/CormorantGaramond[wght].ttf",
+"category": "SERIF",
+"wght": 700.0,
+"tags": "refined Garamond serif; literary, luxury, calm"
+},
+"Playfair Display": {
+"path": "ofl/playfairdisplay/PlayfairDisplay[wght].ttf",
+"category": "SERIF",
+"wght": 800,
+"tags": "high-contrast didone serif; editorial, fashion, luxury"
+},
+"Marcellus SC": {
+"path": "ofl/marcellussc/MarcellusSC-Regular.ttf",
+"category": "SERIF",
+"wght": null,
+"tags": "flared classical small caps; MMO fantasy, League/WoW-like gold titles"
+},
+"IM Fell English SC": {
+"path": "ofl/imfellenglishsc/IMFeENsc28P.ttf",
+"category": "SERIF",
+"wght": null,
+"tags": "antique printed small caps; old books, wizardry, Victorian"
+},
+"UnifrakturMaguntia": {
+"path": "ofl/unifrakturmaguntia/UnifrakturMaguntia-Book.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "blackletter fraktur; gothic, medieval, metal"
+},
+"Pirata One": {
+"path": "ofl/pirataone/PirataOne-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "pirate blackletter; pirates, Sea of Thieves, Norse"
+},
+"MedievalSharp": {
+"path": "ofl/medievalsharp/MedievalSharp.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "medieval hand-lettered; RPG, taverns"
+},
+"Uncial Antiqua": {
+"path": "ofl/uncialantiqua/UncialAntiqua-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "Celtic uncial; Norse, Celtic, druids, Valheim"
+},
+"Almendra Display": {
+"path": "ofl/almendradisplay/AlmendraDisplay-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "calligraphic fantasy; Witcher-like, dark fantasy"
+},
+"Metamorphous": {
+"path": "ofl/metamorphous/Metamorphous-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "ornate gothic-roman; dark fantasy, Witcher, Diablo"
+},
+"Grenze Gotisch": {
+"path": "ofl/grenzegotisch/GrenzeGotisch[wght].ttf",
+"category": "DISPLAY",
+"wght": 800,
+"tags": "condensed gothic; dark fantasy, horror, Diablo, Bloodborne"
+},
+"Spectral SC": {
+"path": "ofl/spectralsc/SpectralSC-ExtraBold.ttf",
+"category": "SERIF",
+"wght": null,
+"tags": "crisp serif small caps; documentary, literary"
+},
+"Federant": {
+"path": "ofl/federant/Federant-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "art-nouveau display; steampunk, BioShock-like"
+},
+"Old Standard TT": {
+"path": "ofl/oldstandardtt/OldStandard-Bold.ttf",
+"category": "SERIF",
+"wght": null,
+"tags": "19th-century serif; western, newspaper, Victorian"
+},
+"Orbitron": {
+"path": "ofl/orbitron/Orbitron[wght].ttf",
+"category": "SANS_SERIF",
+"wght": 800,
+"tags": "geometric square sci-fi; space, futuristic, Mass Effect, Halo-like"
+},
+"Audiowide": {
+"path": "ofl/audiowide/Audiowide-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "rounded techno; racing, synthwave, arcade sci-fi"
+},
+"Michroma": {
+"path": "ofl/michroma/Michroma-Regular.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "extended square sans; Halo/Warframe-like sci-fi, space programs"
+},
+"Exo 2": {
+"path": "ofl/exo2/Exo2[wght].ttf",
+"category": "SANS_SERIF",
+"wght": 800,
+"tags": "techy geometric sans; sci-fi UI, Subnautica, Factorio"
+},
+"Oxanium": {
+"path": "ofl/oxanium/Oxanium[wght].ttf",
+"category": "DISPLAY",
+"wght": 800.0,
+"tags": "angular cyber sans; cyberpunk, esports"
+},
+"Rajdhani": {
+"path": "ofl/rajdhani/Rajdhani-Bold.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "squared condensed sans; tech, Apex-like UI"
+},
+"Chakra Petch": {
+"path": "ofl/chakrapetch/ChakraPetch-Bold.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "cut-corner techno sans; cyberpunk 2077-like, mecha"
+},
+"Aldrich": {
+"path": "ofl/aldrich/Aldrich-Regular.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "blocky tech sans; military sci-fi"
+},
+"Electrolize": {
+"path": "ofl/electrolize/Electrolize-Regular.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "technical sans; Elite Dangerous-like HUD"
+},
+"Quantico": {
+"path": "ofl/quantico/Quantico-Bold.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "military-tech sans; tactical shooters"
+},
+"Share Tech Mono": {
+"path": "ofl/sharetechmono/ShareTechMono-Regular.ttf",
+"category": "MONOSPACE",
+"wght": null,
+"tags": "monospaced terminal; Fallout terminals, hacking, retro computers"
+},
+"Syncopate": {
+"path": "apache/syncopate/Syncopate-Bold.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "ultra-wide geometric caps, letterspaced; No Man's Sky / Death Stranding-like space minimalism"
+},
+"Zen Dots": {
+"path": "ofl/zendots/ZenDots-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "bubbly futuristic; synthwave, kids sci-fi"
+},
+"Turret Road": {
+"path": "ofl/turretroad/TurretRoad-ExtraBold.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "thin futuristic; cyber, minimal sci-fi"
+},
+"Major Mono Display": {
+"path": "ofl/majormonodisplay/MajorMonoDisplay-Regular.ttf",
+"category": "MONOSPACE",
+"wght": null,
+"tags": "quirky mono caps; glitch art, indie"
+},
+"Tektur": {
+"path": "ofl/tektur/Tektur[wdth,wght].ttf",
+"category": "SANS_SERIF",
+"wght": 800,
+"tags": "angular sci-fi; esports, robotics"
+},
+"Space Grotesk": {
+"path": "ofl/spacegrotesk/SpaceGrotesk[wght].ttf",
+"category": "SANS_SERIF",
+"wght": 700.0,
+"tags": "modern grotesk; tech, startups, clean space"
+},
+"Jura": {
+"path": "ofl/jura/Jura[wght].ttf",
+"category": "SANS_SERIF",
+"wght": 700.0,
+"tags": "light technical sans; sci-fi UI"
+},
+"Bai Jamjuree": {
+"path": "ofl/baijamjuree/BaiJamjuree-Bold.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "modern tech sans; Rocket League-like, sports tech"
+},
+"Saira": {
+"path": "ofl/saira/Saira[wdth,wght].ttf",
+"category": "SANS_SERIF",
+"wght": 800,
+"tags": "wide versatile tech sans; racing, esports"
+},
+"Titillium Web": {
+"path": "ofl/titilliumweb/TitilliumWeb-Bold.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "technical sans; engineering, Factorio"
+},
+"Krona One": {
+"path": "ofl/kronaone/KronaOne-Regular.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "wide bold sans; modern sci-fi, music"
+},
+"Goldman": {
+"path": "ofl/goldman/Goldman-Bold.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "heavy tech display; arcade, racing"
+},
+"Nova Square": {
+"path": "ofl/novasquare/NovaSquare.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "square retro-future; 80s sci-fi"
+},
+"Iceland": {
+"path": "ofl/iceland/Iceland-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "narrow digital; HUD, cold sci-fi"
+},
+"Gruppo": {
+"path": "ofl/gruppo/Gruppo-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "ultra-light wide caps; elegant space, minimal"
+},
+"Black Ops One": {
+"path": "ofl/blackopsone/BlackOpsOne-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "military stencil-ish block; Call of Duty, war, tactical"
+},
+"Saira Stencil One": {
+"path": "ofl/sairastencilone/SairaStencilOne-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "stencil sans; Helldivers/Battlefield, military crates"
+},
+"Allerta Stencil": {
+"path": "ofl/allertastencil/AllertaStencil-Regular.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "clean stencil; military, industrial"
+},
+"Stardos Stencil": {
+"path": "ofl/stardosstencil/StardosStencil-Bold.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "rough stencil; army, survival, crates"
+},
+"Teko": {
+"path": "ofl/teko/Teko[wght].ttf",
+"category": "SANS_SERIF",
+"wght": 700.0,
+"tags": "tall condensed sans; Call of Duty/Overwatch/Apex shooter titles"
+},
+"Oswald": {
+"path": "ofl/oswald/Oswald[wght].ttf",
+"category": "SANS_SERIF",
+"wght": 700.0,
+"tags": "condensed gothic sans; news, sports, bold headlines"
+},
+"Big Shoulders Stencil Display": {
+"path": "ofl/bigshouldersstencildisplay/BigShouldersStencilDisplay[wght].ttf",
+"category": "DISPLAY",
+"wght": 800,
+"tags": "condensed industrial stencil; Helldivers 2-like propaganda, factories"
+},
+"Big Shoulders Display": {
+"path": "ofl/bigshouldersdisplay/BigShouldersDisplay[wght].ttf",
+"category": "DISPLAY",
+"wght": 800,
+"tags": "condensed Chicago industrial sans; propaganda, posters"
+},
+"Wallpoet": {
+"path": "ofl/wallpoet/Wallpoet-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "stencil-tech; military sci-fi, Starship Troopers"
+},
+"Bungee": {
+"path": "ofl/bungee/Bungee-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "vertical signage blocks; urban, street, arcade"
+},
+"Graduate": {
+"path": "ofl/graduate/Graduate-Regular.ttf",
+"category": "SERIF",
+"wght": null,
+"tags": "collegiate slab; sports, varsity"
+},
+"Squada One": {
+"path": "ofl/squadaone/SquadaOne-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "squared condensed; sports, gaming"
+},
+"Staatliches": {
+"path": "ofl/staatliches/Staatliches-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "condensed caps; Rust/survival, posters"
+},
+"Saira Condensed": {
+"path": "ofl/sairacondensed/SairaCondensed-ExtraBold.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "condensed tech sans; esports, CS2, Valorant-like"
+},
+"Barlow Condensed": {
+"path": "ofl/barlowcondensed/BarlowCondensed-ExtraBold.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "DIN-like condensed; Starfield/NASA, documentary"
+},
+"Alumni Sans": {
+"path": "ofl/alumnisans/AlumniSans[wght].ttf",
+"category": "SANS_SERIF",
+"wght": 800,
+"tags": "tall condensed; fashion, posters"
+},
+"League Gothic": {
+"path": "ofl/leaguegothic/LeagueGothic[wdth].ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "classic condensed gothic; posters, news"
+},
+"Fjalla One": {
+"path": "ofl/fjallaone/FjallaOne-Regular.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "condensed sans; headlines"
+},
+"Passion One": {
+"path": "ofl/passionone/PassionOne-Bold.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "chunky rounded bold; fun, sports"
+},
+"Dela Gothic One": {
+"path": "ofl/delagothicone/DelaGothicOne-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "heavy Japanese-style gothic; anime, Persona-like"
+},
+"Racing Sans One": {
+"path": "ofl/racingsansone/RacingSansOne-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "italic speed caps; racing, Forza, cars"
+},
+"Faster One": {
+"path": "ofl/fasterone/FasterOne-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "speed-lines display; racing, action"
+},
+"Anton": {
+"path": "ofl/anton/Anton-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "heavy condensed impact sans; classic YouTube thumbnails, Valorant-like"
+},
+"Archivo Black": {
+"path": "ofl/archivoblack/ArchivoBlack-Regular.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "heavy grotesk; punchy, bold"
+},
+"Bebas Neue": {
+"path": "ofl/bebasneue/BebasNeue-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "clean all-caps condensed; modern, cinematic"
+},
+"Kanit": {
+"path": "ofl/kanit/Kanit-ExtraBold.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "bold modern sans; sport, Thai-style geometric"
+},
+"Montserrat": {
+"path": "ofl/montserrat/Montserrat[wght].ttf",
+"category": "SANS_SERIF",
+"wght": 800,
+"tags": "geometric sans; clean, modern"
+},
+"Poppins": {
+"path": "ofl/poppins/Poppins-ExtraBold.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "geometric rounded sans; friendly, modern"
+},
+"Inter": {
+"path": "ofl/inter/Inter[opsz,wght].ttf",
+"category": "SANS_SERIF",
+"wght": 800,
+"tags": "neutral UI sans; tech, Destiny-like clean"
+},
+"Roboto Condensed": {
+"path": "ofl/robotocondensed/RobotoCondensed[wght].ttf",
+"category": "SANS_SERIF",
+"wght": 800,
+"tags": "neutral condensed; UI, news"
+},
+"Sofia Sans Extra Condensed": {
+"path": "ofl/sofiasansextracondensed/SofiaSansExtraCondensed[wght].ttf",
+"category": "SANS_SERIF",
+"wght": 800,
+"tags": "very condensed sans; fashion, posters"
+},
+"Antonio": {
+"path": "ofl/antonio/Antonio[wght].ttf",
+"category": "DISPLAY",
+"wght": 700.0,
+"tags": "refined condensed; cinema posters"
+},
+"Nosifer": {
+"path": "ofl/nosifer/Nosifer-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "dripping blood; horror, slasher"
+},
+"Butcherman": {
+"path": "ofl/butcherman/Butcherman-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "cartoon horror; Halloween, zombies"
+},
+"Eater": {
+"path": "ofl/eater/Eater-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "jagged horror; monsters, metal"
+},
+"Creepster": {
+"path": "ofl/creepster/Creepster-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "spooky comic horror; Halloween, Five Nights"
+},
+"Frijole": {
+"path": "ofl/frijole/Frijole-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "rough grunge; western-horror, punk"
+},
+"Metal Mania": {
+"path": "ofl/metalmania/MetalMania-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "heavy-metal pointed; Doom, metal"
+},
+"New Rocker": {
+"path": "ofl/newrocker/NewRocker-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "gothic rock; Doom, biker, metal"
+},
+"Rubik Glitch": {
+"path": "ofl/rubikglitch/RubikGlitch-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "glitched heavy sans; digital horror, cyber"
+},
+"Rubik Wet Paint": {
+"path": "ofl/rubikwetpaint/RubikWetPaint-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "dripping paint heavy; Dead by Daylight, Splatoon, horror"
+},
+"Rubik Spray Paint": {
+"path": "ofl/rubikspraypaint/RubikSprayPaint-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "spray-painted heavy; graffiti, Far Cry"
+},
+"Rubik Mono One": {
+"path": "ofl/rubikmonoone/RubikMonoOne-Regular.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "heavy mono caps; GTA-like bold, streetwear"
+},
+"Special Elite": {
+"path": "apache/specialelite/SpecialElite-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "worn typewriter; mystery, Phasmophobia, DayZ, case files"
+},
+"Rock Salt": {
+"path": "apache/rocksalt/RockSalt-Regular.ttf",
+"category": "HANDWRITING",
+"wght": null,
+"tags": "scratchy hand marker; rugged, survival"
+},
+"Sedgwick Ave Display": {
+"path": "ofl/sedgwickavedisplay/SedgwickAveDisplay-Regular.ttf",
+"category": "HANDWRITING",
+"wght": null,
+"tags": "graffiti tag; street, skate"
+},
+"Barrio": {
+"path": "ofl/barrio/Barrio-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "cut-paper street; Latin, festival"
+},
+"Germania One": {
+"path": "ofl/germaniaone/GermaniaOne-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "bold blackletter-sans; Norse, Viking"
+},
+"Jolly Lodger": {
+"path": "ofl/jollylodger/JollyLodger-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "Halloween storybook; spooky fun"
+},
+"Griffy": {
+"path": "ofl/griffy/Griffy-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "whimsical spooky; fairytale horror"
+},
+"Henny Penny": {
+"path": "ofl/hennypenny/HennyPenny-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "quirky storybook; whimsical"
+},
+"Luckiest Guy": {
+"path": "apache/luckiestguy/LuckiestGuy-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "chunky cartoon caps; Fortnite-like, fun"
+},
+"Bangers": {
+"path": "ofl/bangers/Bangers-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "comic book caps; comics, Borderlands"
+},
+"Lilita One": {
+"path": "ofl/lilitaone/LilitaOne-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "rounded heavy; Among Us/Brawl Stars/Palworld fun"
+},
+"Titan One": {
+"path": "ofl/titanone/TitanOne-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "bubbly heavy; Mario-like, kids, fun"
+},
+"Bowlby One SC": {
+"path": "ofl/bowlbyonesc/BowlbyOneSC-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "heavy rounded caps; Pokémon-like logos"
+},
+"Bowlby One": {
+"path": "ofl/bowlbyone/BowlbyOne-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "heavy rounded; cartoony"
+},
+"Fredoka": {
+"path": "ofl/fredoka/Fredoka[wdth,wght].ttf",
+"category": "SANS_SERIF",
+"wght": 700.0,
+"tags": "soft rounded sans; cozy, Terraria/Animal Crossing"
+},
+"Baloo 2": {
+"path": "ofl/baloo2/Baloo2[wght].ttf",
+"category": "DISPLAY",
+"wght": 800.0,
+"tags": "friendly rounded; cozy, casual"
+},
+"Chewy": {
+"path": "apache/chewy/Chewy-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "bouncy cartoon; Kerbal, playful"
+},
+"Press Start 2P": {
+"path": "ofl/pressstart2p/PressStart2P-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "8-bit pixel; retro arcade"
+},
+"VT323": {
+"path": "ofl/vt323/VT323-Regular.ttf",
+"category": "MONOSPACE",
+"wght": null,
+"tags": "CRT terminal pixel; Fallout, retro computers, Lethal Company"
+},
+"Silkscreen": {
+"path": "ofl/silkscreen/Silkscreen-Bold.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "pixel caps; Minecraft-like, indie pixel"
+},
+"Pixelify Sans": {
+"path": "ofl/pixelifysans/PixelifySans[wght].ttf",
+"category": "DISPLAY",
+"wght": 700.0,
+"tags": "modern pixel; Stardew/Minecraft cozy pixel"
+},
+"Bungee Shade": {
+"path": "ofl/bungeeshade/BungeeShade-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "3D shaded signage; arcade, retro"
+},
+"Monoton": {
+"path": "ofl/monoton/Monoton-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "neon tube lines; synthwave, retro neon"
+},
+"Righteous": {
+"path": "ofl/righteous/Righteous-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "retro-futurist; 70s/80s, arcade"
+},
+"Russo One": {
+"path": "ofl/russoone/RussoOne-Regular.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "bold sporty techno; gaming, esports"
+},
+"Sigmar One": {
+"path": "ofl/sigmarone/SigmarOne-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "chunky retro; 70s, Saturday cartoons"
+},
+"Shrikhand": {
+"path": "ofl/shrikhand/Shrikhand-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "bold retro italic; 70s, vibrant"
+},
+"Rye": {
+"path": "ofl/rye/Rye-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "ornate western; Red Dead, cowboys, Cuphead-era"
+},
+"Ewert": {
+"path": "ofl/ewert/Ewert-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "decorative western wood-type; wanted posters"
+},
+"Sancreek": {
+"path": "ofl/sancreek/Sancreek-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "western display; saloons, frontier"
+},
+"Smokum": {
+"path": "apache/smokum/Smokum-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "rough western; outlaws"
+},
+"Permanent Marker": {
+"path": "apache/permanentmarker/PermanentMarker-Regular.ttf",
+"category": "HANDWRITING",
+"wght": null,
+"tags": "thick marker; vlog, DIY"
+},
+"Caveat Brush": {
+"path": "ofl/caveatbrush/CaveatBrush-Regular.ttf",
+"category": "HANDWRITING",
+"wght": null,
+"tags": "casual brush handwriting; personal, notes"
+},
+"Kaushan Script": {
+"path": "ofl/kaushanscript/KaushanScript-Regular.ttf",
+"category": "HANDWRITING",
+"wght": null,
+"tags": "brush script; samurai/Ghost of Tsushima-like, sport"
+},
+"Pacifico": {
+"path": "ofl/pacifico/Pacifico-Regular.ttf",
+"category": "HANDWRITING",
+"wght": null,
+"tags": "surf script; retro, beach"
+},
+"Lobster": {
+"path": "ofl/lobster/Lobster-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "bold retro script; diner, vintage"
+},
+"Yellowtail": {
+"path": "apache/yellowtail/Yellowtail-Regular.ttf",
+"category": "HANDWRITING",
+"wght": null,
+"tags": "70s script; retro"
+},
+"Great Vibes": {
+"path": "ofl/greatvibes/GreatVibes-Regular.ttf",
+"category": "HANDWRITING",
+"wght": null,
+"tags": "formal calligraphy; weddings, elegant"
+},
+"Abril Fatface": {
+"path": "ofl/abrilfatface/AbrilFatface-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "fat didone; elegant editorial"
+},
+"Alfa Slab One": {
+"path": "ofl/alfaslabone/AlfaSlabOne-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "heavy slab; western, bold editorial"
+},
+"Cabin Sketch": {
+"path": "ofl/cabinsketch/CabinSketch-Bold.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "sketchy outline; doodles, indie"
+},
+"Londrina Solid": {
+"path": "ofl/londrinasolid/LondrinaSolid-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "hand-drawn heavy; indie, Hollow Knight-ish storybook"
+},
+"Knewave": {
+"path": "ofl/knewave/Knewave-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "bold brush; surf, sports, action"
+},
+"Notable": {
+"path": "ofl/notable/Notable-Regular.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "wide stencil-ish caps; modern posters"
+},
+"Mr Dafoe": {
+"path": "ofl/mrdafoe/MrDafoe-Regular.ttf",
+"category": "HANDWRITING",
+"wght": null,
+"tags": "signature brush script; sports, retro"
+},
+"Bungee Inline": {
+"path": "ofl/bungeeinline/BungeeInline-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "inline signage; arcade"
+},
+"Black Han Sans": {
+"path": "ofl/blackhansans/BlackHanSans-Regular.ttf",
+"category": "SANS_SERIF",
+"wght": null,
+"tags": "ultra-heavy sans; Korean style, punchy"
+},
+"Ultra": {
+"path": "apache/ultra/Ultra-Regular.ttf",
+"category": "SERIF",
+"wght": null,
+"tags": "ultra-bold slab; posters, western"
+},
+"Coda": {
+"path": "ofl/coda/Coda-ExtraBold.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "rounded heavy; friendly"
+},
+"Changa One": {
+"path": "ofl/changaone/ChangaOne-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "heavy italic; sports, action"
+},
+"Yuji Syuku": {
+"path": "ofl/yujisyuku/YujiSyuku-Regular.ttf",
+"category": "SERIF",
+"wght": null,
+"tags": "Japanese brush-like serif; samurai, Sekiro, ninja"
+},
+"Rampart One": {
+"path": "ofl/rampartone/RampartOne-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "3D outlined Japanese pop; anime"
+},
+"Diplomata SC": {
+"path": "ofl/diplomatasc/DiplomataSC-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "ultra-wide ornate caps; vintage circus"
+},
+"Poller One": {
+"path": "ofl/pollerone/PollerOne.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "heavy wide; retro posters"
+},
+"Holtwood One SC": {
+"path": "ofl/holtwoodonesc/HoltwoodOneSC-Regular.ttf",
+"category": "SERIF",
+"wght": null,
+"tags": "heavy wood-type caps; western, frontier"
+},
+"Carter One": {
+"path": "ofl/carterone/CarterOne.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "playful heavy script-sans; fun"
+},
+"Bevan": {
+"path": "ofl/bevan/Bevan-Regular.ttf",
+"category": "SERIF",
+"wght": null,
+"tags": "heavy slab serif; bold editorial"
+},
+"Patua One": {
+"path": "ofl/patuaone/PatuaOne-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "chunky slab; friendly bold"
+},
+"Gloria Hallelujah": {
+"path": "ofl/gloriahallelujah/GloriaHallelujah.ttf",
+"category": "HANDWRITING",
+"wght": null,
+"tags": "kid handwriting; casual"
+},
+"Amatic SC": {
+"path": "ofl/amaticsc/AmaticSC-Bold.ttf",
+"category": "HANDWRITING",
+"wght": null,
+"tags": "thin hand-drawn caps; rustic, cozy"
+},
+"Covered By Your Grace": {
+"path": "ofl/coveredbyyourgrace/CoveredByYourGrace.ttf",
+"category": "HANDWRITING",
+"wght": null,
+"tags": "handwritten; personal"
+},
+"Climate Crisis": {
+"path": "ofl/climatecrisis/ClimateCrisis[YEAR].ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "heavy expressive; activism, impact"
+},
+"Bungee Outline": {
+"path": "ofl/bungeeoutline/BungeeOutline-Regular.ttf",
+"category": "DISPLAY",
+"wght": null,
+"tags": "outlined signage; arcade overlay"
+}
+}
