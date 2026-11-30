@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>ORACLE logo concepts</title>
+<style>
+:root{--bg:#07060d;--card:#100e1c;--line:#2a2540;--ink:#e9e4ff;--dim:#9a93b8;--v:#9d7bff;--g:#f2c46d}
+*{box-sizing:border-box}body{margin:0;background:radial-gradient(1200px 600px at 50% -10%,#1a1433,var(--bg));color:var(--ink);font:15px/1.5 system-ui,sans-serif;padding:40px 24px}
+h1{font:300 30px/1.2 Georgia,serif;letter-spacing:.35em;text-align:center;margin:0 0 6px}
+p.sub{color:var(--dim);text-align:center;margin:0 0 36px}
+.grid{display:grid;gap:22px;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));max-width:1150px;margin:auto}
+.c{background:var(--card);border:1px solid var(--line);border-radius:18px;padding:22px}
+.row{display:flex;align-items:center;gap:18px;margin-bottom:14px}
+.big{width:120px;height:120px;filter:drop-shadow(0 0 14px rgba(157,123,255,.35))}
+.small{display:flex;flex-direction:column;gap:10px;align-items:center}
+.small svg{width:32px;height:32px}.small .t{width:18px;height:18px}
+.app{width:56px;height:56px;border-radius:14px;background:linear-gradient(160deg,#1b1530,#07060d);display:grid;place-items:center;border:1px solid var(--line)}
+.app svg{width:40px;height:40px}
+h2{font:600 17px/1.3 system-ui;margin:0 0 4px}h2 span{color:var(--g);font-weight:400;margin-right:6px}
+.c p{margin:0;color:var(--dim);font-size:14px}
+.lock{display:flex;align-items:center;gap:8px;margin-top:14px;font:300 14px Georgia,serif;letter-spacing:.32em;color:#cbbcff}
+.lock svg{width:20px;height:20px}
+</style></head><body>
+<h1>ORACLE</h1><p class="sub">Seven logo directions, none of them a hexagram. Each is shown large, as an app icon, and at the small sizes the title bar and taskbar use.</p>
+<svg width="0" height="0" style="position:absolute"><defs>
+ <linearGradient id="vg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#c8b4ff"/><stop offset="1" stop-color="#7c5cff"/></linearGradient>
+ <radialGradient id="orb" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#fff4d6"/><stop offset=".45" stop-color="#f2c46d"/><stop offset="1" stop-color="#b07a1f"/></radialGradient>
+ <symbol id="eye" viewBox="0 0 100 100"><path d="M8 50 Q50 8 92 50 Q50 92 8 50Z" fill="none" stroke="url(#vg)" stroke-width="5" stroke-linejoin="round"/>
+  <circle cx="50" cy="50" r="17" fill="none" stroke="#9d7bff" stroke-width="4"/><path d="M50 37 L53 47 L63 50 L53 53 L50 63 L47 53 L37 50 L47 47Z" fill="url(#orb)"/></symbol>
+ <symbol id="moon" viewBox="0 0 100 100"><path d="M70 14 A40 40 0 1 0 86 74 A33 33 0 1 1 70 14Z" fill="url(#vg)"/>
+  <circle cx="57" cy="47" r="13" fill="url(#orb)"/><circle cx="80" cy="24" r="2.6" fill="#f2c46d"/><circle cx="88" cy="40" r="1.8" fill="#c8b4ff"/></symbol>
+ <symbol id="tripod" viewBox="0 0 100 100"><path d="M50 10 C62 24 60 34 50 42 C40 34 38 24 50 10Z" fill="url(#orb)"/>
+  <path d="M24 48 H76 Q74 60 50 62 Q26 60 24 48Z" fill="url(#vg)"/><path d="M34 60 L22 92 M50 62 V92 M66 60 L78 92" stroke="#9d7bff" stroke-width="5" stroke-linecap="round"/></symbol>
+ <symbol id="ouro" viewBox="0 0 100 100"><circle cx="50" cy="50" r="34" fill="none" stroke="url(#vg)" stroke-width="7" stroke-dasharray="190 24" transform="rotate(-70 50 50)" stroke-linecap="round"/>
+  <path d="M71 20 l9 -3 -3 9z" fill="#c8b4ff"/><circle cx="50" cy="50" r="9" fill="url(#orb)"/></symbol>
+ <symbol id="spark" viewBox="0 0 100 100"><circle cx="50" cy="50" r="40" fill="none" stroke="url(#vg)" stroke-width="4"/>
+  <path d="M50 14 C53 40 60 47 86 50 C60 53 53 60 50 86 C47 60 40 53 14 50 C40 47 47 40 50 14Z" fill="url(#orb)"/></symbol>
+ <symbol id="orbit" viewBox="0 0 100 100"><g fill="none" stroke="url(#vg)" stroke-width="3.5"><ellipse cx="50" cy="50" rx="42" ry="15"/>
+  <ellipse cx="50" cy="50" rx="42" ry="15" transform="rotate(60 50 50)"/><ellipse cx="50" cy="50" rx="42" ry="15" transform="rotate(120 50 50)"/></g>
+  <circle cx="50" cy="50" r="10" fill="url(#orb)"/><circle cx="92" cy="50" r="3.5" fill="#f2c46d"/></symbol>
+ <symbol id="omega" viewBox="0 0 100 100"><path d="M22 84 H38 V74 A30 30 0 1 1 62 74 V84 H78" fill="none" stroke="url(#vg)" stroke-width="6" stroke-linejoin="round" stroke-linecap="round"/>
+  <circle cx="50" cy="45" r="10" fill="url(#orb)"/><path d="M50 22 v-8 M50 68 v0" stroke="#f2c46d" stroke-width="3" stroke-linecap="round"/></symbol>
+</defs></svg>
+<div class="grid" id="g"></div>
+<script>
+const C=[["eye","The Seeing Eye","An almond eye with a four-pointed star for a pupil: the oracle that sees. Simple and readable even at 16 px."],
+["moon","Crescent &amp; Orb","A crescent moon cradling a golden orb: foresight, night, a scrying sphere. The softest and most mystical option."],
+["tripod","Delphic Flame","The tripod and flame of the Oracle at Delphi, where the word comes from. The most historical; a bit detailed at tiny sizes."],
+["ouro","Ouroboros","A serpent ring around a glowing core: endless knowledge and self-reflection, like the engine checking its own answers."],
+["spark","The Spark","The ✧ sparkle ORACLE already uses, set inside a ring. The smallest change from today's look, and very clean."],
+["orbit","Orrery","Orbits crossing around a central sun: many reasoning engines circling one answer. The most 'engine-like'."],
+["omega","Omega Light","An Ω, the last letter (the final answer), with a light kept inside it. Strong as a monogram."]];
+g.innerHTML=C.map(([id,n,d],i)=>`<div class="c"><div class="row"><svg class="big"><use href="#${id}"/></svg>
+<div class="small"><div class="app"><svg><use href="#${id}"/></svg></div><svg><use href="#${id}"/></svg><svg class="t"><use href="#${id}"/></svg></div></div>
+<h2><span>${i+1}</span>${n}</h2><p>${d}</p><div class="lock"><svg><use href="#${id}"/></svg>O R A C L E</div></div>`).join('')
+</script></body></html>
