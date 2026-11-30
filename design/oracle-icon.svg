@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg viewBox="0 0 100 100" xmlns="http://www.w3.org/2000/svg">
+<defs>
+ <linearGradient id="bg" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d1638"/><stop offset="1" stop-color="#07060d"/></linearGradient>
+ <linearGradient id="vg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#d6c6ff"/><stop offset="1" stop-color="#7c5cff"/></linearGradient>
+ <radialGradient id="orb" cx=".4" cy=".35" r=".7"><stop offset="0" stop-color="#fff6dc"/><stop offset=".45" stop-color="#f2c46d"/><stop offset="1" stop-color="#b07a1f"/></radialGradient>
+ <radialGradient id="glow"><stop offset="0" stop-color="#f2c46d" stop-opacity=".55"/><stop offset="1" stop-color="#f2c46d" stop-opacity="0"/></radialGradient>
+ <radialGradient id="haze" cx=".5" cy=".42" r=".6"><stop offset="0" stop-color="#9d7bff" stop-opacity=".28"/><stop offset="1" stop-color="#9d7bff" stop-opacity="0"/></radialGradient>
+</defs>
+<rect x="4" y="4" width="92" height="92" rx="21" fill="url(#bg)"/>
+<rect x="4" y="4" width="92" height="92" rx="21" fill="url(#haze)"/>
+<rect x="4.5" y="4.5" width="91" height="91" rx="20.5" fill="none" stroke="#9d7bff" stroke-opacity=".28" stroke-width="1"/>
+<g transform="translate(50 52) scale(.78) translate(-50 -50)">
+ <circle cx="50" cy="44.5" r="20" fill="url(#glow)"/>
+ <path d="M20 80 H38 V72 A30 30 0 1 1 62 72 V80 H80" fill="none" stroke="url(#vg)" stroke-width="7" stroke-linejoin="round" stroke-linecap="round"/>
+ <circle cx="50" cy="44.5" r="10.5" fill="url(#orb)"/>
+</g></svg>

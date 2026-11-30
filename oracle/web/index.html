@@ -3,6 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2222%22%20fill%3D%22%23130f24%22/%3E%3Cpath%20d%3D%22M20%2080%20H38%20V72%20A30%2030%200%201%201%2062%2072%20V80%20H80%22%20fill%3D%22none%22%20stroke%3D%22%23a98bff%22%20stroke-width%3D%229%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22/%3E%3Ccircle%20cx%3D%2250%22%20cy%3D%2244.5%22%20r%3D%2212%22%20fill%3D%22%23f2c46d%22/%3E%3C/svg%3E">
 <title>ORACLE</title>
 <script>
 /* Apply saved appearance before first paint (no flash of the wrong theme/size). */
@@ -99,6 +100,9 @@ body.asked #hero{display:none}
 .emblem svg{width:100%;height:100%;overflow:visible}
 .emblem .iris{transform-origin:50% 50%;animation:spin 40s linear infinite}
 body.thinking .emblem .iris{animation-duration:2.5s}
+.emblem .core-glow{transform-origin:50% 47%;animation:breathe 4s ease-in-out infinite}
+body.thinking .emblem .core-glow{animation-duration:1.2s}
+@keyframes breathe{50%{opacity:.25;transform:scale(1.25)}}
 @keyframes spin{to{transform:rotate(360deg)}}
 h1{font:400 clamp(1.8rem,4.2vw,2.8rem)/1.1 var(--display);letter-spacing:.55em;padding-left:.55em;
  background:linear-gradient(90deg,var(--accent2),var(--accent),var(--accent2));-webkit-background-clip:text;background-clip:text;color:transparent;
@@ -447,8 +451,9 @@ aside.on{transform:none}
  <div class="main">
   <header class="bar">
     <button class="iconbtn" id="openSide" aria-label="Past questions" title="Past questions">☰</button>
-    <div class="brand"><svg width="22" height="22" viewBox="0 0 100 100" aria-hidden="true"><g fill="none" stroke="var(--accent2)" stroke-width="5">
-      <polygon points="50,14 82,70 18,70" stroke="var(--accent)"/><polygon points="50,86 18,30 82,30"/></g><circle cx="50" cy="50" r="10" fill="var(--accent)"/></svg><b>ORACLE</b></div>
+    <div class="brand"><svg width="22" height="22" viewBox="0 0 100 100" aria-hidden="true">
+      <path d="M20 80 H38 V72 A30 30 0 1 1 62 72 V80 H80" fill="none" stroke="var(--accent2)" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
+      <circle cx="50" cy="44.5" r="12" fill="var(--accent)"/></svg><b>ORACLE</b></div>
     <div class="status" id="status" title=""><span class="dot" id="dot"></span><span id="stext">connecting…</span></div>
     <button class="iconbtn newconv" id="newTop" aria-label="New conversation" title="New conversation (Ctrl+Shift+O)">✎</button>
     <button class="iconbtn" id="openSettings" aria-label="Appearance" title="Appearance">⚙</button>
@@ -458,12 +463,12 @@ aside.on{transform:none}
     <section id="hero">
       <div class="emblem"><svg viewBox="0 0 100 100" aria-hidden="true">
         <defs><radialGradient id="g"><stop offset="0" stop-color="var(--accent)"/><stop offset="1" stop-color="var(--accent2)" stop-opacity="0"/></radialGradient></defs>
-        <circle cx="50" cy="50" r="46" fill="url(#g)" opacity=".25"/>
-        <g class="iris" fill="none" stroke="var(--accent2)" stroke-width=".9" opacity=".85">
-          <circle cx="50" cy="50" r="30" stroke-dasharray="2 4"/>
-          <polygon points="50,18 78,66 22,66" stroke="var(--accent)" opacity=".7"/>
-          <polygon points="50,82 22,34 78,34" opacity=".7"/></g>
-        <circle cx="50" cy="50" r="7" fill="var(--accent)"/></svg></div>
+        <circle cx="50" cy="50" r="46" fill="url(#g)" opacity=".22"/>
+        <g class="iris" fill="none" stroke="var(--accent2)" stroke-width=".9" opacity=".7">
+          <circle cx="50" cy="50" r="44" stroke-dasharray="2 4"/></g>
+        <circle class="core-glow" cx="50" cy="47" r="15" fill="url(#g)" opacity=".7"/>
+        <path d="M26 75 H40 V69 A25 25 0 1 1 60 69 V75 H74" fill="none" stroke="var(--accent2)" stroke-width="4.5" stroke-linejoin="round" stroke-linecap="round"/>
+        <circle cx="50" cy="47" r="8" fill="var(--accent)"/></svg></div>
       <h1>ORACLE</h1>
       <p class="sub">Ask, and the engines shall reason.</p>
       <div class="examples" id="ex"></div>
