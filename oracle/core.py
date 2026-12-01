@@ -132,7 +132,27 @@ class Oracle:
         return CodeSolver(self.llm, model, rounds=rounds).solve(question, on_token=on_token, on_status=on_status)
 
     COMMANDS = ("image", "studio", "video", "slideshow", "animate", "edit", "song", "music", "thumbnail", "poster",
-                "cover", "design", "game", "code", "search", "noweb")
+                "cover", "design", "game", "code", "search", "noweb", "write", "lyrics", "research")
+
+    def _creative(self, kind, q, on_token, on_status):
+        """Creative writing, songwriting or deep research (needs the language model)."""
+        from . import conversation as conv
+        if self.llm is None:
+            return self._no_model({"write": "write", "lyrics": "write lyrics", "research": "research"}[kind])
+        if self.auto_setup and not self.llm.available():
+            from . import setup
+            setup.ensure_llm(self.llm.model, on_status)
+        if not self.llm.available():
+            return self._no_model("write" if kind != "research" else "research")
+        model = self._model_for_effort(on_status)
+        hist = conv.messages(getattr(self, "_history", []) or [])
+        eff = getattr(self, "_effort", None)
+        if kind == "research":
+            from .research import DeepResearch
+            return DeepResearch(self.llm, model, eff, on_token, on_status, hist).run(q)
+        from .writing import LyricsSolver, WritingSolver
+        cls = LyricsSolver if kind == "lyrics" else WritingSolver
+        return cls(self.llm, model, hist, eff, on_token, on_status).solve(q)
 
     def _reason(self, method, q, on_token, on_status, web):
         """A named reasoning method (/cot, /tot, /oracle …) over the conversation so far."""
@@ -188,6 +208,8 @@ class Oracle:
                                    0.0, [], meta={"kind": "unknown"})
         if not q and cmd not in ("animate",):
             return need("you'd like")
+        if cmd in ("write", "lyrics", "research"):
+            return self._creative(cmd, q, on_token, on_status)
         if cmd in ("image", "studio"):
             self._image_mode = "plan" if cmd == "studio" else None
             return self._image(q, on_status, init_image=images[0] if images else None)
@@ -464,6 +486,12 @@ class Oracle:
         from .solvers.video import wants_video
         if wants_video(question) and getattr(self, "images", True):
             return self._video(question, on_status)
+        if self.llm is not None:
+            from .research import wants_research
+            from .writing import wants_lyrics, wants_writing
+            for kind, test in (("research", wants_research), ("lyrics", wants_lyrics), ("write", wants_writing)):
+                if test(question):
+                    return self._creative(kind, question, on_token, on_status)
         from .solvers.music import wants_music
         if wants_music(question) and getattr(self, "images", True):
             from .solvers.music import MusicSolver

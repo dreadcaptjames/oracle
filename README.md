@@ -457,3 +457,17 @@ Press **✎** on any question you've sent to change it and resubmit (Enter to re
 Models are big: an image model is about 7 GB, the photo editor 10–17 GB, video models 10–30 GB, language models 2–20 GB each. ORACLE checks free space before each big download and tells you what's needed instead of failing halfway; an interrupted download resumes next time. On cards with plenty of memory the photo editor uses its larger model, falling back to the smaller one when the drive is short of space.
 
 ⚙ Settings → **Storage** shows free space, what's using it, unfinished downloads, and every model file and language model, each removable. To use a bigger drive, enter a folder on it and press **Move**: ORACLE moves its image/video models, engine, pictures, videos, song engine and the language models it manages, and uses the new place from then on. (From another device, Storage can be viewed but not changed.)
+
+## Creative writing, songwriting and deep research
+
+- **Creative writing** (`/write`, or "write a poem/story/speech…"): ORACLE sets a brief (form, genre, tone,
+  audience, point of view, length), plans the structure, drafts, then an editor critiques the draft against
+  the craft and the form's rules (haiku syllables, sonnet and limerick line counts and rhymes are also
+  counted) and the piece is revised: once on Think, twice on All in. Follow-ups revise the piece.
+- **Songwriting** (`/lyrics`, or "write song lyrics…"): lyrics with [Verse]/[Chorus]/[Bridge] sections, a
+  hook that repeats word for word, verses with matching line lengths, a rhyme scheme, and the key, tempo
+  and chords. **🎤 Sing it** has the song engine perform the lyrics.
+- **Deep research** (`/research`, or "deep research on…"): plans sub-questions, searches in rounds, finds
+  the gaps and searches again, takes notes on each source and writes a report (summary, findings with
+  confidence, disagreements, open questions) with every claim cited. Instant reads ~8 sources, Think ~16,
+  All in ~30.

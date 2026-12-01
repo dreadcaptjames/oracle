@@ -714,6 +714,8 @@ $('#f').onsubmit=e=>{e.preventDefault();busy?stop():ask()};
 
 /* =========================================================== slash commands */
 const COMMANDS=[
+ ['Create','write','✍️','Creative writing: story, poem, script, speech… (brief, draft, critique, revise)','force','a short story about a lighthouse keeper who finds a letter'],
+ ['Create','lyrics','🎤','Songwriting: lyrics with sections, hook and chords','force','an indie folk song about leaving home'],
  ['Create','image','🖼️','Paint a picture','force','a lighthouse at dusk, oil painting'],
  ['Create','studio','🎛️','Picture with settings first (model, size, steps…)','force','a knight in the rain'],
  ['Create','edit','✎','Change a photo (attach one, or the last picture)','force','change the background to a beach'],
@@ -748,6 +750,7 @@ const COMMANDS=[
  ['Reason','deductive','∴','Formal deduction: premises → valid conclusion','force','all A are B; some C are A; what follows?'],
  ['Reason','abductive','🔍','Abductive: best explanation for evidence','force','my car won’t start but the lights work'],
  ['Reason','exact','∫','Exact engines: symbolic math, logic, units','force','integrate x^2 sin(x)'],
+ ['Think','research','🔬','Deep research: many searches, a cited report','force','the state of solid-state batteries in 2026'],
  ['Think','search','🌐','Search the web for this answer','force','best ramen in Seattle'],
  ['Think','noweb','🔒','Answer without searching the web','force','explain how vaccines work'],
  ['Think','instant','⚡','Quick answer (just this message)','effort',''],
@@ -844,6 +847,10 @@ function fill(d,r){
   const body=d.querySelector('.md,.answer-text');
   if(body)body.innerHTML=body.innerHTML.replace(/\[(\d+)\](?![^<]*>)/g,(m,n)=>{const x=srcs.find(y=>y.n==n);
    return x?`<a class="cite" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" title="${esc(x.title)}">${n}</a>`:m})}
+ const song=r.meta&&r.meta.song;
+ if(song&&song.lyrics){const b=document.createElement('button');b.className='btn sing';b.textContent='🎤 Sing it';b.title='Have ORACLE sing these lyrics';
+  b.onclick=()=>streamCard('/api/audio/rerender',{question:r.question,mode:'song',tags:song.tags||'',lyrics:song.lyrics,title:song.title||''},(song.title||r.question)+' (sung)');
+  d.querySelector('.meta').before(b)}
  if(isVPlan){fillVideoStudio(d,r);d.querySelector('.copy').textContent='copy prompt'}
  if(isPlan){fillStudio(d,r);d.querySelector('.copy').textContent='copy prompt'}
  if(isImage){fillImage(d,r);d.querySelector('.copy').textContent='copy prompt'}
