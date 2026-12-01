@@ -407,3 +407,16 @@ When ORACLE searches the web it works out what kind of answer you need:
 - **Everything else**: a direct answer, reasoned from the sources and cited.
 
 Research goes deeper with effort: Think does up to two extra rounds of searching to fill gaps, All in up to three.
+
+## Slash commands
+
+Type **/** in the question box for a scrollable menu of everything ORACLE can do; keep typing to filter, use ↑↓ and Enter/Tab, or tap one. The command goes straight to its engine:
+
+| | |
+|---|---|
+| Create | `/image` `/studio` `/edit` `/thumbnail` `/poster` `/cover` `/video` `/slideshow` `/animate` `/song` `/music` |
+| Build | `/design` `/game` `/code` |
+| Think | `/search` `/noweb` `/instant` `/think` `/allin` (effort for just that message) |
+| ORACLE | `/new` `/attach` `/settings` `/help` |
+
+`/edit` and `/animate` use an attached photo, or the latest picture in the conversation.

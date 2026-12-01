@@ -234,6 +234,19 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .sharedlg label{display:flex;gap:.5rem;align-items:center}.sharedlg h3{margin:0;font:600 1rem var(--sans)}
 .md .mdh{margin:1.1em 0 .45em;font:600 1.05em var(--sans);color:var(--fg)}.md h2.mdh{font-size:1.18em}
 .md .code .cp{min-height:32px;padding:0 .8rem}
+.composer .col{position:relative}
+#f.box{position:relative}
+#slash{position:absolute;left:0;right:0;bottom:calc(100% + .5rem);z-index:30;max-height:min(22rem,50vh);overflow:auto;
+ background:var(--bg2);border:1px solid var(--line);border-radius:.9rem;padding:.35rem;box-shadow:0 -8px 30px rgba(0,0,0,.45);
+ overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+#slash .grp{font:600 .66rem var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--faint);padding:.5rem .6rem .2rem}
+#slash .cmd{display:flex;gap:.7rem;align-items:center;width:100%;text-align:left;background:none;border:0;color:var(--fg);
+ border-radius:.6rem;padding:.5rem .6rem;min-height:44px;cursor:pointer;font:.9rem var(--sans)}
+#slash .cmd[aria-selected=true],#slash .cmd:hover{background:color-mix(in srgb,var(--accent) 18%,transparent)}
+#slash .cmd .ic{width:1.6rem;text-align:center;font-size:1.05rem}#slash .cmd b{font-weight:600;min-width:6.5rem}
+#slash .cmd span.d{color:var(--dim);font-size:.82rem}
+#slash .empty{padding:.7rem;color:var(--dim);font:.85rem var(--sans)}
+.cmdtag{display:inline-block;font:600 .7rem var(--sans);padding:.05rem .45rem;border-radius:1rem;border:1px solid var(--accent);color:var(--accent);margin-right:.35rem}
 .effort{display:inline-flex;margin-right:.5rem;vertical-align:middle}
 .effort button{font:.74rem var(--sans);padding:.12rem .55rem;white-space:nowrap}
 .effort button[aria-pressed=true]{color:var(--accent)}
@@ -542,6 +555,7 @@ aside.on{transform:none}
     <div id="replying" role="status"><span>↪ Replying to</span><b id="replyq"></b><button type="button" id="replyx" aria-label="Stop replying to this answer">✕</button></div>
     <div id="chips" aria-label="Attachments"></div>
     <form id="f" class="box">
+      <div id="slash" role="listbox" aria-label="Commands" hidden></div>
       <button type="button" id="attach" aria-label="Attach photos, videos or files" title="Attach photos, videos or files (or drop / paste them)">📎</button>
       <input type="file" id="file" multiple hidden>
       <textarea id="q" rows="1" placeholder="What do you seek to know?" aria-label="Your question" autofocus></textarea>
@@ -688,6 +702,67 @@ q.addEventListener('keydown',e=>{
  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();ask()}
  if(e.key==='ArrowUp'&&!q.value){const h=conv.turns[conv.turns.length-1]||(loadConvs()[0]||{turns:[]}).turns.slice(-1)[0];if(h){e.preventDefault();q.value=h.question;grow();q.dispatchEvent(new Event('input'))}}});
 $('#f').onsubmit=e=>{e.preventDefault();busy?stop():ask()};
+
+/* =========================================================== slash commands */
+const COMMANDS=[
+ ['Create','image','🖼️','Paint a picture','force','a lighthouse at dusk, oil painting'],
+ ['Create','studio','🎛️','Picture with settings first (model, size, steps…)','force','a knight in the rain'],
+ ['Create','edit','✎','Change a photo (attach one, or the last picture)','force','change the background to a beach'],
+ ['Create','thumbnail','▶','YouTube thumbnail with text','force','Helldivers 2 stream "Liberty Calls"'],
+ ['Create','poster','🪧','Poster with text','force','jazz night, Friday 9pm'],
+ ['Create','cover','💿','Album / podcast cover','force','"Night Shift" synthwave album'],
+ ['Create','video','🎬','Make a video clip','force','waves crashing on black rocks at sunset'],
+ ['Create','slideshow','🎞️','Slideshow of painted shots','force','a cozy autumn cabin'],
+ ['Create','animate','✨','Bring a photo to life (attach one, or the last picture)','force','gentle wind in the trees'],
+ ['Create','song','🎤','Song with vocals and lyrics','force','upbeat indie pop about road trips'],
+ ['Create','music','🎹','Instrumental piece','force','calm lo-fi piano'],
+ ['Build','design','📐','Web page, UI or graphic (HTML)','force','landing page for a coffee roaster'],
+ ['Build','game','🎮','HTML5 game or 3D project','force','a snake game with neon graphics'],
+ ['Build','code','⌨️','Write and test code','force','a python function that merges sorted lists'],
+ ['Think','search','🌐','Search the web for this answer','force','best ramen in Seattle'],
+ ['Think','noweb','🔒','Answer without searching the web','force','explain how vaccines work'],
+ ['Think','instant','⚡','Quick answer (just this message)','effort',''],
+ ['Think','think','✧','Careful answer (just this message)','effort',''],
+ ['Think','allin','☄','Everything it’s got (just this message)','effort',''],
+ ['ORACLE','new','✚','Start a new conversation','action',''],
+ ['ORACLE','attach','📎','Attach photos, videos or files','action',''],
+ ['ORACLE','settings','⚙','Open settings','action',''],
+ ['ORACLE','help','?','What each command does','action','']];
+let slashSel=0,slashList=[];
+function slashOpen(){return !$('#slash').hidden}
+function slashClose(){$('#slash').hidden=true;slashList=[]}
+function renderSlash(){const m=q.value.match(/^\/([\w-]*)$/);if(!m){slashClose();return}
+ const f=m[1].toLowerCase();
+ slashList=COMMANDS.filter(c=>!f||c[1].startsWith(f)).concat(f?COMMANDS.filter(c=>!c[1].startsWith(f)&&(c[1].includes(f)||c[3].toLowerCase().includes(f))):[]);
+ slashSel=Math.min(slashSel,Math.max(0,slashList.length-1));
+ const box=$('#slash');box.hidden=false;
+ if(!slashList.length){box.innerHTML=`<div class="empty">No command “/${esc(f)}”. Press Esc, or keep typing to ask normally.</div>`;return}
+ let grp='',html='';slashList.forEach((c,i)=>{if(c[0]!==grp&&!f){grp=c[0];html+=`<div class="grp">${esc(grp)}</div>`}
+  html+=`<button type="button" class="cmd" role="option" id="sl${i}" aria-selected="${i===slashSel}" data-i="${i}"><span class="ic" aria-hidden="true">${c[2]}</span><b>/${c[1]}</b><span class="d">${esc(c[3])}</span></button>`});
+ box.innerHTML=html;q.setAttribute('aria-activedescendant','sl'+slashSel);
+ const cur=box.querySelector('[aria-selected=true]');if(cur)cur.scrollIntoView({block:'nearest'})}
+function pickSlash(i){const c=slashList[i];if(!c)return;slashClose();
+ if(c[4]==='action'){q.value='';grow();setGo();runAction(c[1]);return}
+ q.value='/'+c[1]+' ';q.placeholder=c[5]?'e.g. '+c[5]:'type your question';grow();setGo();q.focus();q.setSelectionRange(q.value.length,q.value.length);
+ $('#hint').textContent='⟡ /'+c[1]+': '+c[3]}
+function runAction(name){if(name==='new')$('#newTop').click();else if(name==='attach')$('#attach').click();
+ else if(name==='settings')$('#openSettings').click();else if(name==='help')slashHelp()}
+function slashHelp(){const by={};COMMANDS.forEach(c=>(by[c[0]]=by[c[0]]||[]).push(c));
+ const text=Object.entries(by).map(([g,cs])=>`### ${g}\n`+cs.map(c=>`- **/${c[1]}** — ${c[3]}${c[5]?` (e.g. \`/${c[1]} ${c[5]}\`)`:''}`).join('\n')).join('\n\n');
+ document.body.classList.add('asked');const d=newCard('/help');feed.append(d);
+ fill(d,{question:'/help',answer:'Type **/** in the question box to see these. Pick one (or keep typing to filter), then write what you want.\n\n'+text,
+  format:'markdown',solver:'commands',confidence:1,kind:'proven',reasoning:[],meta:{kind:'proven'}});toBottom(true)}
+q.addEventListener('input',()=>{slashSel=0;renderSlash();if(/^\/[\w-]*$/.test(q.value))$('#hint').textContent='⟡ commands: ↑↓ to choose, Enter or tap to pick';if(!q.value.startsWith('/'))placeholder&&placeholder()});
+q.addEventListener('keydown',e=>{if(!slashOpen()||!slashList.length){if(e.key==='Escape'&&slashOpen()){e.preventDefault();e.stopImmediatePropagation();slashClose()}return}
+ if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();e.stopImmediatePropagation();slashSel=(slashSel+(e.key==='ArrowDown'?1:-1)+slashList.length)%slashList.length;renderSlash()}
+ else if(e.key==='Enter'||e.key==='Tab'){e.preventDefault();e.stopImmediatePropagation();pickSlash(slashSel)}
+ else if(e.key==='Escape'){e.preventDefault();e.stopImmediatePropagation();slashClose()}},true);
+$('#slash').addEventListener('mousedown',e=>e.preventDefault()); // keep the question box focused
+$('#slash').addEventListener('click',e=>{const b=e.target.closest('.cmd');if(b)pickSlash(+b.dataset.i)});
+q.addEventListener('blur',()=>setTimeout(slashClose,150));
+function parseSlash(text){const m=String(text||'').match(/^\/([\w-]+)(?:\s+([\s\S]*))?$/);if(!m)return null;
+ const c=COMMANDS.find(x=>x[1]===m[1].toLowerCase());if(!c)return null;
+ return {cmd:c[1],kind:c[4],rest:(m[2]||'').trim()}}
 
 /* =========================================================== cards */
 const nearBottom=()=>scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight<120;
@@ -1565,7 +1640,11 @@ addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files'))e
 addEventListener('drop',e=>{if(!e.dataTransfer.files.length)return;e.preventDefault();dragDepth=0;$('#drop').classList.remove('on');addFiles([...e.dataTransfer.files])});
 
 async function ask(text,opts){opts=opts||{};
- const question=(text??q.value).trim(),sending=text==null?readyAtts():[];
+ let question=(text??q.value).trim();const sending=text==null?readyAtts():[];
+ const sl=parseSlash(question);let force=opts.force||null;
+ if(sl){if(sl.kind==='action'){q.value='';grow();setGo();runAction(sl.cmd);return}
+  if(sl.kind==='effort')opts.effort={instant:'instant',think:'think',allin:'deep'}[sl.cmd];else force=sl.cmd;
+  if(!sl.rest&&!sending.length&&sl.cmd!=='animate'){toast(`Write what you want after /${sl.cmd}`);return}}
  if(busy||uploading()||(!question&&!sending.length))return;
  const attMeta=sending.map(a=>({id:a.id,name:a.name,kind:a.kind,url:a.url,size:a.size}));
  if(text==null){atts.forEach(a=>a.preview&&URL.revokeObjectURL(a.preview));atts=[];renderChips()}
@@ -1576,7 +1655,7 @@ async function ask(text,opts){opts=opts||{};
  const status=d.querySelector('.answer-text'),stream=d.querySelector('.stream');let thought='',final=null;
  try{
   const res=await fetch('/api/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
-   body:JSON.stringify({question,web:S.web!=='off',effort:opts.effort||S.effort,direction:opts.direction||null,attachments:attMeta.map(a=>a.id),
+   body:JSON.stringify({question:sl?sl.rest:question,web:force==='noweb'?false:force==='search'?true:S.web!=='off',effort:opts.effort||S.effort,direction:opts.direction||null,force,attachments:attMeta.map(a=>a.id),
     history:conv.turns.map(slim),reply_to:replying,image_mode:S.imageStudio==='on'?'plan':null})});
   const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
@@ -1586,7 +1665,7 @@ async function ask(text,opts){opts=opts||{};
     else if(ev==='status'){status.textContent=data}
     else if(ev==='answer'){final=data}
     else if(ev==='stopped'){final=stoppedCard(question,thought,attMeta)}}}
-  if(!final)throw new Error('no answer');
+  if(!final)throw new Error('no answer');if(sl)final.question=question;
   if(thought&&final.kind==='likely'&&!final.reasoning.length)final.reasoning=[thought];
   if(final.format==='design'&&final.meta&&final.meta.kind==='draft'){
    fill(d,final);const st=()=>d.querySelector('.dstatus');

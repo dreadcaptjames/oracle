@@ -1,6 +1,8 @@
 """Core orchestration: route a question through every solver, rank answers."""
 from __future__ import annotations
 
+import re
+
 from dataclasses import dataclass, field
 from typing import List, Optional
 
@@ -126,6 +128,69 @@ class Oracle:
         rounds = eff.get(getattr(self, "_effort", None))["code_rounds"]
         return CodeSolver(self.llm, model, rounds=rounds).solve(question, on_token=on_token, on_status=on_status)
 
+    COMMANDS = ("image", "studio", "video", "slideshow", "animate", "edit", "song", "music", "thumbnail", "poster",
+                "cover", "design", "game", "code", "search", "noweb")
+
+    def _forced(self, cmd, q, on_token, on_status, web, attachments, history):
+        """Run one engine directly. Returns None to fall back to normal routing."""
+        from pathlib import Path
+        if cmd not in self.COMMANDS:
+            return None
+        self._context = ""
+        self._history = list(history or [])
+        self._asked = q
+        images = []
+        if attachments:
+            from . import attachments as att
+            images = [str(i["path"]) for i in att.load(attachments) if i["kind"] == "image"]
+        if not images and cmd in ("edit", "animate") and history:  # the latest picture in this conversation
+            from . import imagegen
+            for turn in reversed(history):
+                imgs = (turn.get("meta") or {}).get("images") or []
+                if imgs:
+                    p = imagegen.images_dir() / Path(str(imgs[-1].get("file", ""))).name
+                    if p.is_file():
+                        images = [str(p)]
+                    break
+        need = lambda what: Answer(f"Tell me what {what} after the command, e.g. /{cmd} a fox in the snow.", "command",
+                                   0.0, [], meta={"kind": "unknown"})
+        if not q and cmd not in ("animate",):
+            return need("you'd like")
+        if cmd in ("image", "studio"):
+            self._image_mode = "plan" if cmd == "studio" else None
+            return self._image(q, on_status, init_image=images[0] if images else None)
+        if cmd in ("video", "slideshow"):
+            return self._video(("slideshow: " if cmd == "slideshow" else "") + q, on_status,
+                               init_image=images[0] if images and cmd == "video" else None)
+        if cmd == "animate":
+            if not images:
+                return Answer("Attach a photo (📎) or make a picture first, then use /animate.", "command", 0.0, [],
+                              meta={"kind": "unknown"})
+            return self._video(q or "bring this picture to life with gentle natural motion", on_status, init_image=images[0])
+        if cmd == "edit":
+            if not images:
+                return Answer("Attach a photo (📎) or make a picture first, then use /edit and say what to change.",
+                              "command", 0.0, [], meta={"kind": "unknown"})
+            return self._edit(q, on_status, images[0])
+        if cmd in ("song", "music"):
+            from .solvers.music import MusicSolver
+            return MusicSolver(self.llm).solve(q, on_status=on_status, mode="compose" if cmd == "music" else "song")
+        if cmd in ("thumbnail", "poster", "cover"):
+            from .solvers.graphic import GraphicSolver
+            fmt = {"thumbnail": "youtube", "poster": "poster", "cover": "cover"}[cmd]
+            return GraphicSolver(self.llm).solve(q, on_status=on_status, background=images[0] if images else None, fmt=fmt)
+        if self.llm is None:
+            return None
+        if cmd == "design":
+            return self._design(q, on_token, on_status)
+        if cmd == "game":
+            return self._project(q if re.search(r"\bgame\b", q, re.I) else f"{q} (an HTML5 game)", on_token, on_status)
+        if cmd == "code":
+            return self._code(q, on_token, on_status)
+        if cmd in ("search", "noweb"):
+            return self._ask_plain(q, on_token, on_status, web=(cmd == "search"))
+        return None
+
     def _project(self, question, on_token, on_status):
         from .projects import ProjectSolver
         model = self.coding_model(on_status)
@@ -154,14 +219,20 @@ class Oracle:
     def ask(self, question: str, on_token=None, on_status=None, web: Optional[bool] = None,
             attachments: Optional[list] = None, history: Optional[list] = None,
             reply_to: Optional[int] = None, image_mode: Optional[str] = None,
-            effort: Optional[str] = None, direction: Optional[dict] = None) -> Answer:
+            effort: Optional[str] = None, direction: Optional[dict] = None, force: Optional[str] = None) -> Answer:
         """on_token(str) receives live model output; on_status(str) receives progress notes.
         attachments: upload ids (see oracle.attachments).
         history: earlier turns of this conversation (answers as returned to the window), oldest first;
         reply_to: index into history of the turn the user is replying to, if any."""
         from . import effort as eff
         self._effort = eff.level(effort or getattr(self, "default_effort", None))
-        self._direction = direction if isinstance(direction, dict) else None  # a design concept the user picked  # instant | think | deep: how hard to work when a model is needed
+        self._direction = direction if isinstance(direction, dict) else None  # a design concept the user picked
+        if force:  # a slash command (/image, /video, …): go straight to that engine
+            a = self._forced(force, question.strip(), on_token, on_status, web, attachments, history)
+            if a is not None:
+                a.meta.setdefault("effort", self._effort)
+                a.meta.setdefault("command", force)
+                return a  # instant | think | deep: how hard to work when a model is needed
         a = self._ask_effort(question, on_token, on_status, web, attachments, history, reply_to, image_mode)
         if a is not None and a.meta is not None:
             a.meta.setdefault("effort", self._effort)

@@ -347,13 +347,14 @@ def make_handler(oracle, remote=False, lock=None):
                 image_mode = "plan" if body.get("image_mode") == "plan" else None
                 effort = str(body.get("effort") or "")[:20] or None
                 direction = body.get("direction") if isinstance(body.get("direction"), dict) else None
+                force = str(body.get("force") or "")[:20] or None
                 web = body.get("web")
                 web = None if web is None else bool(web)
                 attach = [str(x)[:20] for x in body.get("attachments", [])][:12]
             except Exception:
                 return self._send(400, b'{"error":"bad request"}', "application/json")
             if self.path == "/api/stream":
-                return self._stream(q, web, attach, history, reply_to, image_mode, effort, direction)
+                return self._stream(q, web, attach, history, reply_to, image_mode, effort, direction, force)
             with lock:
                 a = oracle.ask(q, web=web, effort=effort)
             self._send(200, json.dumps(result(q, a)).encode(), "application/json")
@@ -972,7 +973,7 @@ def make_handler(oracle, remote=False, lock=None):
                 raise jobs.Cancelled("the window disconnected")
 
         def _stream(self, q, web=None, attach=None, history=None, reply_to=None, image_mode=None, effort=None,
-                    direction=None):
+                    direction=None, force=None):
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
@@ -982,7 +983,7 @@ def make_handler(oracle, remote=False, lock=None):
                     a = oracle.ask(q, on_token=lambda t: self._event("token", t),
                                    on_status=lambda m: self._event("status", m), web=web, attachments=attach,
                                    history=history, reply_to=reply_to, image_mode=image_mode, effort=effort,
-                                   direction=direction)
+                                   direction=direction, force=force)
                 self._event("answer", result(q, a))
             except jobs.Cancelled:
                 self._stopped()
