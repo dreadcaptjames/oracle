@@ -451,3 +451,9 @@ By default ORACLE is a normal assistant: it answers with the language model, fol
 ## Editing a question
 
 Press **✎** on any question you've sent to change it and resubmit (Enter to resubmit, Esc to cancel). If ORACLE is still answering it, it stops first. The old answer, and anything after it in that conversation, is replaced, as in ChatGPT and Claude. Attachments on that question are sent again. To fix something before sending, just edit the text in the box; **↑** in an empty box brings back your last question.
+
+## Storage
+
+Models are big: an image model is about 7 GB, the photo editor 10–17 GB, video models 10–30 GB, language models 2–20 GB each. ORACLE checks free space before each big download and tells you what's needed instead of failing halfway; an interrupted download resumes next time. On cards with plenty of memory the photo editor uses its larger model, falling back to the smaller one when the drive is short of space.
+
+⚙ Settings → **Storage** shows free space, what's using it, unfinished downloads, and every model file and language model, each removable. To use a bigger drive, enter a folder on it and press **Move**: ORACLE moves its image/video models, engine, pictures, videos, song engine and the language models it manages, and uses the new place from then on. (From another device, Storage can be viewed but not changed.)

@@ -243,6 +243,12 @@ def start_ollama(binary: str, progress=None, wait=45) -> bool:
         kw["start_new_session"] = True
     env = dict(os.environ)
     env.setdefault("OLLAMA_HOST", host().replace("http://", ""))
+    try:  # language models moved to another drive (Settings -> Storage)
+        from .storage import _cfg
+        if _cfg().get("ollama"):
+            env.setdefault("OLLAMA_MODELS", _cfg()["ollama"])
+    except Exception:
+        pass
     _started.append(subprocess.Popen([binary, "serve"], env=env, **kw))
     end = time.time() + wait
     while time.time() < end:
@@ -336,6 +342,7 @@ def pull_model(name: str, progress=None):
     body = json.dumps({"model": name, "stream": True}).encode()
     req = urllib.request.Request(host() + "/api/pull", body, {"Content-Type": "application/json"})
     last = 0.0
+    checked = {}
     with urllib.request.urlopen(req, timeout=3600) as r:
         for line in r:
             if not line.strip():
@@ -344,6 +351,10 @@ def pull_model(name: str, progress=None):
             if ev.get("error"):
                 raise RuntimeError(ev["error"])
             total, done = ev.get("total"), ev.get("completed")
+            if total and not checked.get(ev.get("digest")):
+                checked[ev.get("digest")] = True
+                from .storage import need_space, ollama_models_dir
+                need_space(ollama_models_dir(), max(0, total - (done or 0)), f"the {name} language model")
             if total and done is not None:
                 if time.time() - last > 0.5 or done == total:
                     last = time.time()

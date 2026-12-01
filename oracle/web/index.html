@@ -230,6 +230,9 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .creative .concept.chosen{border-color:var(--accent)}.creative .concept h4{margin:0;font:600 .9rem var(--sans)}
 .creative .sw{display:flex;gap:3px}.creative .sw i{width:1.3rem;height:1.3rem;border-radius:.3rem;border:1px solid var(--line)}
 .creative .meta2{color:var(--dim);font-size:.76rem}.creative .score{font-size:.72rem;color:var(--dim)}
+.sto-bar{height:.55rem;border-radius:1rem;background:var(--code-bg);overflow:hidden;border:1px solid var(--line);margin:.25rem 0 .1rem}
+.sto-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent2),var(--accent))}.sto-bar.low i{background:#e5484d}
+#stobox .mrow .sz{color:var(--dim);font:.75rem var(--sans);white-space:nowrap}
 .remqr{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5rem,1fr));gap:.6rem;margin:.5rem 0}
 .remqr figure{margin:0;padding:.5rem;border:1px solid var(--line);border-radius:.7rem;text-align:center;font:.75rem var(--sans);color:var(--dim)}
 .remqr .qr{background:#fff;padding:6px;border-radius:.4rem;display:inline-block;line-height:0}.remqr .qr svg,.remqr .qr img{width:120px;height:120px}
@@ -496,6 +499,7 @@ aside.on{transform:none}
     <p class="hint">SDXL-based checkpoints (Illustrious, NoobAI, Pony, WAI…) and SD 1.5 work, plus their LoRAs. Files you drop in the folder appear after Rescan.</p>
     <div class="addrow"><input id="civkey" type="password" placeholder="Civitai API key (optional)" aria-label="Civitai API key"><button class="btn" id="civsave">Save</button></div>
     <p class="hint">Some Civitai downloads need a key (civitai.com → Account settings → API keys). It stays on this computer.</p></div>
+  <div class="group"><div class="lbl">Storage</div><div id="stobox" class="imgmodels"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Remote access</div><div id="rembox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Connections</div>
     <div id="connbox" class="imgmodels"></div>
@@ -1389,6 +1393,30 @@ $('#updcheck').onclick=async e=>{e.target.disabled=true;const pr=$('#updprog');
 $('#updrbe').onclick=async()=>{try{const o=await jpost('/api/updates/rollback-engine');toast(o.note);loadUpdates()}catch(e){toast(e.message)}};
 $('#updrba').onclick=async()=>{const pr=$('#updprog');try{UPD=await sseJSON('/api/updates/rollback-app',{},m=>pr.textContent=m);pr.textContent=UPD.note;renderUpdates();updBanner()}catch(e){pr.textContent=e.message}};
 setTimeout(loadUpdates,4000);setInterval(loadUpdates,30*60*1000);
+
+/* =========================================================== storage */
+let STO=null;
+const hsz=n=>{for(const u of['B','KB','MB','GB','TB']){if(n<1024||u==='TB')return(u==='GB'||u==='TB'?n.toFixed(1):Math.round(n))+' '+u;n/=1024}};
+async function loadStorage(){try{STO=await fetch('/api/storage').then(x=>x.json())}catch(e){STO=null}renderStorage()}
+function renderStorage(){const box=$('#stobox');if(!box||!STO)return;const rem=document.body.classList.contains('is-remote');
+ const drives=STO.drives.map(d=>{const pct=Math.round(d.used/d.total*100),low=d.free<20*2**30;
+  return `<div class="hint">${esc(d.path)} · <b>${hsz(d.free)} free</b> of ${hsz(d.total)}${low?' — low: big downloads (the photo editor needs ~10–17 GB, video models 10–30 GB) may not fit':''}</div><div class="sto-bar${low?' low':''}"><i style="width:${pct}%"></i></div>`}).join('');
+ const row=(name,bytes,btn)=>`<div class="mrow"><span class="nm">${esc(name)}</span><span class="sz">${hsz(bytes)}</span>${btn||''}</div>`;
+ const rm=(kind,name)=>rem?'':`<button class="link" data-rmk="${kind}" data-rmn="${esc(name)}" title="Remove">✕</button>`;
+ box.innerHTML=drives+
+  `<details><summary class="hint">What's using space</summary>${STO.categories.filter(c=>c.bytes>0).map(c=>row(c.name,c.bytes)).join('')}${row('Language models',STO.language_models_bytes)}</details>`+
+  (STO.unfinished.length?`<p class="hint" style="margin-top:.5rem"><b>Unfinished downloads</b> (they resume next time; remove them to free space now)</p>${STO.unfinished.map(f=>row(f.name.replace(/\.part$/,''),f.bytes,rm('unfinished',f.name))).join('')}`:'')+
+  `<details><summary class="hint">Image, video and editor model files (${STO.model_files.length})</summary>${STO.model_files.map(f=>row(f.name,f.bytes,rm('model_file',f.name))).join('')||'<p class="hint">None yet.</p>'}<p class="hint">Removed models download again if you use that feature.</p></details>`+
+  `<details><summary class="hint">Language models (${STO.language_models.length})</summary>${STO.language_models.map(m=>row(m.name,m.bytes,rm('language_model',m.name))).join('')||'<p class="hint">None yet.</p>'}</details>`+
+  (rem?'':`<p class="hint" style="margin-top:.6rem">Big files are kept in <code class="inl">${esc(STO.big_dir)}</code>. To use a larger drive, enter a folder on it and press Move (this can take a while):</p>
+   <div class="addrow"><input id="stopath" placeholder="${navigator.platform.startsWith('Win')?'D:\\ORACLE':'/mnt/storage/oracle'}" aria-label="New folder for big files"><button class="btn" id="stomove">Move</button></div>`)+
+  (STO.moving.busy?`<p class="hint">Moving… ${esc(STO.moving.msg)}</p>`:STO.moving.error?`<p class="hint" style="color:#ff8a8a">${esc(STO.moving.error)}</p>`:'');
+ box.querySelectorAll('[data-rmk]').forEach(b=>b.onclick=async()=>{if(!confirm('Remove '+b.dataset.rmn+'?'))return;
+  try{STO=await jpost('/api/storage/remove',{kind:b.dataset.rmk,name:b.dataset.rmn});renderStorage();toast('Removed')}catch(e){toast(e.message)}});
+ const mv=$('#stomove');if(mv)mv.onclick=async()=>{const p=$('#stopath').value.trim();if(!p)return;
+  if(!confirm('Move ORACLE\'s big files to '+p+'? ORACLE pauses its models while moving.'))return;
+  try{STO=await jpost('/api/storage/move',{path:p});renderStorage();const t=setInterval(async()=>{await loadStorage();if(!STO.moving.busy){clearInterval(t);toast(STO.moving.error?'Move failed':'Moved to '+p)}},2000)}catch(e){toast(e.message)}}}
+$('#openSettings').addEventListener('click',loadStorage);
 
 /* =========================================================== remote access */
 let REM=null;

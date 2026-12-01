@@ -77,6 +77,11 @@ def engine() -> dict:
 
 
 def env_dir() -> Path:
+    from .storage import _cfg
+    if _cfg().get("big"):  # moved to another drive in Settings -> Storage
+        d = Path(_cfg()["big"]) / "song-engine"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
     d = music.music_dir() / "song-engine"
     d.mkdir(parents=True, exist_ok=True)
     return d

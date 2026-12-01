@@ -167,6 +167,9 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/clipboard":  # right-click Paste in the desktop window
                 from . import clipboard
                 return self._send(200, json.dumps({"text": clipboard.read_text()[:1_000_000]}).encode(), "application/json")
+            if self.path == "/api/storage":
+                from . import storage
+                return self._send(200, json.dumps(storage.usage()).encode(), "application/json")
             if self.path == "/api/connections":
                 from . import connections
                 return self._send(200, json.dumps(connections.status()).encode(), "application/json")
@@ -287,6 +290,23 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/setup":
                 start_setup(oracle)
                 return self._send(202, b"{}", "application/json")
+            if self.path in ("/api/storage/remove", "/api/storage/move"):
+                from . import storage
+                if not self._same_origin():
+                    return self._send(403, b'{"error":"refused"}', "application/json")
+                try:
+                    n = int(self.headers.get("Content-Length", 0))
+                    body = json.loads(self.rfile.read(min(n, 10_000)) or b"{}")
+                    if self.path == "/api/storage/remove":
+                        storage.remove(str(body.get("kind")), str(body.get("name", "")))
+                    else:
+                        if lock.locked():
+                            raise storage.StorageError("ORACLE is busy; move the files when it has finished")
+                        storage.start_move(str(body.get("path", "")))
+                    out = storage.usage()
+                except (storage.StorageError, OSError) as e:
+                    return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                return self._send(200, json.dumps(out).encode(), "application/json")
             if self.path.startswith("/api/connections/") or self.path.startswith("/api/share/"):
                 return self._connections_api()
             if self.path.startswith("/api/projects/"):

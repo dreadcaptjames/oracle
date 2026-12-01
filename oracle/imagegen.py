@@ -44,7 +44,8 @@ class ImageError(Exception):
 
 
 def root() -> Path:
-    d = setup.data_dir() / "image"
+    from .storage import big_dir
+    d = big_dir() / "image"  # Settings -> Storage can move the big files to another drive
     d.mkdir(parents=True, exist_ok=True)
     return d
 
@@ -209,17 +210,31 @@ def download(url: str, dest: Path, progress=None, label="downloading"):
     headers = {"User-Agent": "oracle-engine"}
     if have:
         headers["Range"] = f"bytes={have}-"
+    from . import storage
     with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=60) as r:
         if have and r.status != 206:  # server ignored the range: start over
             have = 0
         total = int(r.headers.get("Content-Length") or 0) + have
+        try:
+            storage.need_space(dest.parent, total - have, dest.name)  # say so now, not halfway through
+        except storage.StorageError as e:
+            raise ImageError(str(e))
         done, last = have, 0.0
         with open(part, "ab" if have else "wb") as f:
             while True:
                 chunk = r.read(1 << 20)
                 if not chunk:
                     break
-                f.write(chunk); done += len(chunk)
+                try:
+                    f.write(chunk)
+                except OSError as e:
+                    if e.errno == 28:  # the disk filled up meanwhile (something else wrote to it)
+                        raise ImageError(f"the disk filled up while downloading {dest.name} "
+                                         f"({storage.human(storage.free_bytes(dest.parent))} free now). Free up space "
+                                         "or move ORACLE's big files in Settings → Storage; the download resumes "
+                                         "where it stopped")
+                    raise
+                done += len(chunk)
                 if time.time() - last > 0.5:
                     last = time.time()
                     pct = f" ({done * 100 // total}%)" if total else ""

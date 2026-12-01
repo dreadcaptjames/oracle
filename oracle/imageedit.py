@@ -80,6 +80,10 @@ def _download_any(name: str, urls: list, progress, label: str) -> Path:
 def ensure_kontext(progress=None) -> dict:
     k = kontext()
     want = "diffusion_large" if large_card() else "diffusion_small"
+    if want == "diffusion_large" and not (imagegen.root() / "models" / k["files"]["diffusion_large"][0]).exists():
+        from .storage import free_bytes
+        if free_bytes(imagegen.root()) < 22 * 2**30:  # not room for the larger editor: the smaller one still works well
+            want = "diffusion_small"
     paths = {}
     for role, entry in k["files"].items():
         if role.startswith("diffusion") and role != want:
