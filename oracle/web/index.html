@@ -405,6 +405,11 @@ aside.on{transform:none}
  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #hist li:hover{background:color-mix(in srgb,var(--accent2) 12%,transparent);color:var(--ink)}
 #hist .empty{cursor:default;font-style:italic}
+#hist li{position:relative;padding-right:2rem}
+#hist .del{position:absolute;right:.35rem;top:50%;transform:translateY(-50%);background:none;border:0;color:var(--faint);cursor:pointer;font-size:.95rem;padding:.25rem .4rem;border-radius:.4rem;opacity:0}
+#hist li:hover .del,#hist .del:focus{opacity:1}
+#hist .del:hover{color:#ff8a8a;background:color-mix(in srgb,#ff8a8a 12%,transparent)}
+@media (hover:none){#hist .del{opacity:.7}}
 #hist .empty:hover{background:none;color:var(--dim)}
 .btn{background:none;border:1px solid var(--line);color:var(--ink);border-radius:.6rem;padding:.5rem .8rem;font:.84rem var(--sans)}
 .btn:hover{border-color:var(--accent);color:var(--accent)}
@@ -1784,7 +1789,14 @@ function renderConvs(){const ul=$('#hist');ul.innerHTML='';const list=loadConvs(
  if(!list.length){ul.innerHTML='<li class="empty">No conversations yet.</li>';return}
  for(const c of list){const li=document.createElement('li');if(c.id===conv.id)li.classList.add('current');
   li.innerHTML=`<b>${esc(c.title||'Conversation')}</b><span class="meta-line">${c.turns.length} ${c.turns.length===1?'question':'questions'} · ${ago(c.updated)}</span>`;
-  li.title=c.title;li.onclick=()=>{openConv(c);closePanels()};ul.append(li)}}
+  li.title=c.title;li.onclick=()=>{openConv(c);closePanels()};
+  const x=document.createElement('button');x.className='del';x.type='button';x.textContent='🗑';x.title='Delete this conversation';
+  x.setAttribute('aria-label','Delete conversation: '+(c.title||'Conversation'));x.onclick=e=>{e.stopPropagation();deleteConv(c)};
+  li.append(x);ul.append(li)}}
+function deleteConv(c){if(c.id===conv.id&&busy)return toast('Stop or wait for the current answer first');
+ if(!confirm('Delete "'+(c.title||'Conversation').slice(0,80)+'"? This cannot be undone.'))return;
+ storeConvs(loadConvs().filter(x=>x.id!==c.id));
+ if(c.id===conv.id)startNew();else renderConvs();toast('Conversation deleted')}
 function openConv(c){if(busy)return toast('Stop or wait for the current answer first');
  conv=c;clearReply();feed.innerHTML='';placeholder();
  c.turns.forEach((t,i)=>{const d=newCard(t.question,t.meta&&t.meta.attachments);if(i)d.classList.add('followup');fill(d,t);feed.append(d)});
