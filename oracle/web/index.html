@@ -136,6 +136,15 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
  backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);scroll-margin:1rem}
 .card.enter{animation:rise .45s ease-out both}
 @keyframes rise{from{opacity:0;transform:translateY(.7rem)}}
+.q{position:relative;padding-right:2rem}
+.q .qedit{position:absolute;right:0;top:-.2rem;background:none;border:1px solid transparent;border-radius:.5rem;color:var(--faint);
+ width:2rem;height:2rem;cursor:pointer;opacity:.55;font-style:normal}
+.card:hover .q .qedit,.q .qedit:focus-visible{opacity:1}.q .qedit:hover{color:var(--accent);border-color:var(--line)}
+@media (hover:none){.q .qedit{opacity:.9}}
+.q.editing{padding-right:0;font-style:normal}.q.editing .qedit{display:none}
+.q textarea{width:100%;box-sizing:border-box;min-height:3.2rem;resize:vertical;background:var(--code-bg);color:var(--fg);
+ border:1px solid var(--accent);border-radius:.6rem;padding:.55rem .7rem;font:1rem var(--sans);font-style:normal}
+.q .qacts{display:flex;gap:.5rem;margin-top:.45rem;align-items:center}
 .q{color:var(--dim);font-style:italic;font-size:.95rem;margin-bottom:.6rem;white-space:pre-wrap;overflow-wrap:anywhere}
 .answer-text{font:1.55rem/1.4 var(--display);color:var(--answer);text-shadow:0 0 1.5rem var(--glow);overflow-wrap:anywhere;white-space:pre-wrap}
 .card.long .answer-text{font-size:1.15rem;line-height:1.55;font-family:var(--body)}
@@ -788,7 +797,7 @@ function attRow(list){if(!list||!list.length)return'';
   (a.kind==='image'?`<button class="link" onclick="openEditor('${esc(a.id)}','${esc(a.url)}')" title="Change part of this photo">✎ edit</button>`:'')).join('')}</div>`}
 function newCard(question,list){const d=document.createElement('article');d.className='card enter pending';
  d.addEventListener('animationend',()=>d.classList.remove('enter'),{once:true});
- d.innerHTML=`<div class="q">${esc(question)}</div>${attRow(list)}<div class="answer-text">consulting the exact engines</div><div class="stream"></div>`;
+ d._q=question;d._atts=list||[];d.innerHTML=`<div class="q"><span class="qt">${esc(question)}</span><button class="qedit" title="Edit and resubmit" aria-label="Edit this question and resubmit">✎</button></div>${attRow(list)}<div class="answer-text">thinking…</div><div class="stream"></div>`;
  return d}
 const EFF_NEXT={instant:['think','▲ think harder'],think:['deep','☄ go all in']};
 function harder(r){const e=r.meta&&r.meta.effort,n=EFF_NEXT[e];
@@ -805,7 +814,8 @@ function fill(d,r){
  const label=(LABEL[k]||k.toUpperCase())+(r.meta&&r.meta.tests?` · ${r.meta.tests}`:'');
  const long=!isMd&&r.answer.length>140;
  d.className='card '+(TONE[k]||'k-warn')+' '+k+(long?' long':'');
- d.innerHTML=`<div class="q">${esc(r.question)}</div>${attRow(r.meta&&r.meta.attachments)}`+
+ d._r=r;d._q=r.question;d._atts=(r.meta&&r.meta.attachments)||[];
+ d.innerHTML=`<div class="q"><span class="qt">${esc(r.question)}</span><button class="qedit" title="Edit and resubmit" aria-label="Edit this question and resubmit">✎</button></div>${attRow(r.meta&&r.meta.attachments)}`+
   (isPlan||isVPlan?'<div class="studio-slot"></div>':isAudio?'<div class="aud-slot"></div>':isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
   `<div class="meta"><span class="badge">${esc(label)}</span><span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
    <span>${Math.round(r.confidence*100)}% · ${esc(r.solver)}</span><span class="sp"></span>
@@ -1608,6 +1618,29 @@ function setGo(){const b=$('#go');
  if(busy){b.textContent='■';b.classList.add('stop');b.disabled=false;b.setAttribute('aria-label','Stop');b.title='Stop (Esc)'}
  else{b.textContent='✧';b.classList.remove('stop');b.setAttribute('aria-label','Ask');b.title='';
   b.disabled=!(q.value.trim()||readyAtts().length)||uploading()}}
+let curCard=null;
+/* Edit a question you sent: stop it if it's still being answered, change it in place, resubmit.
+   The old answer (and anything after it in the conversation) is replaced, like ChatGPT/Claude. */
+async function editTurn(d){
+ if(busy&&d===curCard){stop();for(let i=0;i<60&&busy;i++)await new Promise(r=>setTimeout(r,100))}
+ else if(busy)return toast('Wait for the current answer (or press Stop) before editing an earlier question');
+ const qd=d.querySelector('.q');if(qd.classList.contains('editing'))return;
+ const old=d._q||'';qd.classList.add('editing');
+ qd.innerHTML=`<textarea aria-label="Edit your question"></textarea><div class="qacts"><button class="btn send">Resubmit</button><button class="btn cancel">Cancel</button><span class="hint">Enter to resubmit · Esc to cancel</span></div>`;
+ const ta=qd.querySelector('textarea');ta.value=old;ta.style.height=Math.min(300,Math.max(52,ta.scrollHeight))+'px';ta.focus();ta.setSelectionRange(old.length,old.length);
+ const restore=()=>{qd.classList.remove('editing');qd.innerHTML=`<span class="qt">${esc(old)}</span><button class="qedit" title="Edit and resubmit" aria-label="Edit this question and resubmit">✎</button>`};
+ const send=()=>{const v=ta.value.trim();if(!v&&!(d._atts||[]).length)return;
+  const i=d._r?conv.turns.indexOf(d._r):-1;
+  if(i>=0){conv.turns=conv.turns.slice(0,i);
+   if(conv.turns.length)persistConv();else storeConvs(loadConvs().filter(c=>c.id!==conv.id))}
+  let n=d;while(n){const nx=n.nextElementSibling;n.remove();n=nx}
+  if(!feed.children.length)document.body.classList.remove('asked');renderConvs();
+  ask(v,{atts:d._atts||[]})};
+ qd.querySelector('.send').onclick=send;qd.querySelector('.cancel').onclick=restore;
+ ta.addEventListener('input',()=>{ta.style.height='auto';ta.style.height=Math.min(300,ta.scrollHeight)+'px'});
+ ta.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();send()}
+  else if(e.key==='Escape'){e.preventDefault();e.stopPropagation();restore()}})}
+document.addEventListener('click',e=>{const b=e.target.closest('.qedit');if(b)editTurn(b.closest('.card'))});
 function stop(){if(!busy)return;fetch('/api/cancel',{method:'POST'}).catch(()=>{});if(ctrl)ctrl.abort();toast('Stopped')}
 const stoppedCard=(question,thought,atts)=>({question,answer:'Stopped.',kind:'stopped',confidence:0,solver:'stopped by you',
  reasoning:thought?['What had been written before you stopped:\n'+thought]:[],meta:{kind:'stopped',attachments:atts||[]}});
@@ -1656,7 +1689,7 @@ addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files'))e
 addEventListener('drop',e=>{if(!e.dataTransfer.files.length)return;e.preventDefault();dragDepth=0;$('#drop').classList.remove('on');addFiles([...e.dataTransfer.files])});
 
 async function ask(text,opts){opts=opts||{};
- let question=(text??q.value).trim();const sending=text==null?readyAtts():[];
+ let question=(text??q.value).trim();const sending=text==null?readyAtts():(opts.atts||[]);
  const sl=parseSlash(question);let force=opts.force||null;
  if(sl){if(sl.kind==='action'){q.value='';grow();setGo();runAction(sl.cmd);return}
   if(sl.kind==='effort')opts.effort={instant:'instant',think:'think',allin:'deep'}[sl.cmd];else force=sl.cmd;
@@ -1666,7 +1699,7 @@ async function ask(text,opts){opts=opts||{};
  if(text==null){atts.forEach(a=>a.preview&&URL.revokeObjectURL(a.preview));atts=[];renderChips()}
  setBusy(true);q.value='';grow();$('#hint').textContent='';
  document.body.classList.add('asked','thinking');
- const d=newCard(question||'(attachments)',attMeta);if(conv.turns.length)d.classList.add('followup');
+ const d=newCard(question||'(attachments)',attMeta);curCard=d;if(conv.turns.length)d.classList.add('followup');
  const replying=replyTo;feed.append(d);toBottom(true);clearReply();
  const status=d.querySelector('.answer-text'),stream=d.querySelector('.stream');let thought='',final=null;
  try{

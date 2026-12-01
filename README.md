@@ -447,3 +447,7 @@ By default ORACLE is a normal assistant: it answers with the language model, fol
 | `/abductive` | Abductive reasoning: competing explanations, weighed, with tests to confirm |
 | `/exact` | ORACLE's exact engines: symbolic math, logic, number theory, units, constraint search |
 | `/oracle` | **All of them together**: frame the problem (step-back, analogies, decomposition), attack it with self-consistent chains of thought plus program-aided computation, search and Tree of Thoughts where they fit, cross-examine the candidates like a debate panel, then verify the result |
+
+## Editing a question
+
+Press **✎** on any question you've sent to change it and resubmit (Enter to resubmit, Esc to cancel). If ORACLE is still answering it, it stops first. The old answer, and anything after it in that conversation, is replaced, as in ChatGPT and Claude. Attachments on that question are sent again. To fix something before sending, just edit the text in the box; **↑** in an empty box brings back your last question.
