@@ -1,8 +1,14 @@
 """Web search for ORACLE: find pages, read them, hand the text to the model.
 
-Providers (no account or API key needed):
-  1. DuckDuckGo's HTML results page
-  2. Wikipedia's search API (fallback, and when DuckDuckGo refuses automated queries)
+Providers (Settings -> Web search):
+  google      Google results through Google's Programmable Search Engine API (your API key and
+              search engine ID; 100 searches a day free, then paid by Google)
+  brave       Brave Search API (your API key; it has a free monthly allowance)
+  searxng     a SearXNG instance (yours, or one you trust), which can gather Google, Bing and
+              others' results; no key, the instance must allow format=json
+  duckduckgo  DuckDuckGo's HTML results page (no key; the default)
+DuckDuckGo and then Wikipedia's search API are used as fallbacks when the chosen provider fails
+(no key, quota used up, network trouble), unless fallbacks are turned off.
 
 Only the question text is sent to the search provider, and only when web search is
 on. Pages are fetched over HTTP(S) with a size and time limit, and reduced to their
@@ -15,6 +21,7 @@ import html
 import json
 import os
 import re
+import urllib.error
 import urllib.parse
 import urllib.request
 from html.parser import HTMLParser
@@ -97,10 +104,132 @@ def search_wikipedia(query: str, n: int) -> list:
              "snippet": _strip_tags(h.get("snippet", ""))} for h in data.get("query", {}).get("search", [])]
 
 
+GOOGLE_URL = os.environ.get("ORACLE_GOOGLE_URL", "https://www.googleapis.com/customsearch/v1")
+BRAVE_URL = os.environ.get("ORACLE_BRAVE_URL", "https://api.search.brave.com/res/v1/web/search")
+PROVIDERS = {"duckduckgo": "DuckDuckGo", "google": "Google", "brave": "Brave Search", "searxng": "SearXNG"}
+
+
+def _get_json(url, headers=None, timeout=12):
+    req = urllib.request.Request(url, headers={"User-Agent": "oracle-engine", "Accept": "application/json",
+                                               **(headers or {})})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            return json.loads(r.read(4_000_000))
+    except urllib.error.HTTPError as e:
+        try:
+            body = json.loads(e.read())
+            msg = (body.get("error") or {}).get("message") if isinstance(body.get("error"), dict) else body.get("error")
+        except Exception:
+            msg = None
+        if e.code == 429:
+            raise SearchError("daily/monthly search quota used up" + (f" ({msg})" if msg else ""))
+        if e.code in (401, 403):
+            raise SearchError("the API key was refused" + (f" ({msg})" if msg else ""))
+        raise SearchError(f"HTTP {e.code}" + (f": {msg}" if msg else ""))
+
+
+# ------------------------------------------------------------------- settings
+
+def _settings_path():
+    from . import setup
+    return setup.data_dir() / "search.json"
+
+
+def settings() -> dict:
+    """Provider choice and non-secret options (keys live in the private secrets file)."""
+    try:
+        d = json.loads(_settings_path().read_text())
+    except Exception:
+        d = {}
+    keys = _keys()
+    return {"provider": d.get("provider") if d.get("provider") in PROVIDERS else "duckduckgo",
+            "fallback": d.get("fallback", True), "searxng_url": d.get("searxng_url", ""),
+            "google_ready": bool(keys.get("google_key") and keys.get("google_cx")),
+            "brave_ready": bool(keys.get("brave_key")), "google_cx": keys.get("google_cx", "")}
+
+
+def _keys() -> dict:
+    try:
+        from .imagemodels import _secrets_path
+        d = json.loads(_secrets_path().read_text())
+    except Exception:
+        d = {}
+    env = {"google_key": os.environ.get("ORACLE_GOOGLE_API_KEY"), "google_cx": os.environ.get("ORACLE_GOOGLE_CX"),
+           "brave_key": os.environ.get("ORACLE_BRAVE_API_KEY")}
+    return {k: env[k] or d.get(k, "") for k in env}
+
+
+def set_settings(new: dict) -> dict:
+    cur = settings()
+    d = {"provider": new.get("provider") if new.get("provider") in PROVIDERS else cur["provider"],
+         "fallback": bool(new.get("fallback", cur["fallback"])),
+         "searxng_url": str(new.get("searxng_url", cur["searxng_url"])).strip().rstrip("/")[:300]}
+    if d["searxng_url"] and not re.match(r"^https?://[\w.-]+(:\d+)?(/[\w./-]*)?$", d["searxng_url"]):
+        raise SearchError("the SearXNG address should look like https://search.example.com")
+    p = _settings_path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(d))
+    secrets = {k: str(new[k]).strip()[:200] for k in ("google_key", "google_cx", "brave_key") if new.get(k)}
+    if secrets:
+        from .imagemodels import _secrets_path
+        sp = _secrets_path()
+        try:
+            data = json.loads(sp.read_text())
+        except Exception:
+            data = {}
+        data.update(secrets)
+        sp.write_text(json.dumps(data))
+        try:
+            os.chmod(sp, 0o600)
+        except OSError:
+            pass
+    return settings()
+
+
+# ------------------------------------------------------------------- key-based providers
+
+def search_google(query: str, n: int) -> list:
+    k = _keys()
+    if not (k.get("google_key") and k.get("google_cx")):
+        raise SearchError("add your Google API key and search engine ID in Settings → Web search")
+    q = {"key": k["google_key"], "cx": k["google_cx"], "q": query, "num": max(1, min(n, 10)), "safe": "active"}
+    data = _get_json(GOOGLE_URL + "?" + urllib.parse.urlencode(q))
+    return [{"title": i.get("title", ""), "url": i["link"], "snippet": i.get("snippet", "")}
+            for i in data.get("items", []) if i.get("link", "").startswith("http")][:n]
+
+
+def search_brave(query: str, n: int) -> list:
+    key = _keys().get("brave_key")
+    if not key:
+        raise SearchError("add your Brave Search API key in Settings → Web search")
+    data = _get_json(BRAVE_URL + "?" + urllib.parse.urlencode({"q": query, "count": max(1, min(n, 20))}),
+                     {"X-Subscription-Token": key})
+    return [{"title": _strip_tags(r.get("title", "")), "url": r["url"], "snippet": _strip_tags(r.get("description", ""))}
+            for r in (data.get("web") or {}).get("results", []) if r.get("url", "").startswith("http")][:n]
+
+
+def search_searxng(query: str, n: int) -> list:
+    base = settings()["searxng_url"]
+    if not base:
+        raise SearchError("add your SearXNG address in Settings → Web search")
+    data = _get_json(base + "/search?" + urllib.parse.urlencode({"q": query, "format": "json", "safesearch": 1}))
+    return [{"title": r.get("title", ""), "url": r["url"], "snippet": r.get("content", "")}
+            for r in data.get("results", []) if r.get("url", "").startswith("http")][:n]
+
+
+FUNCS = {"google": search_google, "brave": search_brave, "searxng": search_searxng}
+
+
 def search(query: str, n: int = 6) -> tuple:
     """Returns (results, provider). Raises SearchError if every provider fails."""
     errors = []
-    for name, fn in (("DuckDuckGo", search_ddg), ("Wikipedia", search_wikipedia)):
+    st = settings()
+    chain = []
+    if st["provider"] in FUNCS:
+        chain.append((PROVIDERS[st["provider"]], FUNCS[st["provider"]]))
+    if st["provider"] == "duckduckgo" or st["fallback"] or not chain:
+        chain += [("DuckDuckGo", search_ddg), ("Wikipedia", search_wikipedia)]
+    for name, fn in chain:
         try:
             res = fn(query, n)
             if res:
@@ -109,6 +238,13 @@ def search(query: str, n: int = 6) -> tuple:
         except Exception as e:  # network down, blocked, changed page layout ...
             errors.append(f"{name}: {e}")
     raise SearchError("; ".join(errors))
+
+
+def fallback_note(provider: str) -> str | None:
+    """When the chosen provider wasn't the one that answered, say why (shown in the reasoning)."""
+    st = settings()
+    chosen = PROVIDERS.get(st["provider"], "DuckDuckGo")
+    return None if provider == chosen else f"{chosen} didn't answer, so {provider} was used instead."
 
 
 # ------------------------------------------------------------------- reading pages

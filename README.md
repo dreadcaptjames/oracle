@@ -397,3 +397,14 @@ Tokens stay on your computer (in ORACLE's data folder, readable only by you). No
 - **Away from home**: install **Tailscale** (free) on this computer and your phone, signed in to the same account. ORACLE shows its Tailscale address and QR code; the connection is private and encrypted, and nothing is opened to the internet. (Plain Wi-Fi isn't encrypted, so don't use the Wi-Fi address on networks you don't trust.)
 
 Every request from another device must be signed in (devices stay signed in for 30 days; **Sign out all devices** or changing the password ends every session). Wrong passwords lock that device out for 10 minutes after five tries. Updates, connecting accounts and remote-access settings can only be changed on the computer itself. Jobs from all devices share one queue, so the GPU never runs two at once. Remote access works while ORACLE is open on the computer; for an always-on machine, `oracle serve --no-browser` runs it without a window.
+
+### Choosing a search engine
+
+⚙ Settings → **Web search** → **Search engine**:
+
+- **Google**: real Google results through Google's Programmable Search Engine API. You need a search engine ID (programmablesearchengine.google.com, set to search the entire web) and an API key (Google Cloud Console → enable *Custom Search API* → Credentials → API key). 100 searches a day are free; beyond that Google bills you.
+- **Brave Search**: an API key from brave.com/search/api (free monthly allowance).
+- **SearXNG**: your own (or a trusted) SearXNG instance, which can gather Google, Bing and other results, with no key.
+- **DuckDuckGo**: free, no key (the default).
+
+If the chosen engine fails (no key, quota used up, network trouble), ORACLE falls back to DuckDuckGo and then Wikipedia and says so in the reasoning, unless you set *If it fails* to *Don't search*. **Test search** checks your setup. Keys are stored only on your computer and never shown again.

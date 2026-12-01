@@ -88,7 +88,9 @@ class Oracle:
             return None, f"Web search failed ({e}); answered from the model's own knowledge."
         n = len(found["sources"])
         read = sum(bool(s["text"]) for s in found["sources"])
-        return found["sources"], f"Searched {found['provider']}: {n} results, read {read} pages."
+        note = search.fallback_note(found["provider"])
+        return found["sources"], (f"Searched {found['provider']}: {n} results, read {read} pages."
+                                  + (f" ({note})" if note else ""))
 
     def _model_for_effort(self, on_status):
         """The language model for this question's effort level (downloaded the first time it's used)."""

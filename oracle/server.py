@@ -167,6 +167,9 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/clipboard":  # right-click Paste in the desktop window
                 from . import clipboard
                 return self._send(200, json.dumps({"text": clipboard.read_text()[:1_000_000]}).encode(), "application/json")
+            if self.path == "/api/search/settings":
+                from . import search as sr
+                return self._send(200, json.dumps(sr.settings()).encode(), "application/json")
             if self.path == "/api/connections":
                 from . import connections
                 return self._send(200, json.dumps(connections.status()).encode(), "application/json")
@@ -287,6 +290,21 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/setup":
                 start_setup(oracle)
                 return self._send(202, b"{}", "application/json")
+            if self.path in ("/api/search/settings", "/api/search/test"):
+                from . import search as sr
+                if not self._same_origin():
+                    return self._send(403, b'{"error":"refused"}', "application/json")
+                try:
+                    n = int(self.headers.get("Content-Length", 0))
+                    body = json.loads(self.rfile.read(min(n, 20_000)) or b"{}")
+                    if self.path == "/api/search/settings":
+                        out = sr.set_settings(body)
+                    else:
+                        res, prov = sr.search(str(body.get("query") or "weather in Paris")[:200], 5)
+                        out = {"provider": prov, "results": res, "note": sr.fallback_note(prov)}
+                except sr.SearchError as e:
+                    return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                return self._send(200, json.dumps(out).encode(), "application/json")
             if self.path.startswith("/api/connections/") or self.path.startswith("/api/share/"):
                 return self._connections_api()
             if self.path.startswith("/api/projects/"):
