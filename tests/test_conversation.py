@@ -40,7 +40,7 @@ def test_now_integrate_it_becomes_an_exact_question():
     llm = RewritingLLM({"now integrate it": ("integrate x^2 - 5x + 6", False)})
     o = Oracle(use_llm=False, web=False); o.llm = llm
     first = o.ask("solve x^2 - 5x + 6 = 0")
-    a = o.ask("now integrate it", history=[turn("solve x^2 - 5x + 6 = 0", first)])
+    a = o.ask("now integrate it", history=[turn("solve x^2 - 5x + 6 = 0", first)], force="exact")
     assert a.solver == "symbolic-algebra" and "x**3/3" in a.answer
 
 

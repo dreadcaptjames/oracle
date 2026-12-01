@@ -320,12 +320,12 @@ Attach a photo and say what to change ("change the background to a snowy forest"
 
 ## Instant, Think, All in
 
-Under the question box, choose how hard ORACLE works (also **Alt+1 / 2 / 3**, or `--effort` / `:instant` `:think` `:allin` in the terminal). Exact engines (math, logic, units…) always answer instantly; the level only matters when a language model is needed.
+Under the question box, choose how hard ORACLE works (also **Alt+1 / 2 / 3**, or `--effort` / `:instant` `:think` `:allin` in the terminal). The level picks the model for ordinary answers and how big the reasoning methods run.
 
 | | Instant | Think (default) | All in |
 |---|---|---|---|
 | Model | small and fast (qwen2.5:3b) | your main model | the biggest that fits (qwen2.5:32b on a 24 GB card such as the 7900 XTX; otherwise the main model) |
-| Reasoning | direct answer | step by step, self-checked | 5 independent lines of reasoning, majority vote, then a verification pass that hunts for mistakes |
+| Reasoning methods (`/sc`, `/tot`, `/oracle` …) | smallest settings | normal | largest (more samples, deeper trees, more debate rounds) |
 | Web | 2 pages read | 3 pages | 6 pages |
 | Code | written, not run | tested, up to 3 repair rounds | up to 5 repair rounds |
 | Designs | 1 check | up to 2 repair rounds | up to 3 |
@@ -420,3 +420,30 @@ Type **/** in the question box for a scrollable menu of everything ORACLE can do
 | ORACLE | `/new` `/attach` `/settings` `/help` |
 
 `/edit` and `/animate` use an attached photo, or the latest picture in the conversation.
+
+## Default behaviour and reasoning methods
+
+By default ORACLE is a normal assistant: it answers with the language model, following the conversation, with no particular reasoning method imposed (pictures, video, music, designs, code and web lookups still work automatically). When you want structured reasoning, ask for it with a slash command; each one runs its real procedure, and the steps are under **show reasoning**:
+
+| Command | Method |
+|---|---|
+| `/cot` | Chain-of-Thought: numbered step-by-step reasoning |
+| `/sc` | Self-Consistency: several independent chains, majority vote |
+| `/tot` | Tree of Thoughts: propose approaches, score them, expand the best (beam search) |
+| `/got` | Graph of Thoughts: independent partial solutions merged and refined |
+| `/react` | ReAct: reason and act with tools (web search, exact calculator, Python) |
+| `/pal` | Program-Aided / Program of Thoughts: write a program, run it in the sandbox, answer from its output |
+| `/l2m` | Least-to-Most: sub-problems from easiest, each building on the last |
+| `/plan` | Plan-and-Solve: plan first, then carry it out |
+| `/stepback` | Step-Back: find the governing principle, then apply it |
+| `/selfask` | Self-Ask: follow-up questions answered (with search) before the final answer |
+| `/refine` | Self-Refine: draft, critique, revise |
+| `/cove` | Chain-of-Verification: draft, check each claim independently, correct |
+| `/debate` | Multi-agent Debate: agents answer, critique each other, a judge decides |
+| `/analogy` | Analogical reasoning: recall similar solved problems first |
+| `/sot` | Skeleton-of-Thought: outline, then expand each point |
+| `/socratic` | Socratic questioning: definitions, assumptions, evidence, viewpoints, implications |
+| `/deductive` | Formal deduction: numbered premises, named inference rules, validity check |
+| `/abductive` | Abductive reasoning: competing explanations, weighed, with tests to confirm |
+| `/exact` | ORACLE's exact engines: symbolic math, logic, number theory, units, constraint search |
+| `/oracle` | **All of them together**: frame the problem (step-back, analogies, decomposition), attack it with self-consistent chains of thought plus program-aided computation, search and Tree of Thoughts where they fit, cross-examine the candidates like a debate panel, then verify the result |

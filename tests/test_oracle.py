@@ -47,4 +47,4 @@ def test_streaming_hooks():
     a = o.ask("capital of France?", on_token=toks.append, on_status=notes.append)
     assert a.answer == "Paris" and "".join(toks) == "Paris" and "thinking" in notes
     # exact engines answer without consulting the model
-    toks.clear(); assert o.ask("2+2", on_token=toks.append).answer == "4" and not toks
+    toks.clear(); assert o.ask("2+2", on_token=toks.append, force="exact").answer == "4" and not toks

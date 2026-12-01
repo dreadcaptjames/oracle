@@ -46,5 +46,6 @@ def test_edit_without_a_picture_explains(o):
 def test_game_and_unknown(o):
     o.ask("snake with neon graphics", force="game")
     assert o.got[-1][0] == "_project" and "game" in o.got[-1][1][0]
+    o.llm = None
     a = o.ask("2 + 2", force="nonsense")
     assert a.answer.strip() == "4"  # unknown commands fall back to normal answering

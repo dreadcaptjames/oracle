@@ -20,6 +20,11 @@ SYSTEM = (
     "End with one line exactly of the form: FINAL ANSWER: <concise answer>")
 
 
+PLAIN_SYSTEM = (
+    "You are ORACLE, a helpful, knowledgeable assistant in an ongoing conversation. Answer naturally and directly, "
+    "in Markdown where it helps (lists, tables, code blocks with one command each). Match the length to the "
+    "question. Be honest about uncertainty and never invent facts.")
+
 CHAT_SYSTEM = (
     "You are ORACLE, a rigorous reasoning engine and a helpful assistant, talking with the user in an ongoing "
     "conversation: earlier messages are context, and follow-ups refer to them. First think the problem through "
@@ -127,7 +132,7 @@ class LocalLLMSolver(Solver):
             reply = final or think
         return think, reply, final or (reply.strip().splitlines() or [""])[-1][:300]
 
-    def converse(self, messages, effort=None, on_token=None, on_status=None, hint=None):
+    def converse(self, messages, effort=None, on_token=None, on_status=None, hint=None, style="reason"):
         """Answer the last message of a conversation like a chat assistant: a full Markdown reply.
         Think: one careful pass. All in: several independent replies, majority vote on the final answer,
         then a verification pass. Instant: a short direct reply."""
@@ -138,6 +143,14 @@ class LocalLLMSolver(Solver):
         if hint is not None:
             msgs[-1] = dict(msgs[-1], content=msgs[-1]["content"] + f"\n\n(A symbolic engine tentatively suggests: "
                                                                     f"{hint.answer}. Verify independently.)")
+        if style == "plain" and e["name"] != "instant":  # the default: a normal assistant reply, no imposed method
+            status(f"answering with {self.model}")
+            txt = self.chat(msgs, system=PLAIN_SYSTEM, on_token=on_token, temperature=0.5)
+            think, reply, final = self.split_reply(txt)
+            meta = {"kind": "likely"}
+            if re.search(r"(?i)FINAL ANSWER", txt):
+                meta["final"] = final
+            return Answer(reply, f"{self.name}:{self.model}", 0.7, [think] if think else [], format="markdown", meta=meta)
         if e["name"] == "instant":
             status(f"answering quickly with {self.model}")
             txt = self.chat(msgs, system=INSTANT_SYSTEM, on_token=on_token, max_tokens=900)

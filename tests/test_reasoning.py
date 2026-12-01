@@ -1,0 +1,123 @@
+"""Reasoning methods are invoked on purpose (/cot, /tot, /oracle …) and each runs its real procedure."""
+import json
+import re
+
+import pytest
+
+from oracle import reasoning
+from oracle.core import Oracle
+from oracle.reasoning import METHODS, Reasoner
+
+
+class Scripted:
+    """A stand-in model: answers by matching what each method asks for."""
+    model = "m"
+
+    def __init__(self):
+        self.calls = []
+
+    def available(self):
+        return True
+
+    def chat(self, messages, system=None, temperature=0.2, on_token=None, model=None, max_tokens=None):
+        p = messages[-1]["content"]
+        self.calls.append(p)
+        out = self.reply(p, temperature)
+        if on_token:
+            on_token(out)
+        return out
+
+    def generate(self, prompt, system=None, model=None, temperature=0.2, on_token=None, **kw):
+        return self.chat([{"role": "user", "content": prompt}], system, temperature, on_token)
+
+    def reply(self, p, t):
+        if "genuinely different first steps" in p:
+            return '["try small cases", "use symmetry", "brute force"]'
+        if "How promising" in p:
+            return json.dumps({"score": 9 if "symmetry" in p else 4, "why": "w"})
+        if "Give 2 different next steps" in p:
+            return '["pair up items", "count pairs"]'
+        if "Write a short, self-contained Python 3 program" in p:
+            return "```python\nprint('answer:', 6*7)\n```"
+        if "Break this into" in p:
+            return '["what is 6?", "what is 6*7?"]'
+        if "verification questions" in p:
+            return '["Is 6*7 42?"]'
+        if p.startswith("Task:"):
+            return ("Thought: compute it\nAction: calculate[6*7]" if "Observation" not in p
+                    else "Thought: done\nAction: finish[The answer is **42**.]")
+        if "Are follow-up questions needed" in p:
+            return "So the final answer is: 42"
+        if "skeleton" in p.lower() and "JSON" in p:
+            return '["first point", "second point"]'
+        if "specific, actionable feedback" in p:
+            return "NO CHANGES"
+        # every sample of self-consistency: one dissenter at high temperature
+        return "Reasoning…\nFINAL ANSWER: " + ("41" if t > 0.8 and len(self.calls) % 3 == 0 else "42")
+
+
+@pytest.fixture
+def r():
+    return Reasoner(Scripted(), effort="think", web=False, oracle=Oracle(use_llm=False, web=False))
+
+
+def test_every_method_runs(r):
+    for m in METHODS:
+        if m == "exact":
+            continue
+        a = Reasoner(Scripted(), effort="instant", web=False, oracle=Oracle(use_llm=False, web=False)).run(m, "what is 6*7?")
+        assert a.meta["method"] == m and a.answer and a.reasoning[0].startswith("Method:"), m
+
+
+def test_self_consistency_votes(r):
+    a = r.run("sc", "what is 6*7?")
+    assert "42" in a.answer and a.meta["votes"]["42"] >= 2 and "agree" in " ".join(a.reasoning)
+
+
+def test_tree_of_thoughts_keeps_the_best_branch(r):
+    a = r.run("tot", "puzzle")
+    tree = "\n".join(a.reasoning)
+    assert "9/10" in tree and "use symmetry" in r.llm.calls[-1]  # the answer follows the top-scored branch
+
+
+def test_pal_really_runs_the_program(r):
+    a = r.run("pal", "what is 6*7?")
+    assert "answer: 42" in "\n".join(a.reasoning) and "```python" in a.answer
+
+
+def test_react_uses_tools(r):
+    a = r.run("react", "what is 6*7?")
+    assert "**42**" in a.answer and any("Observation: 42" in t for t in a.reasoning)
+
+
+def test_exact_engines_on_demand():
+    o = Oracle(use_llm=False, web=False)
+    assert "x**3/3" in o.ask("integrate x^2", force="exact").answer
+    assert "None of the exact engines" in o.ask("why is the sky blue", force="exact").answer
+
+
+def test_default_is_a_plain_assistant(monkeypatch):
+    from oracle.solvers import llm as llm_mod
+
+    class M(llm_mod.LocalLLMSolver):
+        sys_seen = []
+
+        def available(self):
+            return True
+
+        def chat(self, messages, system=None, **kw):
+            M.sys_seen.append(system)
+            return "Paris is the capital of France."
+    o = Oracle(use_llm=False, web=False)
+    o.llm = M(model="m")
+    a = o.ask("what is the capital of France")
+    assert a.answer == "Paris is the capital of France." and M.sys_seen == [llm_mod.PLAIN_SYSTEM]
+    assert "step by step" not in llm_mod.PLAIN_SYSTEM.lower()
+
+
+def test_methods_come_through_ask():
+    o = Oracle(use_llm=False, web=False)
+    o.llm = Scripted()
+    a = o.ask("what is 6*7?", force="cot")
+    assert a.solver == "reason:cot" and "42" in a.answer
+    assert "Write the question" in o.ask("", force="tot").answer

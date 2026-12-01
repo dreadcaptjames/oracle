@@ -80,6 +80,9 @@ class Oracle:
         from . import search
         if not search.needs_search(question):
             return None, None
+        c = self.candidates(question)
+        if c and c[0].confidence >= 0.9:  # plain math/logic/units: nothing to look up
+            return None, None
         try:
             from . import effort as eff, webanswer
             e = eff.get(getattr(self, "_effort", None))
@@ -131,9 +134,38 @@ class Oracle:
     COMMANDS = ("image", "studio", "video", "slideshow", "animate", "edit", "song", "music", "thumbnail", "poster",
                 "cover", "design", "game", "code", "search", "noweb")
 
+    def _reason(self, method, q, on_token, on_status, web):
+        """A named reasoning method (/cot, /tot, /oracle …) over the conversation so far."""
+        from . import conversation as conv
+        from .reasoning import Reasoner
+        if method != "exact":
+            if self.llm is None:
+                return self._no_model("reason with " + method)
+            if self.auto_setup and not self.llm.available():
+                from . import setup
+                setup.ensure_llm(self.llm.model, on_status)
+            if not self.llm.available():
+                return self._no_model("reason with " + method)
+        use_web = self.web if web is None else web
+        r = Reasoner(self.llm, self._model_for_effort(on_status) if self.llm is not None else None,
+                     conv.messages(getattr(self, "_history", []) or []), getattr(self, "_effort", None), on_token,
+                     on_status, web=use_web is not False, oracle=self)
+        return r.run(method, q)
+
     def _forced(self, cmd, q, on_token, on_status, web, attachments, history):
         """Run one engine directly. Returns None to fall back to normal routing."""
         from pathlib import Path
+        from .reasoning import METHODS
+        if cmd in METHODS:
+            self._history = list(history or [])
+            if not q:
+                return Answer(f"Write the question after the command, e.g. /{cmd} how many weighings find the odd coin "
+                              "among 12?", "command", 0.0, [], meta={"kind": "unknown"})
+            if cmd == "exact" and history:  # "now integrate it" -> the earlier expression
+                from . import conversation as conv
+                q = conv.resolve(q, history, self.llm if self.llm is not None and hasattr(self.llm, "generate") else None,
+                                 None).standalone or q
+            return self._reason(cmd, q, on_token, on_status, web)
         if cmd not in self.COMMANDS:
             return None
         self._context = ""
@@ -453,18 +485,20 @@ class Oracle:
                 return self._design(question, on_token, on_status)
             if wants_code(question):
                 return self._code(question, on_token, on_status)
-        if on_status:
-            on_status("consulting the exact engines")
-        cands = self.candidates(question)
-        # Exact solvers are trusted; LLM is consulted only when they abstain
-        # or are uncertain.
-        if cands and cands[0].confidence >= 0.9:
-            return cands[0]
+        # By default ORACLE answers like a regular assistant: the language model, with the conversation.
+        # Structured reasoning (/cot, /tot, /oracle …) and the exact engines (/exact) are used when asked for;
+        # the exact engines also answer on their own when no language model is available.
+        llm_ok = False
         if self.llm is not None:
-            hint = cands[0] if cands else None
             if self.auto_setup and not self.llm.available():
                 from . import setup
                 setup.ensure_llm(self.llm.model, on_status)
+            llm_ok = self.llm.available()
+        cands = [] if llm_ok else self.candidates(question)
+        if cands and cands[0].confidence >= 0.9:
+            return cands[0]
+        if llm_ok:
+            hint = None
             use_web = self.web if web is None else web
             sources, web_note = self._research(question, on_status) if use_web else (None, None)
             extra = {"context": self._context} if getattr(self, "_context", "") else {}
@@ -478,7 +512,7 @@ class Oracle:
                 self.llm.model = model or saved
                 try:
                     a = self.llm.converse(msgs, effort=self._effort, on_token=on_token, on_status=on_status,
-                                          hint=hint) if self.llm.available() else None
+                                          hint=hint, style="plain")
                 finally:
                     self.llm.model = saved
             else:
@@ -486,8 +520,9 @@ class Oracle:
                                    effort=self._effort, model=model, web_kind=getattr(self, "_web_kind", "fact"), **extra)
             if a is not None and web_note:
                 a.reasoning.insert(0, web_note)
-            if a is not None and (not cands or a.confidence > cands[0].confidence):
+            if a is not None:
                 return a
+            cands = self.candidates(question)
         if cands:
             return cands[0]
         return Answer(

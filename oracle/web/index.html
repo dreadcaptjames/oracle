@@ -562,7 +562,7 @@ aside.on{transform:none}
       <button id="go" type="submit" aria-label="Ask" disabled>✧</button>
     </form>
     <div class="under"><span class="left"><span class="effort seg" id="effort" role="radiogroup" aria-label="How hard to think">
-      <button type="button" data-e="instant" title="Instant: a quick, direct answer from a small fast model (Alt+1)">⚡ Instant</button><button type="button" data-e="think" title="Think: reasons step by step and checks itself (Alt+2)">✧ Think</button><button type="button" data-e="deep" title="All in: the biggest model this computer can run, five independent lines of reasoning, a vote and a verification pass. Slow (Alt+3)">☄ All in</button></span>
+      <button type="button" data-e="instant" title="Instant: a quick answer from a small fast model (Alt+1)">⚡ Instant</button><button type="button" data-e="think" title="Think: your main model (Alt+2). Reasoning commands like /tot go deeper at higher effort.">✧ Think</button><button type="button" data-e="deep" title="All in: the biggest model this computer can run; reasoning commands (/sc, /tot, /oracle …) use their largest settings. Slower (Alt+3)">☄ All in</button></span>
       <button type="button" id="webtoggle" aria-pressed="true">🌐 web search on</button><span id="hint"></span></span><span class="keys"><kbd>Enter</kbd> ask · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · <kbd>Esc</kbd> stop</span></div>
   </div></footer>
  </div>
@@ -684,20 +684,16 @@ TONE.image='k-good';
 TONE.sourced='k-good';
 
 /* =========================================================== hints + examples */
-const EXAMPLES=["solve x^2 - 5x + 6 = 0","integrate exp(-x^2) from -oo to oo","Is 1000003 prime?",
-"All men are mortal. Socrates is a man. Is Socrates mortal?","Is (p -> q) | (q -> p) a tautology?",
-"find a, b, c between 1 and 20 such that a^2 + b^2 == c^2 and a < b","convert 26.2 miles to km","15% of 240",
+const EXAMPLES=["what's the best ramen in Seattle?","give me step-by-step instructions to install Steam on Linux",
+"explain how mRNA vaccines work","/tot use 4, 7, 8, 8 to make 24","/deductive All men are mortal. Socrates is a man. Is Socrates mortal?",
+"/exact integrate exp(-x^2) from -oo to oo","/oracle is it cheaper to rent or buy over 10 years?","/pal compound interest on $5,000 at 4.5% for 7 years",
 "write a python function that returns the nth prime","paint a lighthouse at dusk, oil painting","make a slideshow of a cozy autumn cabin","compose a calm lo-fi piano piece"];
 const HINTS=[[/\b(make|compose|write|create|generate|produce|give me)\b.{0,60}\b(song|music|track|beat|melody|tune|jingle|soundtrack|score|instrumental|lo-?fi|rap|anthem|lullaby|ballad|chiptune|soundscape|piece|waltz)s?\b/i,"music engine · sings and plays on your GPU"],[/\b(make|create|generate|render|produce|animate|film|give me)\b.{0,60}\b(video|clip|animation|movie|footage|time-?lapse|slide ?show|montage|reel|loop)s?\b|^\s*animate\b/i,"video engine · renders on your GPU"],[/\b(generate|create|make|draw|paint|render|illustrate|sketch|give me|show me)\b.{0,60}\b(image|picture|photo|illustration|painting|drawing|artwork|wallpaper|portrait|sketch|concept art|album cover|pixel art)s?\b|^\s*(draw|paint|illustrate|sketch)\b/i,"image engine · paints on your GPU"],[/\b(design|redesign|mock ?up|wireframe|landing page|website|web ?page|dashboard|logo|icon|banner|poster|\bui\b|interface|navbar|login (page|form)|pricing (page|table)|html|css)\b/i,"design engine · live preview + checks"],[/```|\b(write|implement|create|build|fix|debug|refactor|give me)\b.{0,40}\b(code|function|program|script|class|algorithm|regex|query)\b|\b(in|using) (python|javascript|typescript|java|rust|go|c\+\+|c#|ruby|php|sql|bash)\b/i,"coding engine"],
-[/such that/i,"constraint search"],[/\b(all|no|every)\b.*\?/i,"categorical deduction"],
-[/tautology|satisfiable|entails?|contradiction|equivalent/i,"propositional logic"],
-[/deriv|d\/d|integra|limit|simplify|factor\s+[a-z(]|expand/i,"symbolic calculus"],[/=/,"equation solver"],
-[/prime|gcd|lcm|fibonacci|factor\s*\d/i,"number theory"],[/\d\s*[a-z]+\s+(to|in)\s+[a-z]/i,"unit conversion"],
-[/^[\d\s+\-*/^().%!]+$|times|plus|minus|choose|percent/i,"exact arithmetic"]];
+];
 for(const e of EXAMPLES){const b=document.createElement('button');b.className='chip';b.textContent=e;b.onclick=()=>ask(e);$('#ex').append(b)}
 function grow(){q.style.height='auto';q.style.height=q.scrollHeight+'px'}
 q.addEventListener('input',()=>{grow();const v=q.value.trim();setGo();
- const h=HINTS.find(([r])=>r.test(v));$('#hint').textContent=v?'⟡ '+(h?h[1]:'open reasoning (local model)'):''});
+ const h=HINTS.find(([r])=>r.test(v));$('#hint').textContent=v?'⟡ '+(h?h[1]:'chat · type / for commands and reasoning methods'):''});
 q.addEventListener('keydown',e=>{
  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();ask()}
  if(e.key==='ArrowUp'&&!q.value){const h=conv.turns[conv.turns.length-1]||(loadConvs()[0]||{turns:[]}).turns.slice(-1)[0];if(h){e.preventDefault();q.value=h.question;grow();q.dispatchEvent(new Event('input'))}}});
@@ -719,6 +715,26 @@ const COMMANDS=[
  ['Build','design','📐','Web page, UI or graphic (HTML)','force','landing page for a coffee roaster'],
  ['Build','game','🎮','HTML5 game or 3D project','force','a snake game with neon graphics'],
  ['Build','code','⌨️','Write and test code','force','a python function that merges sorted lists'],
+ ['Reason','oracle','Ω','ALL methods: frame, attack several ways, cross-examine, verify','force','is it cheaper to rent or buy in Seattle over 10 years?'],
+ ['Reason','cot','⛓️','Chain-of-Thought: step-by-step reasoning','force','a bat and ball cost $1.10…'],
+ ['Reason','sc','🗳️','Self-Consistency: several chains, majority vote','force','how many r’s are in “strawberry”?'],
+ ['Reason','tot','🌳','Tree of Thoughts: branch, score, expand the best','force','solve the 24 game with 4 7 8 8'],
+ ['Reason','got','🕸️','Graph of Thoughts: merge independent solutions','force','plan a 3-day Kyoto itinerary'],
+ ['Reason','react','🛠️','ReAct: reason + act (web, calculator, code)','force','how many days until the next leap day?'],
+ ['Reason','pal','🧮','Program-Aided (PAL/PoT): write and run code','force','compound interest on $5k at 4.5% for 7 years'],
+ ['Reason','l2m','🪜','Least-to-Most: sub-problems, easiest first','force','how to budget a kitchen remodel'],
+ ['Reason','plan','🗺️','Plan-and-Solve: plan first, then execute','force','schedule 5 meetings with constraints…'],
+ ['Reason','stepback','↩','Step-Back: general principle first','force','why does ice float?'],
+ ['Reason','selfask','❓','Self-Ask: follow-up questions with search','force','who was president when the Space Needle opened?'],
+ ['Reason','refine','🔁','Self-Refine: draft, critique, revise','force','a cover letter for a junior dev role'],
+ ['Reason','cove','✅','Chain-of-Verification: check each claim','force','list 5 facts about the Mariana Trench'],
+ ['Reason','debate','⚖️','Multi-agent Debate: argue, then a judge decides','force','is nuclear power good for climate?'],
+ ['Reason','analogy','🔗','Analogical: recall similar problems first','force','design a fair chore rota for 4 people'],
+ ['Reason','sot','🦴','Skeleton-of-Thought: outline, then expand','force','pros and cons of remote work'],
+ ['Reason','socratic','🏛️','Socratic questioning: probe assumptions','force','is free will an illusion?'],
+ ['Reason','deductive','∴','Formal deduction: premises → valid conclusion','force','all A are B; some C are A; what follows?'],
+ ['Reason','abductive','🔍','Abductive: best explanation for evidence','force','my car won’t start but the lights work'],
+ ['Reason','exact','∫','Exact engines: symbolic math, logic, units','force','integrate x^2 sin(x)'],
  ['Think','search','🌐','Search the web for this answer','force','best ramen in Seattle'],
  ['Think','noweb','🔒','Answer without searching the web','force','explain how vaccines work'],
  ['Think','instant','⚡','Quick answer (just this message)','effort',''],

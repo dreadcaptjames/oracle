@@ -117,7 +117,9 @@ def test_web_off_never_searches(monkeypatch):
 def test_exact_engines_never_search(monkeypatch):
     monkeypatch.setattr(search, "research", lambda *a, **k: pytest.fail("searched for a math question"))
     o = Oracle(use_llm=False, web=True); o.llm = RecordingLLM()
-    assert o.ask("What is 2^10 + 3*4?").answer == "1036"
+    o.ask("What is 2^10 + 3*4?")
+    assert o.llm.calls == [None]  # the model answers, without web sources
+    assert o.ask("What is 2^10 + 3*4?", force="exact").answer == "1036"
 
 
 def test_offline_falls_back_to_the_model(monkeypatch):
