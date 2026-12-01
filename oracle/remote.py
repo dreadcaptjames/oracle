@@ -38,7 +38,7 @@ SESSION_DAYS = 30
 COOKIE = "oracle_session"
 LOCAL_ONLY = re.compile(
     r"^/api/(remote/(?!login|logout|whoami)|connections/|updates/(restart|settings|rollback)|"
-    r"image/models/(token|open)|search/settings|fonts/open|design/open|projects/open|video/open|audio/open|image/open)")
+    r"image/models/(token|open)|fonts/open|design/open|projects/open|video/open|audio/open|image/open)")
 
 _server = {"srv": None, "thread": None}
 _fails: dict = {}

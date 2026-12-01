@@ -449,14 +449,7 @@ aside.on{transform:none}
   <div class="group"><div class="lbl">Web search</div><div class="seg" data-key="web">
     <button data-v="auto">Automatic</button><button data-v="off">Off</button></div>
     <p class="hint">Automatic searches the web for open questions and cites its sources. Only your question is sent
-    to the search engine below, and only while this is on. Math, logic, code and designs never search.</p>
-    <div class="upd-grid" style="grid-template-columns:1fr 1fr"><label>Search engine<select id="seprov">
-     <option value="duckduckgo">DuckDuckGo (no key)</option><option value="google">Google (API key)</option>
-     <option value="brave">Brave Search (API key)</option><option value="searxng">SearXNG (your instance)</option></select></label>
-     <label>If it fails<select id="sefb"><option value="1">Fall back to DuckDuckGo</option><option value="0">Don't search</option></select></label></div>
-    <div id="sefields"></div>
-    <div class="addrow"><button class="btn" id="sesave">Save</button><button class="btn" id="setest">Test search</button></div>
-    <p class="hint" id="seout"></p></div>
+    (to DuckDuckGo, or Wikipedia as a fallback), and only while this is on. Math, logic, code and designs never search.</p></div>
   <div class="group"><div class="lbl">Reading width</div><div class="seg" data-key="width">
     <button data-v="comfortable">Comfortable</button><button data-v="wide">Wide</button><button data-v="full">Full</button></div></div>
   <div class="group"><div class="lbl">Reading font</div><div class="seg" data-key="font">
@@ -1289,30 +1282,6 @@ $('#updcheck').onclick=async e=>{e.target.disabled=true;const pr=$('#updprog');
 $('#updrbe').onclick=async()=>{try{const o=await jpost('/api/updates/rollback-engine');toast(o.note);loadUpdates()}catch(e){toast(e.message)}};
 $('#updrba').onclick=async()=>{const pr=$('#updprog');try{UPD=await sseJSON('/api/updates/rollback-app',{},m=>pr.textContent=m);pr.textContent=UPD.note;renderUpdates();updBanner()}catch(e){pr.textContent=e.message}};
 setTimeout(loadUpdates,4000);setInterval(loadUpdates,30*60*1000);
-
-/* =========================================================== search engine */
-let SE=null;
-const SEHELP={google:`Google results need two things from Google (100 searches a day are free; more is billed by Google):
-  <b>1.</b> a search engine ID: at programmablesearchengine.google.com create a search engine set to search the entire web, and copy its ID;
-  <b>2.</b> an API key: in Google Cloud Console enable the <i>Custom Search API</i>, then Credentials → Create credentials → API key.`,
- brave:`Get a key at brave.com/search/api (it has a free monthly allowance).`,
- searxng:`SearXNG gathers results from Google, Bing and others. Use your own instance (or one you trust) with the JSON format enabled.`,
- duckduckgo:`Free, no key. DuckDuckGo sometimes refuses automated searches; Wikipedia is used then.`};
-function renderSE(){if(!SE)return;const p=$('#seprov').value;
- $('#sefields').innerHTML=`<p class="hint">${SEHELP[p]}</p>`+({google:`<div class="addrow"><input id="se_gk" type="password" placeholder="${SE.google_ready?'API key saved (type to replace)':'Google API key'}" aria-label="Google API key"></div>
-  <div class="addrow"><input id="se_cx" placeholder="Search engine ID" value="${esc(SE.google_cx||'')}" aria-label="Search engine ID"></div>`,
-  brave:`<div class="addrow"><input id="se_bk" type="password" placeholder="${SE.brave_ready?'API key saved (type to replace)':'Brave Search API key'}" aria-label="Brave API key"></div>`,
-  searxng:`<div class="addrow"><input id="se_sx" placeholder="https://search.example.com" value="${esc(SE.searxng_url||'')}" aria-label="SearXNG address"></div>`}[p]||'')}
-async function loadSE(){try{SE=await fetch('/api/search/settings').then(x=>x.json())}catch(e){return}
- $('#seprov').value=SE.provider;$('#sefb').value=SE.fallback?'1':'0';renderSE()}
-$('#seprov').onchange=renderSE;
-$('#sesave').onclick=async()=>{const v=id=>{const e=$(id);return e?e.value.trim():''};
- try{SE=await jpost('/api/search/settings',{provider:$('#seprov').value,fallback:$('#sefb').value==='1',google_key:v('#se_gk'),google_cx:v('#se_cx'),brave_key:v('#se_bk'),searxng_url:v('#se_sx')});
-  toast('Search engine saved');renderSE()}catch(e){toast(e.message)}};
-$('#setest').onclick=async()=>{const o=$('#seout');o.textContent='searching…';
- try{const r=await jpost('/api/search/test',{query:'latest news'});o.innerHTML=`<b>${esc(r.provider)}</b> answered${r.note?' — '+esc(r.note):''}:<br>`+r.results.slice(0,3).map(x=>'• '+esc(x.title)).join('<br>')}
- catch(e){o.textContent='No search engine answered: '+e.message}};
-$('#openSettings').addEventListener('click',loadSE);
 
 /* =========================================================== remote access */
 let REM=null;
