@@ -196,7 +196,7 @@ class LocalLLMSolver(Solver):
             return False
 
     def solve(self, question, hint=None, on_token=None, on_status=None, sources=None, context="", effort=None,
-              model=None):
+              model=None, web_kind="fact"):
         """effort: 'instant' | 'think' | 'deep' (see oracle.effort). model: overrides self.model for this call."""
         from .. import effort as eff
         e = eff.get(effort)
@@ -206,13 +206,13 @@ class LocalLLMSolver(Solver):
             saved = self.model
             self.model = model
             try:
-                return self.solve(question, hint, on_token, on_status, sources, context, effort)
+                return self.solve(question, hint, on_token, on_status, sources, context, effort, web_kind=web_kind)
             finally:
                 self.model = saved
         if context:  # a conversation: earlier turns come first
             question = f"Conversation so far:\n{context}\n\nNew question (answer this one): {question}"
         if sources:
-            return self._solve_with_sources(question, sources, on_token, on_status)
+            return self._solve_with_sources(question, sources, on_token, on_status, web_kind)
         if e["name"] == "instant":
             return self._instant(question, hint, on_token, on_status)
         prompt = question
@@ -272,28 +272,27 @@ class LocalLLMSolver(Solver):
                       "cross-checking. Choose Think or All in for harder questions."], format="markdown",
                       meta={"kind": "likely"})
 
-    def _solve_with_sources(self, question, sources, on_token, on_status):
-        """Answer from freshly fetched web pages, citing them. One careful pass:
-        majority voting doesn't apply to multi-sentence cited answers."""
+    def _solve_with_sources(self, question, sources, on_token, on_status, kind="fact"):
+        """Answer from freshly fetched web pages, reasoning about them and citing them. kind: opinion (form a
+        judgment and commit to it), howto (complete steps, one command per copyable block) or fact."""
         from ..search import context_block
-        (on_status or (lambda m: None))(f"reading the sources with {self.model}")
-        prompt = (f"Web pages retrieved just now for this question. They may be incomplete, outdated or wrong: "
-                  f"prefer reputable sources, and say so when they disagree.\n\n{context_block(sources)}\n\n"
-                  f"Question: {question}\n\nAnswer using the sources, citing them inline like [1] or [2][3]. "
-                  "If they don't contain the answer, say that plainly, then answer from your own knowledge and "
-                  "label that part as not from the sources. End with one line: FINAL ANSWER: <the answer in 1-4 "
-                  "sentences, with citations>")
+        from .. import webanswer
+        say = on_status or (lambda m: None)
+        say({"opinion": "weighing the sources and forming an opinion", "howto": "writing the step-by-step instructions"}
+            .get(kind, f"reading the sources with {self.model}"))
+        prompt = (f"Web pages retrieved just now for this question. They may be incomplete, outdated or wrong.\n\n"
+                  f"{context_block(sources)}\n\nQuestion: {question}")
         try:
-            txt = self._gen(prompt, 0.2, on_token)
+            txt = self._gen(prompt, 0.3 if kind == "opinion" else 0.2, on_token, system=webanswer.system_prompt(kind))
         except Exception:
             return None
-        m = re.findall(r"FINAL ANSWER:\s*(.+)", txt, re.S)
-        final = (m[-1] if m else txt).strip()
-        cited = sorted({int(n) for n in re.findall(r"\[(\d+)\]", final) if 0 < int(n) <= len(sources)})
+        _, reply, final = self.split_reply(txt)
+        cited = sorted({int(n) for n in re.findall(r"\[(\d+)\]", reply) if 0 < int(n) <= len(sources)})
         conf = 0.8 if cited else 0.55
         note = (f"Answer cites {len(cited)} of {len(sources)} sources." if cited
                 else "The answer does not cite the sources; treat it as the model's own knowledge.")
-        return Answer(final, f"{self.name}:{self.model}+web", conf, [note, txt], format="markdown",
-                      meta={"kind": "sourced" if cited else "likely",
+        label = {"opinion": "A judgment formed from the sources.", "howto": "Instructions built from the sources."}.get(kind)
+        return Answer(reply, f"{self.name}:{self.model}+web", conf, [x for x in (label, note) if x], format="markdown",
+                      meta={"kind": "sourced" if cited else "likely", "final": final, "web_kind": kind,
                             "sources": [{"n": x["n"], "title": x["title"], "url": x["url"]} for x in sources],
                             "cited": cited})

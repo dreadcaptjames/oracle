@@ -232,6 +232,8 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .sharedlg>div{background:var(--bg2);border:1px solid var(--line);border-radius:1rem;padding:1.1rem 1.2rem;width:min(26rem,92vw);display:grid;gap:.7rem;font:.88rem var(--sans)}
 .sharedlg input[type=text]{background:var(--code-bg);color:var(--fg);border:1px solid var(--line);border-radius:.45rem;padding:.4rem .5rem;font:inherit}
 .sharedlg label{display:flex;gap:.5rem;align-items:center}.sharedlg h3{margin:0;font:600 1rem var(--sans)}
+.md .mdh{margin:1.1em 0 .45em;font:600 1.05em var(--sans);color:var(--fg)}.md h2.mdh{font-size:1.18em}
+.md .code .cp{min-height:32px;padding:0 .8rem}
 .effort{display:inline-flex;margin-right:.5rem;vertical-align:middle}
 .effort button{font:.74rem var(--sans);padding:.12rem .55rem;white-space:nowrap}
 .effort button[aria-pressed=true]{color:var(--accent)}
@@ -648,15 +650,19 @@ function inline(t){return esc(t).replace(/`([^`\n]+)`/g,'<code class="inl">$1</c
 function md(text){
  let html='',last=0,m;const re=/```([\w#+.-]*)[^\n]*\n([\s\S]*?)```/g;
  const para=t=>t.trim()?t.trim().split(/\n{2,}/).map(p=>{const ls=p.split('\n');
-  if(ls.every(l=>/^\s*([-*\u2022]|\d+[.)])\s+/.test(l))){const ol=/^\s*\d/.test(ls[0]);
-   return `<${ol?'ol':'ul'}>${ls.map(l=>`<li>${inline(l.replace(/^\s*([-*\u2022]|\d+[.)])\s+/,''))}</li>`).join('')}</${ol?'ol':'ul'}>`}
+  const h=ls[0].match(/^\s*(#{1,4})\s+(.*)$/);
+  if(h){const lv=Math.min(4,h[1].length+1);return `<h${lv} class="mdh">${inline(h[2])}</h${lv}>`+(ls.length>1?para(ls.slice(1).join('\n')):'')}
+  if(ls.every(l=>/^\s*([-*\u2022]|\d+[.)])\s+/.test(l))){const ol=/^\s*\d/.test(ls[0]),start=ol?parseInt(ls[0]):1;
+   return `<${ol?'ol':'ul'}${ol&&start>1?` start="${start}"`:''}>${ls.map(l=>`<li>${inline(l.replace(/^\s*([-*\u2022]|\d+[.)])\s+/,''))}</li>`).join('')}</${ol?'ol':'ul'}>`}
   return `<p>${inline(p).replace(/\n/g,'<br>')}</p>`}).join(''):'';
  while((m=re.exec(text))){html+=para(text.slice(last,m.index));last=re.lastIndex;const lang=(m[1]||'code').toLowerCase();
-  html+=`<div class="code"><div class="code-head"><span>${esc(lang)}</span><button class="cp">copy</button></div><pre><code>${hl(m[2].replace(/\n$/,''),lang)}</code></pre></div>`}
+  html+=`<div class="code" data-lang="${esc(lang)}"><div class="code-head"><span>${esc(lang)}</span><button class="cp">copy</button></div><pre><code>${hl(m[2].replace(/\n$/,''),lang)}</code></pre></div>`}
  return html+para(text.slice(last))}
 
 document.addEventListener('click',e=>{const b=e.target.closest('.cp');if(!b)return;
- navigator.clipboard.writeText(b.closest('.code').querySelector('pre').innerText);b.textContent='copied';setTimeout(()=>b.textContent='copy',1200)});
+ const box=b.closest('.code'),shell=/^(bash|sh|shell|zsh|fish|console|terminal|powershell|ps1|cmd)$/.test(box.dataset.lang||'');
+ let t=box.querySelector('pre').innerText.replace(/\n$/,'');if(shell)t=t.split('\n').map(l=>l.replace(/^\s*(\$|PS [^>]*>)\s+/,'')).join('\n');
+ navigator.clipboard.writeText(t);b.textContent='copied';setTimeout(()=>b.textContent='copy',1200)});
 const TONE={plan:'k-good',proven:'k-good',probable:'k-good',tested:'k-good',checked:'k-good',likely:'k-warn',untested:'k-warn',draft:'k-warn',issues:'k-warn',failing:'k-bad',unknown:'k-bad'};
 Object.assign(LABEL,{stopped:'STOPPED',vision:'SEEN',read:'FROM YOUR FILES',song:'SONG',composed:'COMPOSED',checked:'DESIGN CHECKED',issues:'NEEDS REVIEW',draft:'CHECKING',sourced:'SOURCED',image:'IMAGE',video:'VIDEO'});
 TONE.video='k-good';TONE.stopped='k-warn';TONE.vision='k-warn';TONE.read='k-warn';TONE.song='k-good';TONE.composed='k-good';

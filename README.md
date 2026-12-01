@@ -397,3 +397,13 @@ Tokens stay on your computer (in ORACLE's data folder, readable only by you). No
 - **Away from home**: install **Tailscale** (free) on this computer and your phone, signed in to the same account. ORACLE shows its Tailscale address and QR code; the connection is private and encrypted, and nothing is opened to the internet. (Plain Wi-Fi isn't encrypted, so don't use the Wi-Fi address on networks you don't trust.)
 
 Every request from another device must be signed in (devices stay signed in for 30 days; **Sign out all devices** or changing the password ends every session). Wrong passwords lock that device out for 10 minutes after five tries. Updates, connecting accounts and remote-access settings can only be changed on the computer itself. Jobs from all devices share one queue, so the GPU never runs two at once. Remote access works while ORACLE is open on the computer; for an always-on machine, `oracle serve --no-browser` runs it without a window.
+
+## Web answers that reason
+
+When ORACLE searches the web it works out what kind of answer you need:
+
+- **Recommendations** ("best restaurant in Seattle", "which laptop should I buy"): it weighs what recurs across independent sources, how credible and recent each is, and what you most likely mean by "best", then **commits to a pick** with the reasons, strong alternatives for different needs, and how sure it is.
+- **Instructions** ("step-by-step instructions to install X on Linux"): it keeps researching until it has the whole procedure, then writes numbered steps with **every command in its own copy-ready box** (copy never includes a `$` prompt), using the commands for the computer it runs on (e.g. `pacman` on CachyOS) unless you name another system, plus a "check it worked" step and fixes for likely problems.
+- **Everything else**: a direct answer, reasoned from the sources and cited.
+
+Research goes deeper with effort: Think does up to two extra rounds of searching to fill gaps, All in up to three.

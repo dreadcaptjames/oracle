@@ -79,15 +79,25 @@ class Oracle:
         if not search.needs_search(question):
             return None, None
         try:
-            from . import effort as eff
+            from . import effort as eff, webanswer
             e = eff.get(getattr(self, "_effort", None))
-            found = search.research(question, on_status, n_results=e["web_results"], n_read=e["web_read"])
+            kind = webanswer.intent(question)
+            self._web_kind = kind
+            deep = kind in ("howto", "opinion")
+            found = search.research(question, on_status, n_results=e["web_results"] + (2 if deep else 0),
+                                    n_read=e["web_read"] + (1 if deep else 0))
+            rounds = {"instant": 0, "think": 2 if deep else 0, "deep": 3 if deep else 1}[e["name"]]
+            if rounds and self.llm is not None and self.llm.available():
+                found = webanswer.deepen(question, found, self.llm, rounds, on_status=on_status)
         except Exception as e:
             if on_status:
                 on_status("web search unavailable; answering from the model's own knowledge")
             return None, f"Web search failed ({e}); answered from the model's own knowledge."
         n = len(found["sources"])
         read = sum(bool(s["text"]) for s in found["sources"])
+        if found.get("rounds"):
+            return found["sources"], (f"Searched {found['provider']}, then {found['rounds']} more round(s) of research "
+                                      f"to fill gaps: {n} sources, read {read} pages.")
         return found["sources"], f"Searched {found['provider']}: {n} results, read {read} pages."
 
     def _model_for_effort(self, on_status):
@@ -402,7 +412,7 @@ class Oracle:
                     self.llm.model = saved
             else:
                 a = self.llm.solve(question, hint=hint, on_token=on_token, on_status=on_status, sources=sources,
-                                   effort=self._effort, model=model, **extra)
+                                   effort=self._effort, model=model, web_kind=getattr(self, "_web_kind", "fact"), **extra)
             if a is not None and web_note:
                 a.reasoning.insert(0, web_note)
             if a is not None and (not cands or a.confidence > cands[0].confidence):
