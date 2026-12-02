@@ -332,9 +332,21 @@ class Oracle:
         notes = [f"{i['name']} is audio, which ORACLE can't listen to yet; it was not used."
                  for i in items if i["kind"] == "audio"]
         notes += [f"{i['name']} is a file type ORACLE can't read; it was not used." for i in items if i["kind"] == "other"]
+        for i in [i for i in items if i["kind"] == "document" and i["path"].suffix.lower() == ".pdf"]:
+            try:
+                att.text_of(i["path"], limit=200)
+            except att.AttachmentError as e:
+                if "no selectable text" not in str(e):
+                    continue
+                pages = att.scanned_pages(i["path"])
+                if pages:  # a scan: the vision model reads the page pictures
+                    i["scanned"] = True
+                    notes.append(f"{i['name']} is a scan: reading {len(pages)} page picture(s) with the vision model")
+                    items = items + [{"id": i["id"], "name": f"{i['name']} page {n}", "kind": "image", "path": p, "size": 0,
+                               "url": ""} for n, p in enumerate(pages, 1)]
         media = [i for i in items if i["kind"] in ("image", "video")]
-        images = [i for i in items if i["kind"] == "image"]
-        docs, doc_notes = att.documents_block(items)
+        images = [i for i in items if i["kind"] == "image" and i.get("url") != ""]
+        docs, doc_notes = att.documents_block(items, question)
         notes += doc_notes
         if self.llm is None:
             return Answer("Attachments need the local model, which is turned off.", "none", 0.0, notes)

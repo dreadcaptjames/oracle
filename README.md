@@ -482,3 +482,19 @@ Models are big: an image model is about 7 GB, the photo editor 10–17 GB, video
   on any picture). It works in tiles, so it fits small graphics cards. It installs once (about 64 MB, plus
   PyTorch if automatic selection isn't installed yet).
 - **Studio without a prompt**: type `/studio` on its own to open an empty studio and write the prompt there.
+
+## Reading files
+
+Attach files with 📎 (or drag them in) and ask about them. ORACLE reads:
+
+- **PDF**, including scanned PDFs: the vision model reads the page pictures (first 6 pages)
+- **Word** (.docx, and old .doc), **OpenDocument** (.odt, .ods, .odp)
+- **Spreadsheets**: Excel .xlsx/.xlsm and old .xls, every sheet as a table
+- **PowerPoint** (.pptx), slide by slide with speaker notes
+- **E-books** (.epub), **emails** (.eml, with headers and the list of attachments)
+- **Zip archives**: the list of files, and the text of the readable files inside
+- **Text, code and data** of any kind, including unknown extensions that turn out to be text
+- **Photos and videos** through the vision model
+
+Long documents (a 300-page PDF, a big spreadsheet) don't get cut off at the start: ORACLE keeps the
+beginning and picks the passages that best match your question. Audio files can't be listened to yet.
