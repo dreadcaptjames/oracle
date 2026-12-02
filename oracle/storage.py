@@ -110,6 +110,7 @@ def usage() -> dict:
         ("Image & video engine", img / "runtime"), ("Pictures", img / "out"), ("Videos", img / "video"),
         ("Music & song engine", music.music_dir()), ("Web projects", projects.projects_dir()),
         ("Attachments", setup.data_dir() / "uploads"), ("Fonts", setup.data_dir() / "fonts-cache"),
+        ("Document search index", setup.data_dir() / "rag"),
     ]
     cats = [{"name": n, "path": str(p), "bytes": _size(p) if p.exists() else 0} for n, p in groups]
     files = []

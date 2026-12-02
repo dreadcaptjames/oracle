@@ -61,9 +61,11 @@ def test_generate_and_chat_stay_within_memory(monkeypatch):
     assert c["options"]["num_ctx"] == 8192
 
 
-def test_documents_respect_room(tmp_path):
+def test_documents_respect_room(tmp_path, monkeypatch):
+    from oracle import setup
+    monkeypatch.setattr(setup, "data_dir", lambda: tmp_path)
     f = tmp_path / "big.txt"
     f.write_text("\n\n".join(f"paragraph {i} " + "word " * 60 for i in range(3000)))
     items = [{"kind": "document", "name": "big.txt", "path": f}]
     text, notes = att.documents_block(items, "paragraph 2500", room=20000)
-    assert len(text) < 22000 and "paragraph 2500" in text and any("long" in n for n in notes)
+    assert len(text) < 22000 and "paragraph 2500" in text and any("Searched" in n for n in notes)

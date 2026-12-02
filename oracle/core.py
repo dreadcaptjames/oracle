@@ -355,7 +355,28 @@ class Oracle:
                 room = self.llm.room_for_text(used_chars=len(question) + len(getattr(self, "_context", "") or "") + 1500)
             except Exception:
                 room = None
-        docs, doc_notes = att.documents_block(items, question, room)
+        docs, doc_notes = None, []
+        doc_items = [i for i in items if i["kind"] == "document" and not i.get("scanned")]
+        if room and doc_items and self.llm is not None:
+            from . import rag
+            big = att._too_big(doc_items, room) if rag.wants_overview(question) else []
+            if big:  # a question about the whole of a document too big to read at once: map-reduce
+                try:
+                    if self.auto_setup and not self.llm.available():
+                        from . import setup
+                        setup.ensure_llm(self.llm.model, on_status)
+                    idx = [rag.index(i["path"], i["name"], att.text_of, on_status) for i in big]
+                    docs, doc_notes = rag.overview(idx, question, self.llm, max(8000, int(room * 0.8)), on_status,
+                                                   self._model_for_effort(on_status))
+                    docs = "=== Notes taken while reading all of " + ", ".join(i["name"] for i in big) + " ===\n" + docs
+                except Exception as e:
+                    if e.__class__.__name__ == "Cancelled":
+                        raise
+                    docs, doc_notes = None, [f"Reading the whole document failed ({e}); searched it instead"]
+        if docs is None:
+            more = doc_notes
+            docs, doc_notes = att.documents_block(items, question, room, on_status)
+            doc_notes = more + doc_notes
         notes += doc_notes
         if self.llm is None:
             return Answer("Attachments need the local model, which is turned off.", "none", 0.0, notes)

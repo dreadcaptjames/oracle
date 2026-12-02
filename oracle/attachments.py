@@ -509,12 +509,29 @@ def relevant_parts(text: str, question: str, budget: int) -> str:
     return "\n\n".join(out)
 
 
-def documents_block(items: list, question: str = "", room: int | None = None) -> tuple:
+def documents_block(items: list, question: str = "", room: int | None = None, progress=None) -> tuple:
     """Text of attached documents for the model, plus notes about anything skipped.
-    room: characters that fit in the model's memory (all documents together)."""
+    room: characters that fit in the model's memory (all documents together). When the documents are bigger
+    than that, the passages that best answer the question are retrieved (rag.retrieve)."""
     parts, notes, total = [], [], 0
     docs = [a for a in items if a["kind"] == "document"]
     limit = min(TEXT_TOTAL, room) if room else TEXT_TOTAL
+    if room and docs:
+        big = _too_big(docs, limit)
+        if big:
+            try:
+                from . import rag
+                idx = [rag.index(a["path"], a["name"], text_of, progress) for a in big]
+                text, rnotes = rag.retrieve(idx, question, limit, progress)
+                small, snotes = documents_block([a for a in items if a not in big], question, None) \
+                    if len(big) < len(docs) else ("", [])
+                return "\n\n".join(x for x in (small, "=== Passages from " + ", ".join(a["name"] for a in big) +
+                                                 " (most relevant to the question) ===\n" + text) if x), \
+                    snotes + rnotes + [f"Read {a['name']}" for a in big]
+            except Exception as e:
+                if e.__class__.__name__ == "Cancelled":
+                    raise
+                notes.append(f"Document search unavailable ({e}); used keyword matching instead")
     per = max(3000, (limit if room else min(TEXT_PER_FILE * len(docs), limit)) // max(1, len(docs)))
     for a in docs:
         try:
@@ -538,6 +555,29 @@ def documents_block(items: list, question: str = "", room: int | None = None) ->
                      else f"=== Attached file: {a['name']} ===\n{t}")
         notes.append(f"Read {a['name']} ({len(t):,} characters)")
     return "\n\n".join(parts), notes
+
+
+def _too_big(docs: list, limit: int) -> list:
+    """The documents to search instead of reading whole: all of them, when together they don't fit."""
+    total = 0
+    for a in docs:
+        try:
+            size = a["path"].stat().st_size
+        except OSError:
+            continue
+        ext = a["path"].suffix.lower()
+        if ext in TEXT:
+            total += size
+        elif size > 200_000 or ext in (".pdf", ".epub", ".zip", ".xlsx", ".xls", ".docx"):
+            try:
+                total += len(text_of(a["path"], limit=limit + 1))
+            except Exception:
+                pass
+        else:
+            total += size // 4
+        if total > limit:
+            return [d for d in docs if d["path"].suffix.lower() != ".pdf" or not d.get("scanned")]
+    return []
 
 
 # ---------------------------------------------------------------- images and video frames

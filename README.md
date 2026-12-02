@@ -549,3 +549,17 @@ Settings → Processing → Language model memory sets the most text the languag
 long conversations and research reports use the room: documents get what's left after the question and
 the conversation. When ORACLE runs Ollama itself, it turns on flash attention and an 8-bit cache, which
 halve the memory long contexts need. Very long requests can still spill into system memory and run slower.
+
+## Really large documents (retrieval)
+
+When attached documents are bigger than the language model's memory (a 1,000-page book, a folder of
+reports in a zip, a huge spreadsheet), ORACLE searches them instead of cutting them off:
+
+- each document is split into overlapping passages tagged with their page, slide or sheet, and indexed by
+  meaning with a small embedding model (`nomic-embed-text`, ~270 MB, fetched on first use) and by keywords.
+  The index is saved, so a book is only read once (Settings → Storage shows its size).
+- for a question, the passages that match best by meaning and keywords, plus each document's opening, fill
+  the model's memory, each marked with its source so the answer can cite pages.
+- questions about the whole thing ("summarise this book", "list every character") are answered by reading
+  it section by section, taking notes on each, and answering from the notes.
+- follow-up questions keep using the same documents without attaching them again.
