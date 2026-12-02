@@ -38,6 +38,14 @@ def make_handler(oracle, remote=False, lock=None):
     lock = lock or threading.Lock()
     from . import updates as _updates
     _updates.start_background(busy_check=lock.locked)
+    if not remote:
+        try:  # bring the library and conversation index up to date in the background
+            from . import library as _library
+            t = threading.Timer(20, _library.index_soon)
+            t.daemon = True
+            t.start()
+        except Exception:
+            pass
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
@@ -167,6 +175,11 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/clipboard":  # right-click Paste in the desktop window
                 from . import clipboard
                 return self._send(200, json.dumps({"text": clipboard.read_text()[:1_000_000]}).encode(), "application/json")
+            if self.path == "/api/library":
+                from . import library
+                if not library.status()["indexing"]["busy"]:
+                    library.index_soon()
+                return self._send(200, json.dumps(library.status()).encode(), "application/json")
             if self.path == "/api/devices":
                 from . import devices
                 return self._send(200, json.dumps(devices.info()).encode(), "application/json")
@@ -293,6 +306,8 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/setup":
                 start_setup(oracle)
                 return self._send(202, b"{}", "application/json")
+            if self.path.startswith("/api/convs/") or self.path.startswith("/api/library/"):
+                return self._library_api()
             if self.path == "/api/devices":
                 from . import devices
                 if not self._same_origin():
@@ -388,6 +403,8 @@ def make_handler(oracle, remote=False, lock=None):
                 web = body.get("web")
                 web = None if web is None else bool(web)
                 attach = [str(x)[:20] for x in body.get("attachments", [])][:12]
+                oracle._conv = {"id": re.sub(r"[^\w-]", "", str(body.get("conv_id") or ""))[:64] or None,
+                                "private": bool(body.get("private"))}
             except Exception:
                 return self._send(400, b'{"error":"bad request"}', "application/json")
             if self.path == "/api/stream":
@@ -1036,6 +1053,44 @@ def make_handler(oracle, remote=False, lock=None):
                 if job:  # nobody is listening any more: stop this request's work
                     job.event.set()
                 raise jobs.Cancelled("the window disconnected")
+
+        def _library_api(self):
+            from . import library
+            if not self._same_origin():
+                return self._send(403, b'{"error":"refused"}', "application/json")
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(min(n, 8_000_000)) or b"{}")
+                if self.path == "/api/convs/save":
+                    turns = body.get("turns") if isinstance(body.get("turns"), list) else []
+                    library.save_conversation(str(body.get("id")), str(body.get("title") or "")[:300], turns[:500],
+                                              bool(body.get("private")), body.get("updated"))
+                    out = {"ok": True}
+                elif self.path == "/api/convs/delete":
+                    library.delete_conversation(body.get("id"), everything=bool(body.get("all")))
+                    out = {"ok": True}
+                elif self.path == "/api/convs/handoff":
+                    turns = body.get("turns") if isinstance(body.get("turns"), list) else []
+                    llm = oracle.llm
+                    with lock:
+                        if llm is not None and oracle.auto_setup and not llm.available():
+                            from . import setup as _s
+                            _s.ensure_llm(llm.model)
+                        out = {"brief": library.handoff(str(body.get("title") or ""), turns[:500], llm)}
+                elif self.path == "/api/library/settings":
+                    library.set_memory(bool(body.get("memory")))
+                    out = library.status()
+                elif self.path == "/api/library/rescan":
+                    library.index_soon()
+                    out = library.status()
+                elif self.path == "/api/library/open":
+                    webbrowser.open(library.lib_dir().as_uri())
+                    out = {"ok": True}
+                else:
+                    return self._send(404, b"not found", "text/plain")
+            except ValueError as e:
+                return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+            return self._send(200, json.dumps(out).encode(), "application/json")
 
         def _stream(self, q, web=None, attach=None, history=None, reply_to=None, image_mode=None, effort=None,
                     direction=None, force=None):

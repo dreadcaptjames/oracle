@@ -166,6 +166,56 @@ def index(path: Path, name: str, text_of, progress=None) -> dict:
     return {"name": name, "chunks": chunks, "vectors": vecs}
 
 
+def cached(path: Path, name: str) -> dict | None:
+    """The saved index of this file, if it has been built (never builds one)."""
+    try:
+        d = json.loads((_store() / f"{_key(path)}.json").read_text())
+        vecs = _unpack(d["vectors"], d["dim"]) if d.get("vectors") else None
+        return {"name": name, "chunks": d["chunks"], "vectors": vecs}
+    except Exception:
+        return None
+
+
+def _dots(qv: list, vecs: list) -> list:
+    try:
+        import numpy as np
+        return (np.asarray(vecs, dtype=np.float32) @ np.asarray(qv, dtype=np.float32)).tolist()
+    except ImportError:
+        return [sum(a * b for a, b in zip(qv, v)) for v in vecs]
+
+
+def hits(indexes: list, question: str, force: bool = False, limit: int = 12) -> list:
+    """Passages from many sources that clearly bear on the question: [(score, index_no, chunk_no)], best first.
+    Without force, weak matches are dropped (an unrelated library shouldn't pad every answer)."""
+    pool = [(i, j) for i, ix in enumerate(indexes) for j in range(len(ix["chunks"]))]
+    if not pool:
+        return []
+    terms = _terms(question)
+    kw = _bm25(terms, [indexes[i]["chunks"][j]["text"] for i, j in pool])
+    sem = [None] * len(pool)
+    q = _embed([question], "search_query: ") if any(ix.get("vectors") for ix in indexes) else None
+    if q:
+        k = 0
+        for i, ix in enumerate(indexes):
+            n = len(ix["chunks"])
+            if ix.get("vectors") and len(ix["vectors"]) == n:
+                sem[k:k + n] = _dots(q[0], ix["vectors"])
+            k += n
+    qset = set(terms)
+    out = []
+    for n, (i, j) in enumerate(pool):
+        s, b = sem[n], kw[n]
+        have = set(_terms(indexes[i]["chunks"][j]["text"])) & qset
+        cover = len(have) / max(1, len(qset))  # share of the question's key words the passage contains
+        strong = (s is not None and s >= 0.62) or (len(have) >= 2 and cover >= 0.5) or \
+            (s is not None and s >= 0.55 and cover >= 0.34)
+        weak = (s is not None and s >= 0.45) or b > 0
+        if strong or (force and weak):
+            out.append(((s or 0) + b / 12, i, j))
+    out.sort(key=lambda x: -x[0])
+    return out[:limit]
+
+
 def _terms(s: str) -> list:
     return [w for w in re.findall(r"[a-z0-9][a-z0-9'-]{1,}", s.lower()) if w not in _STOP]
 
@@ -212,7 +262,7 @@ def retrieve(indexes: list, question: str, budget: int, progress=None) -> tuple:
         q = _embed([question], "search_query: ")
         if q:
             qv = q[0]
-            sem = _norm([sum(a * b for a, b in zip(qv, indexes[i]["vectors"][j])) for i, j, _ in pool])
+            sem = _norm([x for ix in indexes for x in _dots(qv, ix["vectors"])])
     score = [0.65 * s + 0.35 * k for s, k in zip(sem, kw)] if sem else kw
     order = sorted(range(len(pool)), key=lambda n: -score[n])
     chosen, size = set(), 0

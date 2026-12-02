@@ -389,6 +389,11 @@ a.cite{display:inline-block;font:600 .68em/1 var(--sans);color:var(--accent);tex
  padding:.1em .3em;border-radius:.3em;background:color-mix(in srgb,var(--accent) 14%,transparent);margin:0 .05em}
 a.cite:hover{background:color-mix(in srgb,var(--accent) 28%,transparent)}
 #webtoggle{background:none;border:1px solid var(--line);border-radius:2rem;padding:.1rem .6rem;color:var(--dim);font:.74rem var(--sans)}
+#webtoggle,#privtoggle{white-space:nowrap}
+#privtoggle{background:none;border:1px solid var(--line);border-radius:2rem;padding:.1rem .6rem;color:var(--dim);font:.74rem var(--sans);margin-left:.35rem}
+#privtoggle[aria-pressed=true]{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
+#fullbar{display:flex;gap:.7rem;align-items:center;justify-content:space-between;margin:0 0 .5rem;padding:.55rem .8rem;border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);border-radius:.8rem;background:color-mix(in srgb,var(--accent) 8%,transparent);font:.8rem/1.35 var(--sans);color:var(--ink)}
+#fullbar[hidden]{display:none}#fullbar .btn{white-space:nowrap;flex-shrink:0}
 #webtoggle[aria-pressed=true]{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
 .under .left{display:flex;gap:.7rem;align-items:center;min-width:0}
 
@@ -506,6 +511,7 @@ aside.on{transform:none}
     <p class="hint">Some Civitai downloads need a key (civitai.com → Account settings → API keys). It stays on this computer.</p></div>
   <div class="group"><div class="lbl">Processing</div><div id="devbox" class="imgmodels"><p class="hint">Loading…</p></div>
     <p class="hint">Graphics card is fastest. Choose Processor if your graphics card is old, small or unsupported but your processor is strong: it works, just slower (a picture takes minutes instead of seconds; music and video much longer).</p></div>
+  <div class="group"><div class="lbl">Library &amp; memory</div><div id="libbox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Storage</div><div id="stobox" class="imgmodels"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Remote access</div><div id="rembox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Connections</div>
@@ -571,6 +577,7 @@ aside.on{transform:none}
 
   <footer class="composer"><div class="col">
     <div id="awaken" role="status" aria-live="polite"><span id="awtext"></span><div class="track indef" id="awtrack"><i id="awbar"></i></div></div>
+    <div id="fullbar" role="status" hidden><span id="fulltext"></span><button type="button" class="btn" id="carryover">Continue in a new conversation →</button></div>
     <div id="replying" role="status"><span>↪ Replying to</span><b id="replyq"></b><button type="button" id="replyx" aria-label="Stop replying to this answer">✕</button></div>
     <div id="chips" aria-label="Attachments"></div>
     <form id="f" class="box">
@@ -582,7 +589,7 @@ aside.on{transform:none}
     </form>
     <div class="under"><span class="left"><span class="effort seg" id="effort" role="radiogroup" aria-label="How hard to think">
       <button type="button" data-e="instant" title="Instant: a quick answer from a small fast model (Alt+1)">⚡ Instant</button><button type="button" data-e="think" title="Think: your main model (Alt+2). Reasoning commands like /tot go deeper at higher effort.">✧ Think</button><button type="button" data-e="deep" title="All in: the biggest model this computer can run; reasoning commands (/sc, /tot, /oracle …) use their largest settings. Slower (Alt+3)">☄ All in</button></span>
-      <button type="button" id="webtoggle" aria-pressed="true">🌐 web search on</button><span id="hint"></span></span><span class="keys"><kbd>Enter</kbd> ask · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · <kbd>Esc</kbd> stop</span></div>
+      <button type="button" id="webtoggle" aria-pressed="true">🌐 web search on</button><button type="button" id="privtoggle" aria-pressed="false" title="Private conversations aren't used in your other conversations">🔓 memory</button><span id="hint"></span></span><span class="keys"><kbd>Enter</kbd> ask · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · <kbd>Esc</kbd> stop</span></div>
   </div></footer>
  </div>
 </div>
@@ -773,6 +780,7 @@ const COMMANDS=[
  ['Reason','deductive','∴','Formal deduction: premises → valid conclusion','force','all A are B; some C are A; what follows?'],
  ['Reason','abductive','🔍','Abductive: best explanation for evidence','force','my car won’t start but the lights work'],
  ['Reason','exact','∫','Exact engines: symbolic math, logic, units','force','integrate x^2 sin(x)'],
+ ['Think','library','📚','Search your library and your other conversations','force','what did we decide about the logo colours?'],
  ['Think','research','🔬','Deep research: many searches, a cited report','force','the state of solid-state batteries in 2026'],
  ['Think','search','🌐','Search the web for this answer','force','best ramen in Seattle'],
  ['Think','noweb','🔒','Answer without searching the web','force','explain how vaccines work'],
@@ -861,7 +869,11 @@ function fill(d,r){
   toGitHub({kind:'code',lang:m?m[1]:'',text:m?m[2]:(r.raw||r.answer),description:r.question.slice(0,200)},{name:r.question.slice(0,40)})};
  const hb=d.querySelector('.harder');if(hb)hb.onclick=()=>ask(r.question,{effort:hb.dataset.e});
  d.querySelector('.reply').onclick=()=>{const i=conv.turns.indexOf(r);if(i<0)return toast('That answer is from another conversation');setReply(i,d)};
- const srcs=(r.meta&&r.meta.sources)||[];
+ const lib=(r.meta&&r.meta.library)||[];
+ if(lib.length){const box=document.createElement('div');box.className='sources';
+  box.innerHTML=`<b>From your memory</b><ol>${lib.map(x=>`<li class="cited"><span class="n">${esc(x.n)}</span><span>${x.kind==='conversation'?'💬 ':'📚 '}${esc(x.title)}</span></li>`).join('')}</ol>`;
+  d.querySelector('.meta').before(box)}
+ const srcs=((r.meta&&r.meta.sources)||[]).filter(x=>x.url);
  if(srcs.length){const cited=new Set((r.meta.cited)||[]),dom=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch(e){return ''}};
   const box=document.createElement('div');box.className='sources';
   box.innerHTML=`<b>Sources</b><ol>${srcs.map(x=>`<li class="${cited.has(x.n)?'cited':''}"><span class="n">${x.n}</span>`+
@@ -1477,6 +1489,17 @@ function renderDevices(){const box=$('#devbox');if(!box||!DEV)return;const g=DEV
  box.querySelectorAll('button[data-task]').forEach(b=>b.onclick=async()=>{try{DEV=await jpost('/api/devices',{task:b.dataset.task,value:b.dataset.v});renderDevices();
   toast(b.dataset.v==='cpu'?'Now using the processor for this':'Now using the graphics card for this')}catch(e){toast(e.message)}})}
 $('#openSettings').addEventListener('click',loadDevices);
+let LIB=null;
+async function loadLibrary(){try{LIB=await fetch('/api/library').then(x=>x.json())}catch(e){LIB=null}renderLibrary()}
+function renderLibrary(){const box=$('#libbox');if(!box||!LIB)return;const ix=LIB.indexing||{},rem=document.body.classList.contains('is-remote');
+ box.innerHTML=`<label class="mrow" style="gap:.5rem"><input type="checkbox" id="memon"${LIB.memory?' checked':''}> <span class="nm">Use my library and my other conversations when answering<span class="mnote">Only passages that clearly bear on a question are used, and they're listed under the answer. Conversations marked 🔒 private are never used.</span></span></label>
+  <p class="hint" style="margin:.5rem 0 .3rem">Library folder: <code>${esc(LIB.folder)}</code><br>${LIB.files} file${LIB.files===1?'':'s'} · ${LIB.conversations} conversation${LIB.conversations===1?'':'s'} saved (${LIB.private} private)${ix.busy?` · indexing ${ix.done}/${ix.total}…`:''}</p>
+  <div class="addrow">${rem?'':'<button class="btn" id="libopen">Open folder</button>'}<button class="btn" id="librescan">Rescan</button></div>
+  <p class="hint">Put documents ORACLE should always be able to draw on in this folder (notes, manuals, books, code, spreadsheets, PDFs; sub-folders too), then Rescan. Ask with “in my library…” or <code>/library</code> to search it directly.</p>`;
+ $('#memon').onchange=e=>jpost('/api/library/settings',{memory:e.target.checked}).then(o=>{LIB=o;renderLibrary();toast(o.memory?'Memory on':'Memory off: each conversation stands alone')}).catch(err=>toast(err.message));
+ const op=$('#libopen');if(op)op.onclick=()=>jpost('/api/library/open');
+ $('#librescan').onclick=()=>jpost('/api/library/rescan').then(o=>{LIB=o;renderLibrary();const t=setInterval(async()=>{await loadLibrary();if(!LIB||!LIB.indexing.busy)clearInterval(t)},2500)}).catch(err=>toast(err.message))}
+$('#openSettings').addEventListener('click',loadLibrary);
 
 /* =========================================================== remote access */
 let REM=null;
@@ -1794,7 +1817,7 @@ async function ask(text,opts){opts=opts||{};
  try{
   const res=await fetch('/api/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
    body:JSON.stringify({question:sl?sl.rest:question,web:force==='noweb'?false:force==='search'?true:S.web!=='off',effort:opts.effort||S.effort,direction:opts.direction||null,force,attachments:attMeta.map(a=>a.id),
-    history:conv.turns.map(slim),reply_to:replying,image_mode:S.imageStudio==='on'?'plan':null})});
+    history:conv.turns.map(slim),reply_to:replying,conv_id:conv.id,private:!!conv.private,image_mode:S.imageStudio==='on'?'plan':null})});
   const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
    let i;while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
@@ -1828,9 +1851,36 @@ function storeConvs(list){ // keep within browser storage limits by dropping the
 const slim=t=>({question:t.question,answer:t.answer,raw:t.raw,format:t.format,solver:t.solver,meta:t.meta||{}});
 function persistConv(){if(!conv.turns.length)return;conv.updated=Date.now();
  conv.title=conv.title||conv.turns[0].question||'Conversation';
- const list=loadConvs().filter(c=>c.id!==conv.id);list.unshift(conv);storeConvs(list.slice(0,150));renderConvs()}
+ const list=loadConvs().filter(c=>c.id!==conv.id);list.unshift(conv);storeConvs(list.slice(0,150));renderConvs();syncConv(conv);fullness()}
+const syncTimers={};
+function syncConv(c){clearTimeout(syncTimers[c.id]);syncTimers[c.id]=setTimeout(()=>{
+ jpost('/api/convs/save',{id:c.id,title:c.title,private:!!c.private,updated:c.updated,turns:c.turns.map(slim)}).catch(()=>{})},800)}
+setTimeout(()=>{if(localStorage.getItem('oracle.convsynced'))return; /* first run: give ORACLE the conversations it doesn't have yet */
+ const list=loadConvs();let k=0;(async()=>{for(const c of list){try{await jpost('/api/convs/save',{id:c.id,title:c.title,private:!!c.private,updated:c.updated,turns:c.turns.map(slim)});k++}catch(e){return}}
+  localStorage.setItem('oracle.convsynced','1')})()},3000);
+let CTX=32768;
+fetch('/api/devices').then(x=>x.json()).then(o=>{if(o&&o.context)CTX=o.context;fullness()}).catch(()=>{});
+function convChars(c){return c.turns.reduce((n,t)=>n+String(t.question||'').length+Math.min(String(t.raw||t.answer||'').length,20000)+40,0)}
+function fullness(){const bar=$('#fullbar');if(!bar)return;const room=Math.max(28000,CTX*3.2*0.33),used=convChars(conv),pct=Math.round(100*used/room);
+ if(!conv.turns.length||pct<80){bar.hidden=true;return}
+ bar.hidden=false;$('#fulltext').textContent=pct>=100?'This conversation is full: ORACLE is already forgetting its earliest messages. Continue in a new conversation and it will carry everything important over.':
+  `This conversation is ${pct}% full. Soon ORACLE will start forgetting its beginning: continue in a new conversation to keep everything.`}
+$('#carryover').onclick=async()=>{if(busy)return toast('Stop or wait for the current answer first');const b=$('#carryover'),old=conv;
+ b.disabled=true;b.textContent='Writing a hand-off summary…';setBusy(true);document.body.classList.add('thinking');
+ try{const o=await jpost('/api/convs/handoff',{title:old.title,turns:old.turns.map(slim)});
+  let atts=[];for(const t of old.turns.slice().reverse()){const a=(t.meta&&t.meta.attachments)||[];if(a.length){atts=a;break}}
+  const card={question:`Continued from “${old.title||'Conversation'}”`,answer:o.brief,raw:o.brief,format:'markdown',solver:'handoff',kind:'carryover',confidence:1,
+   reasoning:['A hand-off summary of the earlier conversation, so this one carries on where it stopped. The earlier conversation is still in your history'+(old.private?'.':' and searchable.')],
+   meta:{kind:'carryover',from:old.id,attachments:atts}};
+  setBusy(false);startNew();conv.title=(old.title||'Conversation')+' (continued)';conv.private=!!old.private;
+  const d=newCard(card.question,atts);feed.append(d);fill(d,card);document.body.classList.add('asked');save(card);privUI();toBottom(true)}
+ catch(e){toast('Couldn\'t write the hand-off: '+e.message)}
+ finally{setBusy(false);document.body.classList.remove('thinking');b.disabled=false;b.textContent='Continue in a new conversation →'}};
+function privUI(){const b=$('#privtoggle');if(!b)return;b.setAttribute('aria-pressed',!!conv.private);b.textContent=conv.private?'🔒 private':'🔓 memory'}
+$('#privtoggle').onclick=()=>{conv.private=!conv.private;privUI();if(conv.turns.length){persistConv()}
+ toast(conv.private?'Private: this conversation won\'t be used in your other conversations':'This conversation can be remembered in your other conversations')};
 function save(r){conv.turns.push(r);persistConv();placeholder()}
-function placeholder(){q.placeholder=conv.turns.length?'Reply to continue this conversation…':'What do you seek to know?'}
+function placeholder(){q.placeholder=conv.turns.length?'Reply to continue this conversation…':'What do you seek to know?';privUI();fullness()}
 function updateHist(){persistConv()}
 const ago=t=>{const s=(Date.now()-t)/1000;return s<60?'just now':s<3600?Math.floor(s/60)+' min ago':s<86400?Math.floor(s/3600)+' h ago':
  s<7*86400?Math.floor(s/86400)+' d ago':new Date(t).toLocaleDateString()};
@@ -1843,7 +1893,7 @@ function renderConvs(){const ul=$('#hist');ul.innerHTML='';const list=loadConvs(
   x.setAttribute('aria-label','Delete conversation: '+(c.title||'Conversation'));x.onclick=e=>{e.stopPropagation();deleteConv(c)};
   li.append(x);ul.append(li)}}
 function deleteConv(c){if(c.id===conv.id&&busy)return toast('Stop or wait for the current answer first');
- if(!confirm('Delete "'+(c.title||'Conversation').slice(0,80)+'"? This cannot be undone.'))return;
+ if(!confirm('Delete "'+(c.title||'Conversation').slice(0,80)+'"? This cannot be undone.'))return;jpost('/api/convs/delete',{id:c.id}).catch(()=>{});
  storeConvs(loadConvs().filter(x=>x.id!==c.id));
  if(c.id===conv.id)startNew();else renderConvs();toast('Conversation deleted')}
 function openConv(c){if(busy)return toast('Stop or wait for the current answer first');
@@ -1856,7 +1906,7 @@ function setReply(i,card){replyTo=i;document.querySelectorAll('.card.replied').f
  if(card)card.classList.add('replied');$('#replyq').textContent=conv.turns[i].question||'(attachments)';$('#replying').classList.add('on');q.focus()}
 function clearReply(){replyTo=null;$('#replying').classList.remove('on');document.querySelectorAll('.card.replied').forEach(c=>c.classList.remove('replied'))}
 $('#replyx').onclick=clearReply;
-$('#clear').onclick=()=>{if(!confirm('Delete all conversations? This cannot be undone.'))return;localStorage.removeItem(CKEY);startNew()};
+$('#clear').onclick=()=>{if(!confirm('Delete all conversations? This cannot be undone.'))return;localStorage.removeItem(CKEY);jpost('/api/convs/delete',{all:true}).catch(()=>{});startNew()};
 $('#newchat').onclick=startNew;$('#newTop').onclick=startNew;
 addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='o'){e.preventDefault();startNew()}});
 

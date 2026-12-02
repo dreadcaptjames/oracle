@@ -37,7 +37,7 @@ a = Analysis(
            (os.path.join(ROOT, "oracle", "fonts"), "oracle/fonts"),
            (os.path.join(ROOT, "oracle", "vendor"), "oracle/vendor")]
           + ([] if sys.platform.startswith("linux") else collect_data_files("imageio_ffmpeg", subdir="binaries")),
-    hiddenimports=collect_submodules("oracle") + ["webview", "tinysoundfont", "pypdf", "xlrd", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont", "PIL.ImageFilter", "PIL.ImageStat"] + ([] if LINUX else ["imageio_ffmpeg"]) + GTK_IMPORTS + STDLIB,
+    hiddenimports=collect_submodules("oracle") + ["webview", "tinysoundfont", "pypdf", "xlrd", "numpy", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont", "PIL.ImageFilter", "PIL.ImageStat"] + ([] if LINUX else ["imageio_ffmpeg"]) + GTK_IMPORTS + STDLIB,
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "numpy.testing", "test", "idlelib"]
              # Linux: Qt isn't used (system WebKitGTK is); ffmpeg comes from the system package
              + (["PyQt5", "PyQt6", "PySide2", "PySide6", "qtpy", "imageio_ffmpeg", "cryptography"] if LINUX else []),

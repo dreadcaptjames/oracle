@@ -563,3 +563,20 @@ reports in a zip, a huge spreadsheet), ORACLE searches them instead of cutting t
 - questions about the whole thing ("summarise this book", "list every character") are answered by reading
   it section by section, taking notes on each, and answering from the notes.
 - follow-up questions keep using the same documents without attaching them again.
+
+## Memory across conversations, the library, and long conversations
+
+- **Memory:** ORACLE keeps a copy of your conversations on this computer and, unless you turn it off
+  (Settings → Library & memory), uses them in other conversations: each question is checked against your
+  earlier conversations and your library, and only passages that clearly bear on it are used. They're
+  listed under the answer ("From your memory"). Mark a conversation **🔒 private** (the button under the
+  question box) and it's never used anywhere else.
+- **Library:** put documents ORACLE should always be able to draw on (notes, manuals, books, code,
+  spreadsheets, PDFs; sub-folders too) in the library folder (Settings → Library & memory → Open folder),
+  then Rescan. Indexing runs in the background. Ask "in my library…", "what did we decide about…" or use
+  `/library` to search it directly.
+- **Long conversations:** the language model holds about 32k tokens. When a conversation reaches 80% of
+  what ORACLE can keep, a bar above the question box says so; when it's full, ORACLE has started forgetting
+  the beginning. **Continue in a new conversation** writes a hand-off summary (goal, facts, decisions, work
+  produced, where you left off, next steps) that becomes the first message of a new conversation, with the
+  same attachments, so the work carries straight on. The old conversation stays in your history.

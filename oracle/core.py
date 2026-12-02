@@ -132,7 +132,16 @@ class Oracle:
         return CodeSolver(self.llm, model, rounds=rounds).solve(question, on_token=on_token, on_status=on_status)
 
     COMMANDS = ("image", "studio", "video", "slideshow", "animate", "edit", "song", "music", "thumbnail", "poster",
-                "cover", "design", "game", "code", "search", "noweb", "write", "lyrics", "research")
+                "cover", "design", "game", "code", "search", "noweb", "write", "lyrics", "research", "library")
+
+    def _recall(self, question, force=False, budget=6000):
+        """Passages from the library and the user's other conversations that bear on the question."""
+        try:
+            from . import library
+            c = getattr(self, "_conv", None) or {}
+            return library.recall(question, exclude=c.get("id"), budget=budget, force=force)
+        except Exception:
+            return "", [], None
 
     def _creative(self, kind, q, on_token, on_status):
         """Creative writing, songwriting or deep research (needs the language model)."""
@@ -210,6 +219,19 @@ class Oracle:
             return need("you'd like")
         if cmd in ("write", "lyrics", "research"):
             return self._creative(cmd, q, on_token, on_status)
+        if cmd == "library":
+            if on_status:
+                on_status("searching your library and conversations")
+            text, srcs, note = self._recall(q, force=True, budget=12000)
+            if not text:
+                return Answer("I couldn't find anything about that in your library or your other conversations. "
+                              "Files go in Settings → Library → Open folder; private (🔒) conversations aren't searched.",
+                              "library", 0.3, [], meta={"kind": "unknown"})
+            a = self._read(q, "Passages from the user's library and earlier conversations (cite them as [L1], [L2]…):"
+                              f"\n\n{text}", on_token, on_status)
+            a.reasoning.insert(0, note)
+            a.meta.update(sources=[dict(s, url="") for s in srcs], library=srcs)
+            return a
         if cmd in ("image", "studio"):
             self._image_mode = "plan" if cmd == "studio" else None
             return self._image(q, on_status, init_image=images[0] if images else None)
@@ -579,8 +601,14 @@ class Oracle:
             if not sources and hasattr(self.llm, "converse"):
                 # a chat, like ChatGPT/Claude/Gemini: the whole conversation, then the new message
                 from . import conversation as conv
-                msgs = conv.messages(getattr(self, "_history", []) or []) + [
-                    {"role": "user", "content": getattr(self, "_asked", "") or question}]
+                asked = getattr(self, "_asked", "") or question
+                mem, mem_srcs, mem_note = self._recall(question)
+                if mem:
+                    if on_status:
+                        on_status("remembering")
+                    asked += ("\n\n(Background from my library and earlier conversations, in case it helps; cite "
+                              "as [L1], [L2]… when you use it, ignore it if it doesn't apply:\n\n" + mem + ")")
+                msgs = conv.messages(getattr(self, "_history", []) or []) + [{"role": "user", "content": asked}]
                 saved = self.llm.model
                 self.llm.model = model or saved
                 try:
@@ -588,6 +616,9 @@ class Oracle:
                                           hint=hint, style="plain")
                 finally:
                     self.llm.model = saved
+                if a is not None and mem:
+                    a.reasoning.insert(0, mem_note)
+                    a.meta["library"] = mem_srcs
             else:
                 a = self.llm.solve(question, hint=hint, on_token=on_token, on_status=on_status, sources=sources,
                                    effort=self._effort, model=model, web_kind=getattr(self, "_web_kind", "fact"), **extra)
