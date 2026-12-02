@@ -25,8 +25,8 @@ from pathlib import Path
 from . import setup
 
 MAX_UPLOAD = 512 * 1024 * 1024          # 512 MB per file
-TEXT_PER_FILE = 60_000                  # characters given to the model per document
-TEXT_TOTAL = 120_000
+TEXT_PER_FILE = 60_000                  # characters per document when there's no model to size it to
+TEXT_TOTAL = 420_000                    # at most ~128k tokens of documents; the model's memory decides
 
 IMAGE = {".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff"}
 VIDEO = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v", ".wmv"}
@@ -515,7 +515,7 @@ def documents_block(items: list, question: str = "", room: int | None = None) ->
     parts, notes, total = [], [], 0
     docs = [a for a in items if a["kind"] == "document"]
     limit = min(TEXT_TOTAL, room) if room else TEXT_TOTAL
-    per = max(3000, min(TEXT_PER_FILE, limit // max(1, len(docs))))
+    per = max(3000, (limit if room else min(TEXT_PER_FILE * len(docs), limit)) // max(1, len(docs)))
     for a in docs:
         try:
             full = text_of(a["path"], limit=2_000_000)

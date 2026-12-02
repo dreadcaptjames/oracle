@@ -540,3 +540,12 @@ prompts well. Each downloads on first use (~7 GB for the main model in 4-bit for
 encoders and decoder with the photo editor, so those are downloaded only once. A 10 GB+ graphics card is
 recommended. LoRAs and negative prompts don't apply. Files can be placed by hand in the image models folder
 (`flux1-schnell-*.gguf`, `flux1-dev-*.gguf`, plus `clip_l`, `t5xxl` and `ae`).
+
+## Language model memory (context)
+
+Settings → Processing → Language model memory sets the most text the language model takes in at once:
+32k, 64k or **128k tokens** (the default; about 95,000 words). It's only used when a request needs it
+(short chats stay at 8k, which is fastest), and never more than the model itself supports. Long documents,
+long conversations and research reports use the room: documents get what's left after the question and
+the conversation. When ORACLE runs Ollama itself, it turns on flash attention and an 8-bit cache, which
+halve the memory long contexts need. Very long requests can still spill into system memory and run slower.

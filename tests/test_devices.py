@@ -46,3 +46,22 @@ def test_language_model_on_processor(tmp_path, monkeypatch):
     s.generate("hi")
     s.chat([{"role": "user", "content": "hi"}])
     assert sent[-2]["options"]["num_gpu"] == 0 and sent[-1]["options"]["num_gpu"] == 0
+
+
+def test_context_setting(tmp_path, monkeypatch):
+    monkeypatch.setattr(setup, "data_dir", lambda: tmp_path)
+    assert devices.context() == 131072 and L.memory_cap() == 131072
+    devices.set_context(65536)
+    devices.set_choice("music", "cpu")  # other settings keep the memory choice
+    assert devices.context() == 65536 and devices.cpu("music")
+    try:
+        devices.set_context(1000)
+        assert False
+    except ValueError:
+        pass
+    s = L.LocalLLMSolver(model="m")
+    monkeypatch.setattr(s, "trained_context", lambda model=None: 131072)
+    devices.set_context(131072)
+    assert s.num_ctx(100_000) == 131072 and s.num_ctx(500) == 8192
+    monkeypatch.setattr(s, "trained_context", lambda model=None: 32768)  # never past what the model knows
+    assert s.num_ctx(100_000) == 32768

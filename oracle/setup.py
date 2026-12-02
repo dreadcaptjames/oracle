@@ -243,6 +243,9 @@ def start_ollama(binary: str, progress=None, wait=45) -> bool:
         kw["start_new_session"] = True
     env = dict(os.environ)
     env.setdefault("OLLAMA_HOST", host().replace("http://", ""))
+    # long contexts (up to 128k tokens): flash attention and an 8-bit cache halve the memory they need
+    env.setdefault("OLLAMA_FLASH_ATTENTION", "1")
+    env.setdefault("OLLAMA_KV_CACHE_TYPE", "q8_0")
     try:  # language models moved to another drive (Settings -> Storage)
         from .storage import _cfg
         if _cfg().get("ollama"):

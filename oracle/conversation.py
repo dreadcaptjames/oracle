@@ -110,10 +110,16 @@ def context(history: list, limit_chars: int = 6000) -> str:
     return "\n\n".join(reversed(parts))
 
 
-def messages(history: list, limit_chars: int = 28000) -> list:
+def messages(history: list, limit_chars: int | None = None) -> list:
     """The conversation as chat messages (oldest first), the way ChatGPT/Claude/Gemini see it:
     each question and ORACLE's full reply. Pictures, songs, videos and pages appear as short
     descriptions. The oldest turns are dropped (with a one-line note) if it gets too long."""
+    if limit_chars is None:  # about a third of the language model's memory for the conversation so far
+        try:
+            from .solvers.llm import memory_cap, CHARS_PER_TOKEN
+            limit_chars = max(28000, int(memory_cap() * CHARS_PER_TOKEN * 0.33))
+        except Exception:
+            limit_chars = 28000
     pairs, total = [], 0
     for turn in reversed(history):
         meta, kind = turn.get("meta") or {}, artifact_kind(turn)

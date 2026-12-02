@@ -1470,7 +1470,10 @@ async function loadDevices(){try{DEV=await fetch('/api/devices').then(x=>x.json(
 function renderDevices(){const box=$('#devbox');if(!box||!DEV)return;const g=DEV.gpu||{},has=!!g.vendor;
  box.innerHTML=`<p class="hint" style="margin:0 0 .4rem">Graphics card: ${esc(has?g.name+(g.vram_mb?' · '+Math.round(g.vram_mb/1024)+' GB':''):'none found')} · Processor: ${DEV.cores||'?'} threads</p>`+
   Object.entries(DEV.tasks).map(([k,label])=>`<div class="mrow"><span class="nm">${esc(label)}</span><span class="seg" role="group" aria-label="${esc(label)}">`+
-   [['auto',has?'Graphics card':'Automatic'],['cpu','Processor']].map(([v,t])=>`<button type="button" data-task="${k}" data-v="${v}" aria-pressed="${DEV.choices[k]===v}">${t}</button>`).join('')+`</span></div>`).join('');
+   [['auto',has?'Graphics card':'Automatic'],['cpu','Processor']].map(([v,t])=>`<button type="button" data-task="${k}" data-v="${v}" aria-pressed="${DEV.choices[k]===v}">${t}</button>`).join('')+`</span></div>`).join('')+
+  `<div class="mrow"><span class="nm">Language model memory<span class="mnote">How much text the model can take in at once (question, conversation and files). Bigger needs more memory; it's only used when a request needs it.</span></span><span class="seg" role="group" aria-label="Language model memory">`+
+  (DEV.contexts||[]).map(c=>`<button type="button" data-ctx="${c}" aria-pressed="${DEV.context===c}">${c/1024}k</button>`).join('')+`</span></div>`;
+ box.querySelectorAll('button[data-ctx]').forEach(b=>b.onclick=async()=>{try{DEV=await jpost('/api/devices',{context:+b.dataset.ctx});renderDevices();toast('Language model memory: '+b.textContent+' tokens')}catch(e){toast(e.message)}});
  box.querySelectorAll('button[data-task]').forEach(b=>b.onclick=async()=>{try{DEV=await jpost('/api/devices',{task:b.dataset.task,value:b.dataset.v});renderDevices();
   toast(b.dataset.v==='cpu'?'Now using the processor for this':'Now using the graphics card for this')}catch(e){toast(e.message)}})}
 $('#openSettings').addEventListener('click',loadDevices);

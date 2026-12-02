@@ -58,21 +58,11 @@ def memory_cap() -> int:
     env = os.environ.get("ORACLE_MAX_CONTEXT")
     if env and env.isdigit():
         return max(4096, int(env))
-    if "gpu" not in _ctx_cache:
-        try:
-            from ..imagegen import gpu
-            _ctx_cache["gpu"] = gpu()
-        except Exception:
-            _ctx_cache["gpu"] = {}
-    g = _ctx_cache["gpu"]
-    vram = g.get("vram_mb") or 0
-    if g.get("vendor") == "apple":
-        return 32768
-    if vram >= 20000:
-        return 32768
-    if vram >= 11000:
-        return 24576
-    return 16384
+    try:  # Settings → Processing → Language model memory (default 128k tokens)
+        from .. import devices
+        return devices.context()
+    except Exception:
+        return 131072
 
 
 def _on_cpu() -> bool:

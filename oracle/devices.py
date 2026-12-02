@@ -19,6 +19,8 @@ from . import setup
 TASKS = {"text": "Language model (chat, writing, research)", "image": "Pictures, video and photo edits",
          "music": "Music and songs", "upscale": "Upscaling"}
 CHOICES = ("auto", "cpu")
+CONTEXTS = (32768, 65536, 131072)  # the most the language model may be given at once (tokens)
+DEFAULT_CONTEXT = 131072
 NO_GPU_ENV = {"CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": "", "ROCR_VISIBLE_DEVICES": "", "ORACLE_DEVICE": "cpu"}
 
 
@@ -37,12 +39,39 @@ def load() -> dict:
 def set_choice(task: str, value: str) -> dict:
     if task not in TASKS or value not in CHOICES:
         raise ValueError("unknown setting")
-    d = load()
+    try:
+        d = json.loads(_path().read_text())
+    except Exception:
+        d = {}
+    d.update(load())
     d[task] = value
     p = _path()
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(d))
     return d
+
+
+def context() -> int:
+    try:
+        v = int(json.loads(_path().read_text()).get("context", DEFAULT_CONTEXT))
+    except Exception:
+        v = DEFAULT_CONTEXT
+    return v if v in CONTEXTS else DEFAULT_CONTEXT
+
+
+def set_context(value: int) -> int:
+    value = int(value)
+    if value not in CONTEXTS:
+        raise ValueError("unknown size")
+    try:
+        d = json.loads(_path().read_text())
+    except Exception:
+        d = {}
+    d["context"] = value
+    p = _path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(d))
+    return value
 
 
 def cpu(task: str) -> bool:
@@ -58,4 +87,5 @@ def info() -> dict:
     from . import imagegen
     import os
     g = imagegen.gpu()
-    return {"choices": load(), "tasks": TASKS, "gpu": g, "cores": os.cpu_count() or 0}
+    return {"choices": load(), "tasks": TASKS, "gpu": g, "cores": os.cpu_count() or 0, "context": context(),
+            "contexts": list(CONTEXTS)}

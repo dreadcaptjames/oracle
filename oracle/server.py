@@ -300,7 +300,10 @@ def make_handler(oracle, remote=False, lock=None):
                 try:
                     n = int(self.headers.get("Content-Length", 0))
                     body = json.loads(self.rfile.read(min(n, 10_000)) or b"{}")
-                    devices.set_choice(str(body.get("task")), str(body.get("value")))
+                    if "context" in body:
+                        devices.set_context(int(body["context"]))
+                    else:
+                        devices.set_choice(str(body.get("task")), str(body.get("value")))
                 except Exception as e:
                     return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
                 return self._send(200, json.dumps(devices.info()).encode(), "application/json")
