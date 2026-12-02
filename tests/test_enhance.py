@@ -48,3 +48,19 @@ def test_fix_faces_no_faces(tmp_path, monkeypatch):
     src = tmp_path / "pic.png"
     Image.new("RGB", (64, 64)).save(src)
     assert enhance.fix_faces(src, settings={})["faces"] == 0
+
+
+def test_amd_env(tmp_path, monkeypatch):
+    monkeypatch.delenv("HSA_OVERRIDE_GFX_VERSION", raising=False)
+    monkeypatch.setattr(enhance.sys, "platform", "linux")
+    def node(n, v):
+        d = tmp_path / str(n)
+        d.mkdir()
+        (d / "properties").write_text(f"cpu_cores_count 0\ngfx_target_version {v}\n")
+    node(0, 0)
+    node(1, 100302)  # RX 6600 (gfx1032)
+    assert enhance.amd_env(str(tmp_path)) == {"HSA_OVERRIDE_GFX_VERSION": "10.3.0"}
+    node(2, 110001)  # RX 7800 (gfx1101)
+    assert enhance.amd_env(str(tmp_path)) == {"HSA_OVERRIDE_GFX_VERSION": "11.0.0"}
+    monkeypatch.setenv("HSA_OVERRIDE_GFX_VERSION", "9.0.0")
+    assert enhance.amd_env(str(tmp_path)) == {}

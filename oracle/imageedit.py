@@ -234,7 +234,14 @@ def ensure_segmenter(progress=None) -> Path:
         torch_args += ["--index-url", e["torch_index_nvidia"]]
     elif g["vendor"] == "amd" and sys.platform.startswith("linux"):
         torch_args += ["--index-url", e["torch_index_amd"]]
-    songgen._pip(py, torch_args, progress, "installing PyTorch for automatic selection (one time, about 3 GB)")
+    try:
+        songgen._pip(py, torch_args, progress, "installing PyTorch for automatic selection (one time, about 3 GB)")
+    except Exception:
+        if len(torch_args) == 1:
+            raise
+        # no GPU build of PyTorch for this setup: the processor build still works (slower)
+        songgen._pip(py, ["torch", "--index-url", "https://download.pytorch.org/whl/cpu"], progress,
+                     "installing PyTorch (processor version, one time)")
     songgen._pip(py, ["transformers>=4.40", "pillow"], progress, "installing the selection model's library")
     stamp.write_text(json.dumps({"when": time.time()}))
     return py

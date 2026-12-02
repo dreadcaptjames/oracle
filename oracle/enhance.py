@@ -85,7 +85,15 @@ def say(m): print("ORACLE " + m, flush=True)
 import torch
 from PIL import Image
 from spandrel import ModelLoader
-dev = "cuda" if torch.cuda.is_available() else ("mps" if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available() else "cpu")
+import os
+dev = os.environ.get("ORACLE_DEVICE") or ("cuda" if torch.cuda.is_available() else ("mps" if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available() else "cpu"))
+if dev != "cpu":
+    try:  # a quick test: some graphics cards load but can't run PyTorch's kernels
+        (torch.ones(8, device=dev) * 2).sum().item()
+    except Exception as e:
+        say("graphics card unavailable (%s); using the processor" % str(e)[:80])
+        dev = "cpu"
+say("upscaling on the " + ("processor" if dev == "cpu" else "graphics card"))
 say("loading the upscaler")
 model = ModelLoader().load_from_file(job["model"]).to(dev).eval()
 half = dev == "cuda"
@@ -124,7 +132,28 @@ say("done")
 '''
 
 
-def _run_worker(script_text: str, name: str, job: dict, progress, verb: str):
+def amd_env(root: str = "/sys/class/kfd/kfd/topology/nodes") -> dict:
+    """ROCm on Linux only ships kernels for some AMD chips. Consumer Radeons run fine when told the
+    nearest supported family (RX 6000: 10.3.0, RX 7000 and newer RDNA3: 11.0.0), unless the user set it."""
+    if not sys.platform.startswith("linux") or os.environ.get("HSA_OVERRIDE_GFX_VERSION"):
+        return {}
+    best = 0
+    for props in Path(root).glob("*/properties"):
+        try:
+            for line in props.read_text().splitlines():
+                if line.startswith("gfx_target_version"):
+                    best = max(best, int(line.split()[1]))
+        except (OSError, ValueError, IndexError):
+            pass
+    major, minor = best // 10000, best // 100 % 100
+    if major == 10 and minor == 3:
+        return {"HSA_OVERRIDE_GFX_VERSION": "10.3.0"}
+    if major == 11:
+        return {"HSA_OVERRIDE_GFX_VERSION": "11.0.0"}
+    return {}
+
+
+def _run_worker(script_text: str, name: str, job: dict, progress, verb: str, extra_env: dict | None = None):
     from . import jobs, songgen
     py = songgen.ensure_python(progress)
     work = imagegen.images_dir() / "work"
@@ -133,7 +162,7 @@ def _run_worker(script_text: str, name: str, job: dict, progress, verb: str):
     jp.write_text(json.dumps(job))
     script = songgen.env_dir() / f"oracle_{name}.py"
     script.write_text(script_text, encoding="utf-8")
-    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", **(extra_env or {}))
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     p = jobs.track(subprocess.Popen([str(py), str(script), str(jp)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                                     text=True, bufsize=1, env=env, start_new_session=sys.platform != "win32", **kw))
@@ -276,8 +305,16 @@ def upscale(image, scale: int = 2, progress=None) -> dict:
     dest = image.with_name(f"{image.stem}-x{scale}.png")
     g = imagegen.gpu()
     tile = 512 if (g.get("vram_mb") or 8000) >= 10000 else 384
-    _run_worker(UPSCALE_WORKER, "upscale", {"image": str(image), "model": str(model), "scale": scale, "tile": tile,
-                                            "out": str(dest)}, progress, "upscaling")
+    job = {"image": str(image), "model": str(model), "scale": scale, "tile": tile, "out": str(dest)}
+    try:
+        _run_worker(UPSCALE_WORKER, "upscale", job, progress, "upscaling", amd_env() if g.get("vendor") == "amd" else {})
+    except ImageError:
+        if g.get("vendor") is None:
+            raise
+        # the graphics card crashed the upscaler (common with AMD cards ROCm doesn't support): use the processor
+        setup._say(progress, "upscaling: the graphics card couldn't run it, trying the processor (slower)")
+        _run_worker(UPSCALE_WORKER, "upscale", dict(job, tile=256), progress, "upscaling",
+                    {"ORACLE_DEVICE": "cpu", "HIP_VISIBLE_DEVICES": "", "CUDA_VISIBLE_DEVICES": ""})
     if not dest.exists():
         raise ImageError("upscaling didn't produce a picture")
     return {"path": str(dest), "width": w * scale, "height": h * scale}
