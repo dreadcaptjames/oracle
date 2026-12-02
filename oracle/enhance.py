@@ -341,8 +341,13 @@ def upscale(image, scale: int = 2, progress=None) -> dict:
     g = imagegen.gpu()
     tile = 512 if (g.get("vram_mb") or 8000) >= 10000 else 384
     job = {"image": str(image), "model": str(model), "scale": scale, "tile": tile, "out": str(dest)}
+    from . import devices
+    if devices.cpu("upscale"):
+        g = {"vendor": None}
+        job["tile"] = 256
     try:
-        _run_worker(UPSCALE_WORKER, "upscale", job, progress, "upscaling", amd_env() if g.get("vendor") == "amd" else {})
+        _run_worker(UPSCALE_WORKER, "upscale", job, progress, "upscaling",
+                    devices.env("upscale") or (amd_env() if g.get("vendor") == "amd" else {}))
     except ImageError:
         if g.get("vendor") is None:
             raise

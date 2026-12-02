@@ -75,6 +75,14 @@ def memory_cap() -> int:
     return 16384
 
 
+def _on_cpu() -> bool:
+    try:
+        from .. import devices
+        return devices.cpu("text")
+    except Exception:
+        return False
+
+
 def fit_prompt(prompt: str, budget_tokens: int) -> str:
     """Keep a prompt within budget by cutting from the middle (the start holds the setup, the end the question).
     Ollama would otherwise silently drop the start."""
@@ -141,6 +149,8 @@ class LocalLLMSolver(Solver):
                    "stream": on_token is not None,
                    "options": {"temperature": temperature,
                                "num_ctx": self.num_ctx(tokens(system) + tokens(prompt) + extra, m, max_tokens)}}
+        if _on_cpu():
+            payload["options"]["num_gpu"] = 0  # Settings → Processing: run the language model on the processor
         if max_tokens:
             payload["options"]["num_predict"] = max_tokens
         if images:
@@ -179,6 +189,8 @@ class LocalLLMSolver(Solver):
         used = tokens(sysmsg["content"]) + sum(tokens(x.get("content", "")) + 8 for x in msgs)
         payload = {"model": m, "stream": on_token is not None, "messages": [sysmsg] + msgs,
                    "options": {"temperature": temperature, "num_ctx": self.num_ctx(used, m, max_tokens)}}
+        if _on_cpu():
+            payload["options"]["num_gpu"] = 0  # Settings → Processing: run the language model on the processor
         if max_tokens:
             payload["options"]["num_predict"] = max_tokens
         req = urllib.request.Request(f"{self.host}/api/chat", json.dumps(payload).encode(),

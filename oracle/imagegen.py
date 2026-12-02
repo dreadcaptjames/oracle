@@ -139,8 +139,16 @@ def _pick_asset(assets: list, g: dict) -> list:
     return [main] if main else []
 
 
+def runtime_dir(cpu: bool | None = None) -> Path:
+    """The graphics-card build lives in runtime/, the processor build (Settings → Processing) in runtime-cpu/."""
+    if cpu is None:
+        from . import devices
+        cpu = devices.cpu("image")
+    return root() / ("runtime-cpu" if cpu else "runtime")
+
+
 def find_binary(base: Path | None = None) -> Path | None:
-    base = base or root() / "runtime"
+    base = base or runtime_dir()
     if not base.exists():
         return None
     for name in ("sd-cli.exe", "sd.exe", "sd-cli", "sd"):
@@ -151,16 +159,18 @@ def find_binary(base: Path | None = None) -> Path | None:
 
 
 def ensure_runtime(progress=None, need_video=False) -> Path:
-    b = find_binary()
+    base = runtime_dir()
+    b = find_binary(base)
     if b and need_video and "vid_gen" not in _supported(b):
         setup._say(progress, "updating the image engine to a version that can make video")
-        shutil.rmtree(root() / "runtime", ignore_errors=True)
+        shutil.rmtree(base, ignore_errors=True)
         _HELP_CACHE.pop(str(b), None)
         b = None
     if b:
         return b
-    setup._say(progress, "finding the image engine (stable-diffusion.cpp)")
-    return install_runtime(latest_runtime_release(), root() / "runtime", progress)
+    cpu = base.name == "runtime-cpu"
+    setup._say(progress, "finding the image engine (stable-diffusion.cpp" + (", processor version)" if cpu else ")"))
+    return install_runtime(latest_runtime_release(), base, progress, cpu=cpu)
 
 
 def latest_runtime_release() -> dict:
@@ -175,9 +185,9 @@ def runtime_tag(base: Path | None = None) -> str | None:
         return None
 
 
-def install_runtime(rel: dict, dest: Path, progress=None) -> Path:
+def install_runtime(rel: dict, dest: Path, progress=None, cpu: bool = False) -> Path:
     """Unpack the build of `rel` for this computer into dest. Returns the sd program."""
-    g = gpu()
+    g = {"vendor": None} if cpu else gpu()
     picks = _pick_asset(rel.get("assets", []), g)
     if not picks:
         raise ImageError("no stable-diffusion.cpp build for this computer in release "
@@ -403,4 +413,8 @@ def run_engine(cmd: list, out: Path, progress=None, cwd=None, verb: str = "paint
         hint = " ".join(tail[-4:])
         if re.search(r"out of memory|cudaMalloc|CUDA error|ErrorOutOfDeviceMemory", hint, re.I):
             hint = "the GPU ran out of memory. Close other GPU-heavy apps (games, browsers with video) and retry. " + hint
+        if re.search(r"out of memory|CUDA|ROCm|HIP|Vulkan|vk::|no (gpu|device)|driver|GGML_ASSERT", hint, re.I) and \
+                "runtime-cpu" not in str(cmd[0]):
+            hint += (" — if your graphics card is old or unsupported, set Settings → Processing → "
+                     "Pictures to Processor")
         raise ImageError(f"the image engine failed (exit {p.returncode}): {hint[:600]}")

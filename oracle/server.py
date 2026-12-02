@@ -167,6 +167,9 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/clipboard":  # right-click Paste in the desktop window
                 from . import clipboard
                 return self._send(200, json.dumps({"text": clipboard.read_text()[:1_000_000]}).encode(), "application/json")
+            if self.path == "/api/devices":
+                from . import devices
+                return self._send(200, json.dumps(devices.info()).encode(), "application/json")
             if self.path == "/api/storage":
                 from . import storage
                 return self._send(200, json.dumps(storage.usage()).encode(), "application/json")
@@ -290,6 +293,17 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/setup":
                 start_setup(oracle)
                 return self._send(202, b"{}", "application/json")
+            if self.path == "/api/devices":
+                from . import devices
+                if not self._same_origin():
+                    return self._send(403, b'{"error":"refused"}', "application/json")
+                try:
+                    n = int(self.headers.get("Content-Length", 0))
+                    body = json.loads(self.rfile.read(min(n, 10_000)) or b"{}")
+                    devices.set_choice(str(body.get("task")), str(body.get("value")))
+                except Exception as e:
+                    return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                return self._send(200, json.dumps(devices.info()).encode(), "application/json")
             if self.path in ("/api/storage/remove", "/api/storage/move"):
                 from . import storage
                 if not self._same_origin():

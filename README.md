@@ -498,3 +498,11 @@ Attach files with 📎 (or drag them in) and ask about them. ORACLE reads:
 
 Long documents (a 300-page PDF, a big spreadsheet) don't get cut off at the start: ORACLE keeps the
 beginning and picks the passages that best match your question. Audio files can't be listened to yet.
+
+## Graphics card or processor
+
+Settings → Processing chooses, for each kind of work, whether it runs on the graphics card (the default)
+or the processor: the language model, pictures/video/photo edits, music, and upscaling. The processor is
+useful when the graphics card is old, small or unsupported but the processor is strong; it's slower
+(a picture takes minutes, music and video much longer). The processor build of the image engine is
+downloaded once into its own folder, so switching back and forth costs nothing.

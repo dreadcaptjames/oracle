@@ -185,6 +185,7 @@ def status() -> dict:
 def generate(tags: str, lyrics: str, duration: float = 90, seed: int | None = None, progress=None) -> dict:
     """Render a song. lyrics may be '[instrumental]'. Returns music.compose-like info."""
     py = ensure_packages(progress)
+    from . import devices
     e = engine()
     imagegen.free_gpu_memory()
     seed = random.randint(1, 2**31 - 1) if seed is None else int(seed)
@@ -193,12 +194,13 @@ def generate(tags: str, lyrics: str, duration: float = 90, seed: int | None = No
     work.mkdir()
     (work / "worker.py").write_text(WORKER, encoding="utf-8")
     job = {"tags": tags, "lyrics": lyrics or "[instrumental]", "duration": max(10, min(float(duration), 240)),
-           "seed": seed, "steps": e["steps"], "out": str(work), "gpu": imagegen.gpu()["vendor"],
+           "seed": seed, "steps": e["steps"], "out": str(work),
+           "gpu": None if devices.cpu("music") else imagegen.gpu()["vendor"],
            "vram_mb": imagegen.gpu().get("vram_mb", 0),
            "checkpoints": str(env_dir() / "checkpoints")}
     (work / "job.json").write_text(json.dumps(job), encoding="utf-8")
     env = dict(os.environ, PYTHONUNBUFFERED="1", HF_HUB_DISABLE_TELEMETRY="1",
-               HF_HOME=str(env_dir() / "hf"), TQDM_MININTERVAL="1")
+               HF_HOME=str(env_dir() / "hf"), TQDM_MININTERVAL="1", **devices.env("music"))
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     setup._say(progress, "starting the song engine")
     t0 = time.time()

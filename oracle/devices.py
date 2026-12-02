@@ -1,0 +1,61 @@
+"""Where each kind of work runs: the graphics card or the processor (Settings → Processing).
+
+"auto" uses the graphics card when there is a usable one (the normal choice). "cpu" is for computers
+whose graphics card is old, small or unsupported but whose processor is strong: it's slower for
+pictures and much slower for video and music, but it works and leaves the graphics card alone.
+
+  text     the language model (Ollama runs it with no layers on the graphics card)
+  image    pictures, video and photo edits (the processor build of stable-diffusion.cpp, kept in its
+           own folder so switching back and forth doesn't re-download anything)
+  music    the song engine (PyTorch sees no graphics card)
+  upscale  the upscaler (PyTorch on the processor)
+"""
+from __future__ import annotations
+
+import json
+
+from . import setup
+
+TASKS = {"text": "Language model (chat, writing, research)", "image": "Pictures, video and photo edits",
+         "music": "Music and songs", "upscale": "Upscaling"}
+CHOICES = ("auto", "cpu")
+NO_GPU_ENV = {"CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": "", "ROCR_VISIBLE_DEVICES": "", "ORACLE_DEVICE": "cpu"}
+
+
+def _path():
+    return setup.data_dir() / "devices.json"
+
+
+def load() -> dict:
+    try:
+        d = json.loads(_path().read_text())
+    except Exception:
+        d = {}
+    return {k: d.get(k, "auto") if d.get(k) in CHOICES else "auto" for k in TASKS}
+
+
+def set_choice(task: str, value: str) -> dict:
+    if task not in TASKS or value not in CHOICES:
+        raise ValueError("unknown setting")
+    d = load()
+    d[task] = value
+    p = _path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(d))
+    return d
+
+
+def cpu(task: str) -> bool:
+    return load().get(task) == "cpu"
+
+
+def env(task: str) -> dict:
+    """Environment for a worker process: hides the graphics card when the processor was chosen."""
+    return dict(NO_GPU_ENV) if cpu(task) else {}
+
+
+def info() -> dict:
+    from . import imagegen
+    import os
+    g = imagegen.gpu()
+    return {"choices": load(), "tasks": TASKS, "gpu": g, "cores": os.cpu_count() or 0}

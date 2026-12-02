@@ -231,6 +231,7 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .creative .meta2{color:var(--dim);font-size:.76rem}.creative .score{font-size:.72rem;color:var(--dim)}
 .sto-bar{height:.55rem;border-radius:1rem;background:var(--code-bg);overflow:hidden;border:1px solid var(--line);margin:.25rem 0 .1rem}
 .sto-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent2),var(--accent))}.sto-bar.low i{background:#e5484d}
+#devbox .mrow{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .6rem}#devbox .nm{flex:1 1 9rem;min-width:0;white-space:normal}#devbox .seg{flex:0 0 auto;margin-left:auto}#devbox .seg button{padding:.25rem .6rem;font-size:.75rem;white-space:nowrap}
 #stobox .mrow .sz{color:var(--dim);font:.75rem var(--sans);white-space:nowrap}
 .remqr{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5rem,1fr));gap:.6rem;margin:.5rem 0}
 .remqr figure{margin:0;padding:.5rem;border:1px solid var(--line);border-radius:.7rem;text-align:center;font:.75rem var(--sans);color:var(--dim)}
@@ -503,6 +504,8 @@ aside.on{transform:none}
     <p class="hint">SDXL-based checkpoints (Illustrious, NoobAI, Pony, WAI…) and SD 1.5 work, plus their LoRAs. Files you drop in the folder appear after Rescan.</p>
     <div class="addrow"><input id="civkey" type="password" placeholder="Civitai API key (optional)" aria-label="Civitai API key"><button class="btn" id="civsave">Save</button></div>
     <p class="hint">Some Civitai downloads need a key (civitai.com → Account settings → API keys). It stays on this computer.</p></div>
+  <div class="group"><div class="lbl">Processing</div><div id="devbox" class="imgmodels"><p class="hint">Loading…</p></div>
+    <p class="hint">Graphics card is fastest. Choose Processor if your graphics card is old, small or unsupported but your processor is strong: it works, just slower (a picture takes minutes instead of seconds; music and video much longer).</p></div>
   <div class="group"><div class="lbl">Storage</div><div id="stobox" class="imgmodels"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Remote access</div><div id="rembox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Connections</div>
@@ -1462,6 +1465,15 @@ function renderStorage(){const box=$('#stobox');if(!box||!STO)return;const rem=d
   if(!confirm('Move ORACLE\'s big files to '+p+'? ORACLE pauses its models while moving.'))return;
   try{STO=await jpost('/api/storage/move',{path:p});renderStorage();const t=setInterval(async()=>{await loadStorage();if(!STO.moving.busy){clearInterval(t);toast(STO.moving.error?'Move failed':'Moved to '+p)}},2000)}catch(e){toast(e.message)}}}
 $('#openSettings').addEventListener('click',loadStorage);
+let DEV=null;
+async function loadDevices(){try{DEV=await fetch('/api/devices').then(x=>x.json())}catch(e){DEV=null}renderDevices()}
+function renderDevices(){const box=$('#devbox');if(!box||!DEV)return;const g=DEV.gpu||{},has=!!g.vendor;
+ box.innerHTML=`<p class="hint" style="margin:0 0 .4rem">Graphics card: ${esc(has?g.name+(g.vram_mb?' · '+Math.round(g.vram_mb/1024)+' GB':''):'none found')} · Processor: ${DEV.cores||'?'} threads</p>`+
+  Object.entries(DEV.tasks).map(([k,label])=>`<div class="mrow"><span class="nm">${esc(label)}</span><span class="seg" role="group" aria-label="${esc(label)}">`+
+   [['auto',has?'Graphics card':'Automatic'],['cpu','Processor']].map(([v,t])=>`<button type="button" data-task="${k}" data-v="${v}" aria-pressed="${DEV.choices[k]===v}">${t}</button>`).join('')+`</span></div>`).join('');
+ box.querySelectorAll('button[data-task]').forEach(b=>b.onclick=async()=>{try{DEV=await jpost('/api/devices',{task:b.dataset.task,value:b.dataset.v});renderDevices();
+  toast(b.dataset.v==='cpu'?'Now using the processor for this':'Now using the graphics card for this')}catch(e){toast(e.message)}})}
+$('#openSettings').addEventListener('click',loadDevices);
 
 /* =========================================================== remote access */
 let REM=null;
