@@ -333,7 +333,11 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
     m = imagemodels.get(model_id)
     preset = imagemodels.PRESETS[m["preset"]]
     binary = ensure_runtime(progress)
-    if m.get("builtin"):
+    if m["arch"] == "qwen":
+        from . import qwenimage
+        qwenimage.ensure(progress)
+        model = vae = None
+    elif m.get("builtin"):
         model, vae = ensure_model(progress)
     else:
         model = imagemodels.models_dir() / m["file"]
@@ -355,18 +359,24 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
             w = max(-2.0, min(float(l.get("weight", 0.8)), 2.0))
             full_prompt += f" <lora:{Path(lm['file']).stem}:{w:g}>"
             lora_used.append({"id": lm["id"], "name": lm["name"], "weight": w})
-    cmd = [str(binary), "-m", str(model), "-p", full_prompt, "-n", negative, "-W", str(width), "-H", str(height),
-           "--steps", str(steps), "--cfg-scale", f"{cfg:g}", "-s", str(seed), "-o", str(out)]
-    if vae and _flag(helptext, "--vae"):
+    if m["arch"] == "qwen":  # its own files and options; LoRAs and CLIP skip don't apply
+        from . import qwenimage
+        lora_used, clip_skip = [], 0
+        cmd = qwenimage.command(binary, helptext, prompt, negative, width, height, steps, cfg, seed, out, sampler)
+    else:
+        cmd = [str(binary), "-m", str(model), "-p", full_prompt, "-n", negative, "-W", str(width), "-H", str(height),
+               "--steps", str(steps), "--cfg-scale", f"{cfg:g}", "-s", str(seed), "-o", str(out)]
+    if vae and m["arch"] != "qwen" and _flag(helptext, "--vae"):
         cmd += ["--vae", str(vae)]
-    if _flag(helptext, "--sampling-method"):
-        cmd += ["--sampling-method", sampler]
-    if clip_skip and _flag(helptext, "--clip-skip"):
-        cmd += ["--clip-skip", str(clip_skip)]
-    if lora_used and _flag(helptext, "--lora-model-dir"):
-        cmd += ["--lora-model-dir", str(imagemodels.loras_dir())]
-    if _flag(helptext, "--vae-tiling"):
-        cmd += ["--vae-tiling"]  # keeps the final decode within 8 GB cards
+    if m["arch"] != "qwen":
+        if _flag(helptext, "--sampling-method"):
+            cmd += ["--sampling-method", sampler]
+        if clip_skip and _flag(helptext, "--clip-skip"):
+            cmd += ["--clip-skip", str(clip_skip)]
+        if lora_used and _flag(helptext, "--lora-model-dir"):
+            cmd += ["--lora-model-dir", str(imagemodels.loras_dir())]
+        if _flag(helptext, "--vae-tiling"):
+            cmd += ["--vae-tiling"]  # keeps the final decode within 8 GB cards
     if init_image:  # restyle an existing picture: strength 0 keeps it, 1 ignores it
         if not _flag(helptext, "--strength"):
             raise ImageError("this build of the image engine can't restyle pictures")
@@ -380,7 +390,7 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
                 "sampler": sampler, "clip_skip": clip_skip, "width": width, "height": height, "seed": seed,
                 "loras": lora_used, "prompt": prompt, "negative": negative}
     t0 = time.time()
-    run_engine(cmd, out, progress, cwd=binary.parent)
+    run_engine(cmd, out, progress, cwd=binary.parent, timeout=2700 if m["arch"] == "qwen" else 900)
     return {"path": str(out), "seed": seed, "seconds": round(time.time() - t0, 1), "settings": settings}
 
 

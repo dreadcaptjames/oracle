@@ -42,6 +42,9 @@ PRESETS = {
              "prefix": "", "negative": "blurry, low quality, deformed, bad anatomy, extra fingers, watermark, text",
              "base": 512},
 }
+from .qwenimage import PRESET as _QWEN_PRESET, ID as QWEN  # noqa: E402
+
+PRESETS["qwen"] = _QWEN_PRESET
 SAMPLERS = ["euler", "euler_a", "heun", "dpm2", "dpm++2s_a", "dpm++2m", "dpm++2mv2", "ipndm", "ipndm_v", "lcm", "ddim_trailing", "tcd"]
 
 
@@ -178,10 +181,11 @@ def listing() -> dict:
     from .imagegen import MODEL
     builtin = {"id": BUILTIN, "name": MODEL["name"], "arch": "sdxl", "preset": "lightning", "builtin": True,
                "installed": (models_dir() / MODEL["file"]).exists()}
-    models = [builtin] + [dict(v, installed=(models_dir() / v["file"]).exists()) for v in reg["models"].values()]
+    from . import qwenimage
+    models = [builtin, qwenimage.entry()] + [dict(v, installed=(models_dir() / v["file"]).exists()) for v in reg["models"].values()]
     loras = [dict(v, installed=(loras_dir() / v["file"]).exists()) for v in reg["loras"].values()]
     default = reg.get("default", BUILTIN)
-    if default != BUILTIN and default not in reg["models"]:
+    if default not in (BUILTIN, QWEN) and default not in reg["models"]:
         default = BUILTIN
     return {"models": models, "loras": loras, "default": default, "presets": PRESETS, "samplers": SAMPLERS,
             "civitai_key": bool(civitai_token())}
@@ -189,6 +193,9 @@ def listing() -> dict:
 
 def get(model_id: str | None) -> dict:
     model_id = model_id or _load().get("default", BUILTIN)
+    if model_id == QWEN:
+        from . import qwenimage
+        return qwenimage.entry()
     if model_id == BUILTIN:
         from .imagegen import MODEL
         return {"id": BUILTIN, "name": MODEL["name"], "arch": "sdxl", "preset": "lightning", "file": MODEL["file"],
@@ -203,7 +210,7 @@ def get(model_id: str | None) -> dict:
 
 def set_default(model_id: str):
     reg = _load()
-    if model_id != BUILTIN and model_id not in reg["models"]:
+    if model_id not in (BUILTIN, QWEN) and model_id not in reg["models"]:
         raise ModelError("no such model")
     reg["default"] = model_id
     _save(reg)

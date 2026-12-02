@@ -1281,7 +1281,7 @@ async function loadModels(){try{MODELS=await fetch('/api/image/models').then(x=>
 function renderModels(){const box=$('#imgmodels');if(!box)return;if(!MODELS){box.innerHTML='<p class="hint">Image models are not available.</p>';return}
  const P=MODELS.presets,opt=v=>Object.entries(P).map(([k,x])=>`<option value="${k}"${k===v?' selected':''}>${esc(x.label)}</option>`).join('');
  box.innerHTML=MODELS.models.map(m=>`<div class="mrow"><input type="radio" name="defmodel" value="${esc(m.id)}"${m.id===MODELS.default?' checked':''} title="Use by default">
-  <span class="nm" title="${esc(m.name)}">${esc(m.name)}${m.installed?'':' <i class="hint">(downloads on first use)</i>'}</span>
+  <span class="nm" title="${esc(m.note||m.name)}">${esc(m.name)}${m.installed?'':' <i class="hint">(downloads on first use'+(m.size_gb?', '+m.size_gb+' GB':'')+')</i>'}${m.note?`<span class="mnote">${esc(m.note)}</span>`:''}</span>
   ${m.builtin?`<span class="pbadge">${esc(P[m.preset].label)}</span>`:`<select data-id="${esc(m.id)}" aria-label="Settings preset">${opt(m.preset)}</select><button class="link" data-rm="${esc(m.id)}" data-kind="model" title="Remove">✕</button>`}</div>`).join('')+
   (MODELS.loras.length?'<p class="hint" style="margin:.4rem 0 0">LoRAs</p>'+MODELS.loras.map(l=>`<div class="mrow"><span class="nm">${esc(l.name)}</span><span class="pbadge">${esc(l.arch||'')}</span><button class="link" data-rm="${esc(l.id)}" data-kind="lora" title="Remove">✕</button></div>`).join(''):'');
  box.querySelectorAll('input[name=defmodel]').forEach(i=>i.onchange=()=>jpost('/api/image/models/default',{id:i.value}).then(loadModels));

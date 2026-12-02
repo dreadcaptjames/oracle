@@ -521,3 +521,13 @@ group photo of us at this café", "merge these into one poster scene"), or use `
 Asking for a **collage**, **grid**, **side by side** or **before and after** lays the photos out cleanly
 (justified rows, even gutters, soft shadows, an optional title: `collage titled "Summer 2026"`) without
 repainting them.
+
+## Qwen-Image (optional picture model)
+
+Settings → Image models lists **Qwen-Image**, a 20-billion-parameter model that follows long, detailed
+prompts closely and writes text in pictures accurately (signs, posters, labels). Make it the default there,
+or pick it per picture in the studio. It downloads on first use (about 17 GB: the 4-bit model, its
+Qwen2.5-VL text encoder and its decoder), and a picture takes a minute or more. A 12 GB+ graphics card is
+recommended; on smaller cards part of it runs from system memory, which is slower. LoRAs don't apply to it.
+If a download address has moved, put the files in the image models folder yourself (Settings → Image
+models → Open folder): `qwen-image-*.gguf`, `Qwen2.5-VL-7B-Instruct-*.gguf` and `qwen_image_vae.safetensors`.
