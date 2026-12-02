@@ -737,7 +737,7 @@ const COMMANDS=[
  ['Create','write','✍️','Creative writing: story, poem, script, speech… (brief, draft, critique, revise)','force','a short story about a lighthouse keeper who finds a letter'],
  ['Create','lyrics','🎤','Songwriting: lyrics with sections, hook and chords','force','an indie folk song about leaving home'],
  ['Create','image','🖼️','Paint a picture','force','a lighthouse at dusk, oil painting'],
- ['Create','studio','🎛️','Picture with settings first (model, size, steps…)','force','a knight in the rain'],
+ ['Create','studio','🎛️','Image studio: model, size, steps, face fix, upscale (prompt optional)','force',''],
  ['Create','edit','✎','Change a photo (attach one, or the last picture)','force','change the background to a beach'],
  ['Create','thumbnail','▶','YouTube thumbnail with text','force','Helldivers 2 stream "Liberty Calls"'],
  ['Create','poster','🪧','Poster with text','force','jazz night, Friday 9pm'],
@@ -1138,7 +1138,7 @@ function lightbox(src){const o=document.createElement('div');o.className='lightb
 function fillImage(d,r){
  const m=r.meta,slot=d.querySelector('.img-slot'),ar=(m.width/m.height)||1;
  const figs=m.images.map(i=>`<figure><img src="${imgUrl(i.file)}" alt="${esc(m.prompt)}" loading="lazy" style="aspect-ratio:${m.width}/${m.height}">
-  <figcaption><button data-act="animate" data-f="${esc(i.file)}" title="Turn this picture into a short video">▶ animate</button><button data-act="edit" data-f="${esc(i.file)}" title="Change part of this picture">✎ edit</button>${CONN.google.connected?`<button data-act="drive" data-f="${esc(i.file)}" title="Save to Google Drive">⇪ Drive</button>`:''}${m.settings?`<button data-act="adjust" data-seed="${i.seed}" title="Open this picture's settings in the studio">⚙ adjust</button>`:''}<button data-act="save" data-f="${esc(i.file)}">save</button><button data-act="open" data-f="${esc(i.file)}">open</button></figcaption></figure>`).join('');
+  <figcaption><button data-act="animate" data-f="${esc(i.file)}" title="Turn this picture into a short video">▶ animate</button><button data-act="edit" data-f="${esc(i.file)}" title="Change part of this picture">✎ edit</button>${CONN.google.connected?`<button data-act="drive" data-f="${esc(i.file)}" title="Save to Google Drive">⇪ Drive</button>`:''}${m.edit||m.graphic?'':`<button data-act="faces" data-f="${esc(i.file)}" data-seed="${i.seed}" title="Repaint faces up close for sharper, matching eyes">☺ fix faces</button>`}<button data-act="upscale" data-f="${esc(i.file)}" title="Make it bigger and sharper (2×)">⤢ upscale</button>${m.settings?`<button data-act="adjust" data-seed="${i.seed}" title="Open this picture's settings in the studio">⚙ adjust</button>`:''}<button data-act="save" data-f="${esc(i.file)}">save</button><button data-act="open" data-f="${esc(i.file)}">open</button></figcaption></figure>`).join('');
  slot.innerHTML=`<div class="gallery ${m.images.length===1&&!d._painting?'one':''}" style="--ar:${ar}">${figs}${d._painting?
    `<div class="painting" style="aspect-ratio:${m.width}/${m.height}"><span>${esc(d._painting)}</span></div>`.repeat(d._pending||1):''}</div>
   <p class="prompt-line"><b>Prompt</b> ${esc(m.prompt)}</p>
@@ -1147,6 +1147,7 @@ function fillImage(d,r){
  slot.querySelectorAll('img').forEach(im=>im.onclick=()=>lightbox(im.src));
  slot.querySelectorAll('figcaption button').forEach(b=>b.onclick=async()=>{
   if(b.dataset.act==='adjust')return openStudio(r,{seed:+b.dataset.seed});
+  if(b.dataset.act==='faces'||b.dataset.act==='upscale')return enhanceImg(d,r,b.dataset.act,b.dataset.f,+b.dataset.seed||null);
   if(b.dataset.act==='edit')return openEditor(b.dataset.f,imgUrl(b.dataset.f));
   if(b.dataset.act==='drive')return toDrive({kind:'image',file:b.dataset.f},'the picture');
   if(b.dataset.act==='animate')return streamCard('/api/video/animate',{image:b.dataset.f,question:'animate: '+m.prompt},'animate: '+m.prompt);
@@ -1188,6 +1189,19 @@ function textPanel(d,r){
    if(font!==((g.theme&&g.theme.font)||''))delete base.prefer;spec.theme=base}
   try{const o=await jpost('/api/graphic/render',{graphic:spec});r.meta.graphic=o.graphic;r.meta.images.push({file:o.file,seed:null,seconds:0});
    r.answer=o.graphic.headline;fillImage(d,r);updateHist(r);textPanel(d,r)}catch(e){toast('Couldn\'t set the text: '+e.message)}}}
+async function enhanceImg(d,r,op,file,seed){
+ if(busy)return;setBusy(true);document.body.classList.add('thinking');d._pending=1;d._painting=op==='upscale'?'upscaling…':'fixing faces…';fillImage(d,r);
+ let got=null,err=null;
+ try{const res=await fetch('/api/image/enhance',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
+   body:JSON.stringify({op,file,scale:2,seed,prompt:r.meta.prompt,negative:r.meta.negative,settings:Object.assign({},r.meta.settings||{},{seed})})});
+  const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
+  for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
+   while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
+    const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
+    if(ev==='status'){d._painting=quip(data);const sp=d.querySelector('.painting span');if(sp)sp.textContent=d._painting}
+    else if(ev==='image')got=data;else if(ev==='error')err=data}}}catch(e){}
+ if(got)r.meta.images.push(got);else if(!ctrl.signal.aborted)toast((op==='upscale'?'Upscale':'Face fix')+' failed: '+(err||'unknown error'));
+ d._painting=null;d._pending=0;fillImage(d,r);updateHist(r);setBusy(false);document.body.classList.remove('thinking')}
 async function vary(d,r,n){
  if(busy)return;setBusy(true);document.body.classList.add('thinking');d._pending=n;
  for(let k=0;k<n;k++){d._painting='painting…';d._pending=n-k;fillImage(d,r);
@@ -1307,9 +1321,11 @@ async function fillStudio(d,r){
    <label>Height<input data-k="height" type="number" min="256" max="2048" step="64" value="${st.height}"></label>
    <label>Seed<input data-k="seed" type="number" placeholder="random" value="${st.seed??''}"></label>
    <label>Pictures<input data-k="batch" type="number" min="1" max="4" value="${st.batch||1}"></label>
+   <label>Fix faces<select data-k="fix_faces"><option value="auto"${st.fix_faces==null?' selected':''}>Auto (people)</option><option value="on"${st.fix_faces===true?' selected':''}>On</option><option value="off"${st.fix_faces===false?' selected':''}>Off</option></select></label>
+   <label>Upscale<select data-k="upscale"><option value="0">Off</option><option value="2"${st.upscale==2?' selected':''}>2×</option><option value="4"${st.upscale==4?' selected':''}>4×</option></select></label>
    ${st.init_image?`<label>Strength<input data-k="strength" type="number" min="0.05" max="1" step="0.05" value="${st.strength}"></label>`:''}</div>
   <div class="seg sizes">${SZ.map(([n,w,h])=>`<button type="button" data-w="${w}" data-h="${h}" aria-pressed="${w==st.width&&h==st.height}">${n}</button>`).join('')}</div>
-  <label>Prompt<textarea data-k="prompt">${esc(st.prompt)}</textarea></label>
+  <label>Prompt<textarea data-k="prompt" placeholder="Describe the picture…">${esc(st.prompt)}</textarea></label>
   <label>Avoid (negative prompt)<textarea data-k="negative">${esc(st.negative||'')}</textarea></label>
   <div><div class="loras"></div>${M.loras.length?`<select class="addlora" aria-label="Add a LoRA"><option value="">+ add LoRA…</option>${M.loras.map(l=>`<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}</select>`:''}</div>
   <div class="dtools"><button class="btn paint">🎨 Paint</button><button class="btn reset">Reset to model defaults</button><span class="hint">${st.init_image?'Restyling your picture':''}</span></div></div>`;
@@ -1326,7 +1342,9 @@ async function fillStudio(d,r){
  slot.querySelector('.paint').onclick=()=>{const m=M.models.find(x=>x.id===f('model_id').value)||{};const num=k=>f(k)?+f(k).value:st[k];
   const out=Object.assign({},st,{model_id:f('model_id').value,model:m.name||st.model,preset:m.preset||st.preset,sampler:f('sampler').value,
    steps:num('steps'),cfg:num('cfg'),clip_skip:num('clip_skip'),width:num('width'),height:num('height'),batch:num('batch'),
-   strength:num('strength'),seed:f('seed').value===''?null:+f('seed').value,prompt:f('prompt').value,negative:f('negative').value,loras});
+   strength:num('strength'),seed:f('seed').value===''?null:+f('seed').value,prompt:f('prompt').value,negative:f('negative').value,loras,
+   fix_faces:{auto:null,on:true,off:false}[f('fix_faces').value],upscale:+f('upscale').value});
+  if(!out.prompt.trim()){f('prompt').focus();return toast('Write a prompt first')}
   streamCard('/api/image/paint',{settings:out,question:r.question},r.question)};
  d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(f('prompt').value);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy prompt',1200)}}
 /* =========================================================== video studio + video models */
@@ -1748,7 +1766,7 @@ async function ask(text,opts){opts=opts||{};
  const sl=parseSlash(question);let force=opts.force||null;
  if(sl){if(sl.kind==='action'){q.value='';grow();setGo();runAction(sl.cmd);return}
   if(sl.kind==='effort')opts.effort={instant:'instant',think:'think',allin:'deep'}[sl.cmd];else force=sl.cmd;
-  if(!sl.rest&&!sending.length&&sl.cmd!=='animate'){toast(`Write what you want after /${sl.cmd}`);return}}
+  if(!sl.rest&&!sending.length&&sl.cmd!=='animate'&&sl.cmd!=='studio'){toast(`Write what you want after /${sl.cmd}`);return}}
  if(busy||uploading()||(!question&&!sending.length))return;
  const attMeta=sending.map(a=>({id:a.id,name:a.name,kind:a.kind,url:a.url,size:a.size}));
  if(text==null){atts.forEach(a=>a.preview&&URL.revokeObjectURL(a.preview));atts=[];renderChips()}

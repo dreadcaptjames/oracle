@@ -96,10 +96,13 @@ class ImageSolver:
         base = dict(base or {})
         m = imagemodels.get(model_id or base.get("model_id"))
         preset = imagemodels.PRESETS[m["preset"]]
-        say("writing the image prompt" + (" as tags" if preset["style"] == "tags" else ""))
-        p = self.write_prompt(question, preset["style"])
+        if (question or "").strip():
+            say("writing the image prompt" + (" as tags" if preset["style"] == "tags" else ""))
+            p = self.write_prompt(question, preset["style"])
+        else:  # an empty studio: the user writes the prompt there
+            p = {"prompt": "", "negative": "", "shape": "square", "expanded": False}
         prompt = p["prompt"]
-        if preset["prefix"] and not prompt.lower().startswith(preset["prefix"].split(",")[0].strip().lower()):
+        if prompt and preset["prefix"] and not prompt.lower().startswith(preset["prefix"].split(",")[0].strip().lower()):
             prompt = preset["prefix"] + prompt
         negative = ", ".join(x for x in (p["negative"], preset["negative"]) if x)
         sizes = sizes_for(preset)
@@ -122,7 +125,8 @@ class ImageSolver:
                 "sampler": base.get("sampler") if same_model else preset["sampler"],
                 "clip_skip": base.get("clip_skip") if same_model else preset["clip_skip"],
                 "seed": None, "batch": 1, "loras": base.get("loras", []) if same_model else [],
-                "strength": strength, "init_image": init_image, "expanded": p["expanded"], "question": question}
+                "strength": strength, "init_image": init_image, "expanded": p["expanded"], "question": question,
+                "fix_faces": None, "upscale": 0}
 
     def paint(self, st: dict, on_status=None) -> Answer:
         """Paint from (possibly user-edited) studio settings."""
@@ -158,8 +162,9 @@ class ImageSolver:
                     break
                 return Answer(f"I couldn't paint that: {e}", "image", 0.0, trace, meta={"kind": "unknown"})
             settings = img["settings"]
-            images.append({"file": img["path"].replace("\\", "/").rsplit("/", 1)[-1], "seed": img["seed"],
-                           "seconds": img["seconds"]})
+            path, extra = self.finish(img["path"], st, settings, say, trace)
+            images.append(dict({"file": path.replace("\\", "/").rsplit("/", 1)[-1], "seed": img["seed"],
+                                "seconds": img["seconds"]}, **extra))
         trace.append("Painted " + ", ".join(f"seed {x['seed']} in {x['seconds']} s" for x in images) + ".")
         studio = {k: v for k, v in st.items() if k not in ("init_image", "expanded")}
         studio.update(model=settings["model"], loras=settings["loras"], seed=images[0]["seed"])
@@ -167,6 +172,38 @@ class ImageSolver:
                       meta={"kind": "image", "prompt": st["prompt"], "negative": st["negative"],
                             "width": settings["width"], "height": settings["height"], "images": images,
                             "settings": studio})
+
+    @staticmethod
+    def finish(path, st, settings, say, trace) -> tuple:
+        """Fix faces (automatic when the prompt has people in it) and upscale, as the settings ask."""
+        from .. import enhance
+        extra = {}
+        ff = st.get("fix_faces")
+        if ff is None:
+            ff = enhance.has_people(st.get("prompt", ""))
+        if ff:
+            try:
+                out = enhance.fix_faces(path, st["prompt"], st.get("negative", ""), dict(settings, seed=settings.get("seed")),
+                                        say)
+                if out["faces"]:
+                    path, extra["faces"] = out["path"], out["faces"]
+                    trace.append(f"Fixed {out['faces']} face(s): repainted each up close, then blended back in.")
+            except Exception as e:
+                if e.__class__.__name__ == "Cancelled":
+                    raise
+                trace.append(f"Face fix skipped: {e}")
+        up = int(st.get("upscale") or 0)
+        if up in (2, 4):
+            try:
+                out = enhance.upscale(path, up, say)
+                path, extra["upscaled"] = out["path"], up
+                extra.update(width=out["width"], height=out["height"])
+                trace.append(f"Upscaled {up}× with Real-ESRGAN to {out['width']}×{out['height']}.")
+            except Exception as e:
+                if e.__class__.__name__ == "Cancelled":
+                    raise
+                trace.append(f"Upscale skipped: {e}")
+        return path, extra
 
     def solve(self, question, on_status=None, init_image=None, model_id=None, base=None) -> Answer:
         try:

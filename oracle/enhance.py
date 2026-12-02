@@ -1,0 +1,283 @@
+"""Finishing touches for pictures: face fixing and upscaling.
+
+Face fix (the "detailer" approach): diffusion models paint small faces with few pixels, so eyes come
+out smeared or mismatched. ORACLE finds each face with a face detector (OpenCV's YuNet), cuts out the
+area around it, enlarges it to the model's full working size, repaints just the face at that size
+with a gentle strength (so it stays the same person, pose and lighting) and a prompt that asks for
+clear, matching eyes, then shrinks it back and blends it in with a soft edge.
+
+Upscale: Real-ESRGAN (x4plus) enlarges the picture 2× or 4×, adding real detail instead of blur. It
+runs in ORACLE's private Python environment (the one used for automatic selection), in tiles so it
+fits small graphics cards, on the GPU when there is one.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+from . import imagegen, setup
+from .imagegen import ImageError
+
+YUNET_URL = os.environ.get("ORACLE_YUNET_URL", "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/"
+                           "face_detection_yunet/face_detection_yunet_2023mar.onnx")
+ESRGAN_URL = os.environ.get("ORACLE_ESRGAN_URL",
+                            "https://github.com/xinntao/Real-ESRGAN/releases/download/v0.1.0/RealESRGAN_x4plus.pth")
+FACE_PROMPT = ("detailed face, beautiful detailed eyes, sharp focus on the eyes, symmetrical matching eyes, "
+               "natural irises and pupils, catchlights, realistic skin texture")
+FACE_NEGATIVE = ("deformed eyes, cross-eyed, lazy eye, asymmetrical eyes, mismatched pupils, blurry face, "
+                 "melted face, extra eyes, bad anatomy")
+_PEOPLE = re.compile(r"\b(person|people|man|men|woman|women|girl|boy|child|kid|baby|lady|guy|portrait|face|selfie|"
+                     r"headshot|couple|family|crowd|king|queen|knight|warrior|soldier|wizard|witch|elf|princess|prince|"
+                     r"he|she|her|him|they|model|actor|actress|character|human|someone|student|teacher|doctor|"
+                     r"astronaut|pilot|chef|samurai|ninja|viking|cowboy|vampire|nurse|bride|groom|mother|father|"
+                     r"dad|mom|grandma|grandpa|teen|teenager|1girl|1boy|2girls|2boys)\b", re.I)
+
+
+def has_people(prompt: str) -> bool:
+    return bool(_PEOPLE.search(prompt or ""))
+
+
+def _pil():
+    try:
+        from PIL import Image  # noqa: F401
+    except ImportError:
+        if not setup.ensure_packages({"PIL": "pillow>=10"}):
+            raise ImageError("the image library (Pillow) is missing")
+    from PIL import Image, ImageDraw, ImageFilter
+    return Image, ImageDraw, ImageFilter
+
+
+def _assets() -> Path:
+    d = imagegen.root() / "models" / "helpers"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+DETECT_WORKER = r'''
+import json, sys
+job = json.load(open(sys.argv[1], encoding="utf-8"))
+import cv2
+img = cv2.imread(job["image"])
+h, w = img.shape[:2]
+faces = []
+try:
+    det = cv2.FaceDetectorYN.create(job["model"], "", (w, h), 0.6, 0.3, 50)
+    _, found = det.detect(img)
+    for f in (found if found is not None else []):
+        faces.append([float(f[0]), float(f[1]), float(f[2]), float(f[3]), float(f[14])])
+except Exception as e:
+    print("ORACLE yunet unavailable: %s" % e, flush=True)
+    casc = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
+    for (x, y, fw, fh) in casc.detectMultiScale(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), 1.1, 6, minSize=(20, 20)):
+        faces.append([float(x), float(y), float(fw), float(fh), 0.7])
+json.dump(faces, open(job["out"], "w"))
+'''
+
+UPSCALE_WORKER = r'''
+import json, sys
+job = json.load(open(sys.argv[1], encoding="utf-8"))
+def say(m): print("ORACLE " + m, flush=True)
+import torch
+from PIL import Image
+from spandrel import ModelLoader
+dev = "cuda" if torch.cuda.is_available() else ("mps" if getattr(torch.backends, "mps", None) and torch.backends.mps.is_available() else "cpu")
+say("loading the upscaler")
+model = ModelLoader().load_from_file(job["model"]).to(dev).eval()
+half = dev == "cuda"
+if half:
+    model = model.half()
+img = Image.open(job["image"]).convert("RGB")
+x = torch.from_numpy(__import__("numpy").array(img)).permute(2, 0, 1).float().div(255).unsqueeze(0)
+S, T, O = model.scale, int(job["tile"]), 16
+_, _, H, W = x.shape
+out = torch.zeros(1, 3, H * S, W * S)
+ys = list(range(0, max(H - O, 1), T - 2 * O)) or [0]
+xs = list(range(0, max(W - O, 1), T - 2 * O)) or [0]
+n, k = len(ys) * len(xs), 0
+with torch.no_grad():
+    for y0 in ys:
+        for x0 in xs:
+            y1, x1 = min(y0 + T, H), min(x0 + T, W)
+            ya, xa = max(0, y1 - T), max(0, x1 - T)
+            t = x[:, :, ya:y1, xa:x1].to(dev)
+            r = model(t.half() if half else t).float().cpu()
+            # keep the centre of each tile (edges are less accurate), except at the picture's border
+            cy0 = 0 if ya == 0 else O
+            cx0 = 0 if xa == 0 else O
+            cy1 = (y1 - ya) if y1 == H else (y1 - ya - O)
+            cx1 = (x1 - xa) if x1 == W else (x1 - xa - O)
+            out[:, :, (ya + cy0) * S:(ya + cy1) * S, (xa + cx0) * S:(xa + cx1) * S] = \
+                r[:, :, cy0 * S:cy1 * S, cx0 * S:cx1 * S]
+            k += 1
+            say("upscaling: tile %d of %d (%d%%)" % (k, n, k * 100 // n))
+res = Image.fromarray((out[0].clamp(0, 1).permute(1, 2, 0).numpy() * 255).round().astype("uint8"))
+want = int(job["scale"])
+if want != S:
+    res = res.resize((W * want, H * want), Image.LANCZOS)
+res.save(job["out"])
+say("done")
+'''
+
+
+def _run_worker(script_text: str, name: str, job: dict, progress, verb: str):
+    from . import jobs, songgen
+    py = songgen.ensure_python(progress)
+    work = imagegen.images_dir() / "work"
+    work.mkdir(exist_ok=True)
+    jp = work / f"{name}-{time.time_ns()}.json"
+    jp.write_text(json.dumps(job))
+    script = songgen.env_dir() / f"oracle_{name}.py"
+    script.write_text(script_text, encoding="utf-8")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8")
+    kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+    p = jobs.track(subprocess.Popen([str(py), str(script), str(jp)], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                    text=True, bufsize=1, env=env, start_new_session=sys.platform != "win32", **kw))
+    tail = []
+    for line in p.stdout:
+        line = line.rstrip()
+        if line.startswith("ORACLE "):
+            setup._say(progress, line[7:])
+        elif line:
+            tail = (tail + [line])[-6:]
+    p.wait()
+    jp.unlink(missing_ok=True)
+    jobs.check()
+    if p.returncode != 0:
+        raise ImageError(f"{verb} failed: " + " ".join(tail[-3:])[:500])
+
+
+def _ensure_detector(progress) -> Path:
+    from . import songgen
+    py = songgen.ensure_python(progress)
+    stamp = songgen.env_dir() / "faces.json"
+    if not stamp.exists():
+        songgen._pip(py, ["opencv-python-headless>=4.8"], progress, "installing the face finder (one time)")
+        stamp.write_text(json.dumps({"when": time.time()}))
+    model = _assets() / "face_detection_yunet_2023mar.onnx"
+    if not model.exists():
+        try:
+            imagegen.download(YUNET_URL, model, progress, "downloading the face finder")
+        except Exception:
+            pass  # the worker falls back to OpenCV's built-in detector
+    return model
+
+
+def find_faces(image: Path, progress=None) -> list:
+    """Faces in the picture, biggest first: [{x, y, w, h, score}]."""
+    model = _ensure_detector(progress)
+    out = imagegen.images_dir() / "work" / f"faces-{time.time_ns()}.json"
+    out.parent.mkdir(exist_ok=True)
+    setup._say(progress, "fixing faces: looking for faces")
+    _run_worker(DETECT_WORKER, "faces", {"image": str(image), "model": str(model), "out": str(out)}, progress,
+                "finding faces")
+    try:
+        raw = json.loads(out.read_text())
+    finally:
+        out.unlink(missing_ok=True)
+    faces = [{"x": f[0], "y": f[1], "w": f[2], "h": f[3], "score": f[4]} for f in raw if f[2] >= 12 and f[3] >= 12]
+    return sorted(faces, key=lambda f: -f["w"] * f["h"])
+
+
+def _box(face: dict, W: int, H: int, pad: float = 1.9) -> tuple:
+    cx, cy = face["x"] + face["w"] / 2, face["y"] + face["h"] / 2
+    side = min(max(face["w"], face["h"]) * pad, W, H)
+    x0 = int(max(0, min(cx - side / 2, W - side)))
+    y0 = int(max(0, min(cy - side / 2, H - side)))
+    return x0, y0, int(side)
+
+
+def fix_faces(image, prompt: str = "", negative: str = "", settings: dict | None = None, progress=None,
+              strength: float | None = None, max_faces: int = 6) -> dict:
+    """Repaint each face up close. Returns {path, faces}. The original file is left untouched."""
+    from . import imagemodels
+    Image, ImageDraw, ImageFilter = _pil()
+    image = Path(image)
+    st = dict(settings or {})
+    m = imagemodels.get(st.get("model_id"))
+    work_size = 512 if m.get("arch") == "sd15" else 1024
+    faces = find_faces(image, progress)[:max_faces]
+    if not faces:
+        return {"path": str(image), "faces": 0}
+    pic = Image.open(image).convert("RGB")
+    W, H = pic.size
+    work = imagegen.images_dir() / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    for i, f in enumerate(faces, 1):
+        x0, y0, side = _box(f, W, H)
+        if side < 16:
+            continue
+        crop = pic.crop((x0, y0, x0 + side, y0 + side))
+        big = crop.resize((work_size, work_size), Image.LANCZOS)
+        k = work_size / side
+        mask = Image.new("L", (work_size, work_size), 0)
+        fx, fy = (f["x"] - x0) * k, (f["y"] - y0) * k
+        fw, fh = f["w"] * k, f["h"] * k
+        g = 0.18
+        ImageDraw.Draw(mask).ellipse((fx - fw * g, fy - fh * (g + 0.1), fx + fw * (1 + g), fy + fh * (1 + g)), fill=255)
+        mask = mask.filter(ImageFilter.GaussianBlur(work_size / 64))
+        stamp = time.time_ns()
+        cp, mp = work / f"face-{stamp}.png", work / f"facemask-{stamp}.png"
+        big.save(cp)
+        mask.point(lambda v: 255 if v > 40 else 0).save(mp)
+        cover = side / min(W, H)
+        s = strength if strength is not None else (0.32 if cover > 0.7 else 0.42)
+
+        def say(msg, i=i):
+            setup._say(progress, f"fixing face {i} of {len(faces)}: {msg}" if len(faces) > 1 else f"fixing the face: {msg}")
+        p = ", ".join(x for x in (prompt, FACE_PROMPT) if x)
+        n = ", ".join(x for x in (negative, FACE_NEGATIVE) if x)
+        try:
+            out = imagegen.generate(p, n, work_size, work_size, seed=st.get("seed"), progress=say, init_image=str(cp),
+                                    strength=s, model_id=m["id"], steps=st.get("steps"), cfg=st.get("cfg"),
+                                    sampler=st.get("sampler"), clip_skip=st.get("clip_skip"), loras=st.get("loras"),
+                                    mask=str(mp))
+            new = Image.open(out["path"]).convert("RGB").resize((side, side), Image.LANCZOS)
+            Path(out["path"]).unlink(missing_ok=True)
+        finally:
+            cp.unlink(missing_ok=True)
+            mp.unlink(missing_ok=True)
+        blend = mask.resize((side, side), Image.LANCZOS)
+        pic.paste(new, (x0, y0), blend)
+    dest = image.with_name(image.stem.split("-faces")[0] + f"-faces{int(time.time()) % 100000}.png")
+    pic.save(dest)
+    return {"path": str(dest), "faces": len(faces)}
+
+
+def _ensure_upscaler(progress) -> tuple:
+    from . import imageedit, songgen
+    py = imageedit.ensure_segmenter(progress)  # PyTorch in the private environment
+    stamp = songgen.env_dir() / "upscale.json"
+    if not stamp.exists():
+        songgen._pip(py, ["spandrel>=0.3", "numpy"], progress, "installing the upscaler (one time)")
+        stamp.write_text(json.dumps({"when": time.time()}))
+    model = _assets() / "RealESRGAN_x4plus.pth"
+    if not model.exists():
+        from . import storage
+        storage.need_space(model.parent, 70 * 2**20, "the upscaler")
+        imagegen.download(ESRGAN_URL, model, progress, "downloading the upscaler (64 MB, one time)")
+    return py, model
+
+
+def upscale(image, scale: int = 2, progress=None) -> dict:
+    """Enlarge 2× or 4× with Real-ESRGAN. Returns {path, width, height}."""
+    scale = 4 if int(scale or 2) >= 4 else 2
+    image = Path(image)
+    _, model = _ensure_upscaler(progress)
+    imagegen.free_gpu_memory()
+    Image, _, _ = _pil()
+    w, h = Image.open(image).size
+    if w * h * scale * scale > 64_000_000:
+        raise ImageError(f"that would be {w * scale}×{h * scale}, too big to make; try 2×")
+    dest = image.with_name(f"{image.stem}-x{scale}.png")
+    g = imagegen.gpu()
+    tile = 512 if (g.get("vram_mb") or 8000) >= 10000 else 384
+    _run_worker(UPSCALE_WORKER, "upscale", {"image": str(image), "model": str(model), "scale": scale, "tile": tile,
+                                            "out": str(dest)}, progress, "upscaling")
+    if not dest.exists():
+        raise ImageError("upscaling didn't produce a picture")
+    return {"path": str(dest), "width": w * scale, "height": h * scale}

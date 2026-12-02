@@ -471,3 +471,14 @@ Models are big: an image model is about 7 GB, the photo editor 10–17 GB, video
   the gaps and searches again, takes notes on each source and writes a report (summary, findings with
   confidence, disagreements, open questions) with every claim cited. Instant reads ~8 sources, Think ~16,
   All in ~30.
+
+## Fixing faces and upscaling
+
+- **Fix faces**: small faces come out with smeared or mismatched eyes. ORACLE finds each face (OpenCV
+  YuNet), repaints it up close at the model's full size with a gentle strength and a prompt for clear,
+  matching eyes, then blends it back in. It's automatic when the prompt has people in it (Studio → Fix
+  faces: Auto / On / Off), and every picture has a **☺ fix faces** button.
+- **Upscale**: Real-ESRGAN enlarges pictures 2× or 4× with real detail (Studio → Upscale, or **⤢ upscale**
+  on any picture). It works in tiles, so it fits small graphics cards. It installs once (about 64 MB, plus
+  PyTorch if automatic selection isn't installed yet).
+- **Studio without a prompt**: type `/studio` on its own to open an empty studio and write the prompt there.

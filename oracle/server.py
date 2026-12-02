@@ -797,6 +797,34 @@ def make_handler(oracle, remote=False, lock=None):
             src = imagegen.images_dir() / name
             if not re.fullmatch(r"[\w.-]+\.png", name) or not src.is_file():
                 return self._send(404, b'{"error":"no such image"}', "application/json")
+            if self.path == "/api/image/enhance":  # fix faces / upscale one picture (streamed progress)
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                try:
+                    from . import enhance
+                    say = lambda m: self._event("status", m)
+                    st = body.get("settings") if isinstance(body.get("settings"), dict) else {}
+                    with lock:
+                        if body.get("op") == "upscale":
+                            out = enhance.upscale(src, int(body.get("scale") or 2), say)
+                            info = {"upscaled": int(body.get("scale") or 2), "width": out["width"], "height": out["height"]}
+                        else:
+                            out = enhance.fix_faces(src, str(body.get("prompt") or "")[:4000],
+                                                    str(body.get("negative") or "")[:2000], st, say)
+                            if not out["faces"]:
+                                self._event("error", "I couldn't find a face in this picture")
+                                return
+                            info = {"faces": out["faces"]}
+                    self._event("image", dict({"file": Path(out["path"]).name, "seed": body.get("seed")}, **info))
+                except jobs.Cancelled:
+                    self._stopped()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                except Exception as e:
+                    self._event("error", str(e))
+                return
             if self.path == "/api/image/save":
                 home = Path.home()
                 dest_dir = next((d for d in (home / "Pictures", home / "OneDrive" / "Pictures") if d.is_dir()), home) / "ORACLE"

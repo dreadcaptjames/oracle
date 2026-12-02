@@ -206,7 +206,7 @@ class Oracle:
                     break
         need = lambda what: Answer(f"Tell me what {what} after the command, e.g. /{cmd} a fox in the snow.", "command",
                                    0.0, [], meta={"kind": "unknown"})
-        if not q and cmd not in ("animate",):
+        if not q and cmd not in ("animate", "studio"):
             return need("you'd like")
         if cmd in ("write", "lyrics", "research"):
             return self._creative(cmd, q, on_token, on_status)

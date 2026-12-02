@@ -1,0 +1,50 @@
+from pathlib import Path
+
+import pytest
+
+from oracle import enhance, imagegen
+
+PIL = pytest.importorskip("PIL")
+from PIL import Image  # noqa: E402
+
+
+def test_has_people():
+    assert enhance.has_people("portrait of a woman in the rain")
+    assert enhance.has_people("1girl, smiling")
+    assert not enhance.has_people("a lighthouse at dusk, oil painting")
+
+
+def test_box_stays_inside():
+    x0, y0, side = enhance._box({"x": 0, "y": 0, "w": 100, "h": 120}, 1024, 1024)
+    assert x0 == 0 and y0 == 0 and side == int(120 * 1.9)
+    x0, y0, side = enhance._box({"x": 950, "y": 950, "w": 60, "h": 60}, 1024, 1024)
+    assert x0 + side <= 1024 and y0 + side <= 1024
+
+
+def test_fix_faces_repaints_and_blends(tmp_path, monkeypatch):
+    monkeypatch.setattr(imagegen, "images_dir", lambda: tmp_path)
+    src = tmp_path / "pic.png"
+    Image.new("RGB", (1024, 1024), (10, 10, 10)).save(src)
+    monkeypatch.setattr(enhance, "find_faces", lambda *a, **k: [{"x": 400, "y": 300, "w": 120, "h": 150, "score": .9}])
+    calls = []
+
+    def fake_generate(prompt, negative, w, h, **kw):
+        calls.append((prompt, w, kw["strength"], Path(kw["mask"]).exists()))
+        out = tmp_path / "gen.png"
+        Image.new("RGB", (w, h), (250, 250, 250)).save(out)
+        return {"path": str(out), "seed": 1, "seconds": 0, "settings": {}}
+    monkeypatch.setattr(imagegen, "generate", fake_generate)
+    out = enhance.fix_faces(src, "a woman", "", {"model_id": None})
+    assert out["faces"] == 1 and out["path"] != str(src)
+    assert calls[0][1] == 1024 and "detailed eyes" in calls[0][0] and calls[0][3]
+    im = Image.open(out["path"])
+    assert im.getpixel((460, 375))[0] > 200   # the face centre was replaced
+    assert im.getpixel((20, 20))[0] < 20      # the rest is untouched
+    assert Image.open(src).getpixel((460, 375))[0] < 20  # the original file is kept
+
+
+def test_fix_faces_no_faces(tmp_path, monkeypatch):
+    monkeypatch.setattr(enhance, "find_faces", lambda *a, **k: [])
+    src = tmp_path / "pic.png"
+    Image.new("RGB", (64, 64)).save(src)
+    assert enhance.fix_faces(src, settings={})["faces"] == 0
