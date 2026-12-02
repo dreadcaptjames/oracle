@@ -506,3 +506,18 @@ or the processor: the language model, pictures/video/photo edits, music, and ups
 useful when the graphics card is old, small or unsupported but the processor is strong; it's slower
 (a picture takes minutes, music and video much longer). The processor build of the image engine is
 downloaded once into its own folder, so switching back and forth costs nothing.
+
+## Combining several photos
+
+Attach two to four photos and say what you want ("put her on the beach from the second photo", "make a
+group photo of us at this café", "merge these into one poster scene"), or use `/edit` with several photos:
+
+1. the vision model studies each photo (people, setting, light, camera angle, style);
+2. an art-director step plans the picture: what to take from each photo, composition and scale, one light
+   direction and colour grade, and what must stay the same (faces, identity, clothing, logos);
+3. FLUX Kontext paints one seamless picture from the photos laid side by side;
+4. the vision model checks that everything planned is there, and ORACLE tries once more if not.
+
+Asking for a **collage**, **grid**, **side by side** or **before and after** lays the photos out cleanly
+(justified rows, even gutters, soft shadows, an optional title: `collage titled "Summer 2026"`) without
+repainting them.

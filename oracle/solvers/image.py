@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import json
 import re
+from pathlib import Path
+import time
 
 from .. import imagegen
 from ..core import Answer
@@ -291,6 +293,158 @@ class EditSolver:
         except Exception as e:
             return Answer(f"I couldn't repaint that area: {e}", "image-edit", 0.0, trace, meta={"kind": "unknown"})
         return self._answer(img, st["prompt"], trace, image, {"question": st.get("question", "")})
+
+
+_COMBINE = re.compile(r"\b(combine|merge|composite|blend|mash ?up|fuse|join|together|into one|in one (photo|picture|image)|"
+                      r"same (photo|picture|image|scene|frame)|group (photo|shot)|put (him|her|them|us|me|the \w+)|"
+                      r"place (him|her|them|us|me|the \w+)|add (him|her|them|us|me|the \w+)|with (him|her|them)|"
+                      r"swap|replace|collage|side by side|before and after|grid|mood ?board)\b", re.I)
+_COLLAGE = re.compile(r"\b(collage|side by side|before and after|grid|mood ?board|photo board|contact sheet)\b", re.I)
+
+
+def wants_combine(question: str) -> bool:
+    return bool(_COMBINE.search(question or ""))
+
+
+DIRECTOR_SYSTEM = """You are an award-winning photo editor and art director combining several photos into ONE new image
+with FLUX Kontext. The photos are given to the model side by side, in order: image 1 is the leftmost, then image 2, and
+so on. You are told what each photo contains and what the user wants.
+
+Decide, like a professional:
+- what to take from each photo (people, objects, the setting, a style) and what to leave out;
+- the composition: where each element sits, scale and perspective that make physical sense, a clear focal point,
+  rule of thirds or strong symmetry, breathing room; people interacting naturally if there are several;
+- integration: one consistent light direction and colour temperature, matching shadows and reflections, matching
+  grain, sharpness and depth of field, a unified colour grade with tasteful artistic flair that fits the request;
+- what must stay exactly the same: every person's face and identity, hairstyle, skin tone, distinctive clothing,
+  logos/text on objects, unless the user asked otherwise.
+
+Write the Kontext instruction as one rich paragraph (60-120 words) that refers to the sources as "the person in the
+first image", "the dog from the second image", "the beach from the third image" etc., and describes the finished
+picture concretely. Do NOT mention side-by-side panels in the result: the result is one seamless picture.
+
+Reply with JSON only:
+{"aspect": "landscape|portrait|square|wide", "instruction": "...",
+ "must_include": ["short names of every element that must appear, e.g. 'the woman in the red coat', 'the golden retriever'"],
+ "plan": "two sentences on the creative choices"}"""
+
+CHECK_SYSTEM = """You check a finished composite against a list of things that must appear in it. Reply with JSON only:
+{"missing": ["items from the list that are absent or unrecognisable"], "problems": ["obvious visual errors: duplicated
+people, panels or seams, extra limbs, mismatched lighting"]}"""
+
+
+class CombineSolver(EditSolver):
+    """Several photos -> one picture, planned like an art director and painted by FLUX Kontext
+    (or laid out as a collage when that's what was asked)."""
+    name = "image-combine"
+
+    def _see(self, images, say) -> list:
+        from .vision import VisionSolver
+        out = []
+        try:
+            v = VisionSolver(self.llm)
+            for i, p in enumerate(images, 1):
+                say(f"studying photo {i} of {len(images)}")
+                out.append(v.describe([{"kind": "image", "path": Path(p), "name": Path(p).name}], say,
+                                      ask="Describe this photo for a photo editor in 3-4 sentences: the main subjects "
+                                          "(people: apparent age, hair, clothing, pose), the setting, the light "
+                                          "(direction, warmth, time of day), the camera angle, and the style.").strip())
+        except Exception:
+            return []
+        return out
+
+    def plan(self, question, images, say) -> dict:
+        seen = self._see(images, say) if self.llm is not None and self.llm.available() else []
+        listing = "\n".join(f"Image {i}: {d}" for i, d in enumerate(seen, 1)) or \
+            "\n".join(f"Image {i}: (not described)" for i in range(1, len(images) + 1))
+        plan = {}
+        if self.llm is not None and self.llm.available():
+            say("planning the composition")
+            try:
+                raw = self.llm.generate(f"User's request: {question}\n\nThe photos:\n{listing}", system=DIRECTOR_SYSTEM,
+                                        temperature=0.5)
+                m = re.search(r"\{.*\}", raw, re.S)
+                plan = json.loads(m.group(0)) if m else {}
+            except Exception:
+                plan = {}
+        if not isinstance(plan.get("instruction"), str) or len(plan["instruction"]) < 20:
+            n = len(images)
+            plan["instruction"] = (f"Combine the {n} images into one seamless, professionally composed photograph: "
+                                   f"{question.strip().rstrip('.')}. Match the lighting, colour and perspective so "
+                                   "everything looks like it was photographed together, and keep every person's face "
+                                   "and identity exactly the same.")
+        plan.setdefault("aspect", "landscape")
+        plan.setdefault("must_include", [])
+        plan["seen"] = seen
+        return plan
+
+    def _check(self, path, must, say) -> dict:
+        if not must or self.llm is None or not self.llm.available():
+            return {}
+        from .vision import VisionSolver
+        try:
+            say("checking the result")
+            raw = VisionSolver(self.llm).describe([{"kind": "image", "path": Path(path), "name": Path(path).name}], say,
+                                                  ask=CHECK_SYSTEM + "\n\nMust appear: " + json.dumps(must))
+            m = re.search(r"\{.*\}", raw, re.S)
+            return json.loads(m.group(0)) if m else {}
+        except Exception:
+            return {}
+
+    def solve(self, question, images, on_status=None, base=None, seed=None, steps=None, guidance=None) -> Answer:
+        from .. import imageedit, imagegen
+        say = on_status or (lambda m: None)
+        images = [str(p) for p in images][:4]
+        if _COLLAGE.search(question):
+            say("laying out the collage")
+            title = ""
+            m = re.search(r"(?:titled|called|title|caption)\s+[\"“']([^\"”']{1,60})", question, re.I)
+            if m:
+                title = m.group(1)
+            dark = bool(re.search(r"\b(dark|black|night|moody)\b", question, re.I))
+            aspect = "portrait" if re.search(r"\b(portrait|vertical|story|phone)\b", question, re.I) else "landscape"
+            dest = imagegen.images_dir() / f"oracle-collage-{time.strftime('%Y%m%d-%H%M%S')}.png"
+            try:
+                imageedit.collage(images, dest, title, "dark" if dark else "light", aspect)
+            except Exception as e:
+                return Answer(f"I couldn't make the collage: {e}", "image-combine", 0.0, [], meta={"kind": "unknown"})
+            from PIL import Image
+            w, h = Image.open(dest).size
+            return Answer(question, "image-combine", 0.9, [f"Collage of {len(images)} photos, laid out in justified rows "
+                                                          "with even gutters (nothing repainted)."], format="image",
+                          meta={"kind": "image", "prompt": question, "negative": "", "width": w, "height": h,
+                                "images": [{"file": dest.name, "seed": None, "seconds": 0}],
+                                "edit": {"mode": "collage", "question": question, "width": w, "height": h}})
+        plan = self.plan(question, images, say)
+        trace = [f"Combining {len(images)} photos with {imageedit.kontext()['name']}."]
+        if plan["seen"]:
+            trace.append("What's in each photo:\n" + "\n".join(f"{i}. {d}" for i, d in enumerate(plan["seen"], 1)))
+        if plan.get("plan"):
+            trace.append("Creative plan: " + str(plan["plan"]))
+        trace.append("Instruction for the editor:\n" + plan["instruction"])
+        text, img = plan["instruction"], None
+        for attempt in range(2):
+            say("painting the combined picture" + (" (second try)" if attempt else ""))
+            try:
+                img = imageedit.compose(images, text, plan["aspect"], seed=seed, steps=steps, guidance=guidance,
+                                        progress=on_status)
+            except Exception as e:
+                return Answer(f"I couldn't combine those photos: {e}", "image-combine", 0.0, trace,
+                              meta={"kind": "unknown"})
+            verdict = self._check(img["path"], plan["must_include"], say)
+            missing, problems = verdict.get("missing") or [], verdict.get("problems") or []
+            if not missing and not problems:
+                if verdict:
+                    trace.append("Checked: everything planned is in the picture.")
+                break
+            trace.append(f"Check after try {attempt + 1}: " + "; ".join(
+                [f"missing {', '.join(map(str, missing))}"] * bool(missing) + [", ".join(map(str, problems))] * bool(problems)))
+            if attempt == 0:
+                text = plan["instruction"] + " Make sure the picture clearly includes " + ", ".join(
+                    map(str, plan["must_include"])) + ". One seamless photograph, no panels, no duplicated people."
+                seed = None
+        return self._answer(img, text, trace, images[0], {"question": question, "sources": [Path_name(p) for p in images],
+                                                          "mode": "combine"})
 
 
 def Path_name(p) -> str:

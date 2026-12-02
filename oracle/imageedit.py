@@ -109,7 +109,7 @@ def fit(src: Path, w: int, h: int, dest: Path, gray: bool = False) -> Path:
     return dest
 
 
-def edit(image: Path, instruction: str, seed=None, steps=None, guidance=None, progress=None) -> dict:
+def edit(image: Path, instruction: str, seed=None, steps=None, guidance=None, progress=None, size=None) -> dict:
     """Instruction edit with FLUX.1 Kontext. Returns {path, seed, seconds, settings}."""
     binary = imagegen.ensure_runtime(progress)
     helptext = imagegen._supported(binary)
@@ -121,7 +121,7 @@ def edit(image: Path, instruction: str, seed=None, steps=None, guidance=None, pr
     seed = random.randint(1, 2**31 - 1) if seed in (None, "", -1) else int(seed)
     steps = max(4, min(int(steps or k["steps"]), 60))
     guidance = float(guidance if guidance not in (None, "") else k["guidance"])
-    w, h = _size_for(image, 1.0 if large_card() else 0.75)
+    w, h = size or _size_for(image, 1.0 if large_card() else 0.75)
     if image.suffix.lower() not in (".png", ".jpg", ".jpeg"):  # webp, heic-converted, tiff…: the engine wants PNG
         work = imagegen.images_dir() / "work"
         work.mkdir(exist_ok=True)
@@ -144,6 +144,100 @@ def edit(image: Path, instruction: str, seed=None, steps=None, guidance=None, pr
     return {"path": str(out), "seed": seed, "seconds": round(time.time() - t0, 1),
             "settings": {"mode": "describe", "instruction": instruction, "steps": steps, "guidance": guidance,
                          "width": w, "height": h, "seed": seed, "model": k["name"]}}
+
+
+def stitch(images: list, dest: Path, megapixels: float = 1.6) -> tuple:
+    """Put the photos side by side at the same height (left to right in the order given), the way FLUX Kontext
+    reads several references best. Returns (path, [(x, width) per photo])."""
+    from .enhance import _pil
+    Image, _, _ = _pil()
+    pics = [Image.open(p).convert("RGB") for p in images]
+    h = 1024
+    scaled = [im.resize((max(64, int(im.width * h / im.height)), h), Image.LANCZOS) for im in pics]
+    W = sum(im.width for im in scaled)
+    k = min(1.0, (megapixels * 1e6 / (W * h)) ** 0.5)
+    if k < 1:
+        scaled = [im.resize((max(64, int(im.width * k)), max(64, int(h * k))), Image.LANCZOS) for im in scaled]
+    H = max(im.height for im in scaled)
+    W = sum(im.width for im in scaled)
+    W64, H64 = max(256, W // 64 * 64), max(256, H // 64 * 64)
+    canvas = Image.new("RGB", (W, H), (255, 255, 255))
+    x, spans = 0, []
+    for im in scaled:
+        canvas.paste(im, (x, 0))
+        spans.append((x, im.width))
+        x += im.width
+    canvas.resize((W64, H64), Image.LANCZOS).save(dest)
+    return dest, spans
+
+
+def compose(images: list, instruction: str, aspect: str = "landscape", seed=None, steps=None, guidance=None,
+            progress=None) -> dict:
+    """Combine several photos into one new picture with FLUX Kontext, following `instruction`
+    (which refers to the photos as the first/left, second, … image)."""
+    work = imagegen.images_dir() / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    ref, _ = stitch([Path(p) for p in images], work / f"combine-{time.time_ns()}.png")
+    mp = 1.0 if large_card() else 0.75
+    ratio = {"landscape": 1.5, "wide": 16 / 9, "portrait": 2 / 3, "square": 1.0}.get(aspect, 1.5)
+    w = int((mp * 1e6 * ratio) ** 0.5) // 64 * 64
+    h = int(w / ratio) // 64 * 64
+    try:
+        return edit(ref, instruction, seed=seed, steps=steps, guidance=guidance, progress=progress, size=(w, h))
+    finally:
+        ref.unlink(missing_ok=True)
+
+
+def collage(images: list, dest: Path, title: str = "", style: str = "light", aspect: str = "landscape") -> Path:
+    """A clean, professional collage: justified rows with even gutters and a soft border (no repainting)."""
+    from .enhance import _pil
+    Image, ImageDraw, ImageFilter = _pil()
+    pics = [Image.open(p).convert("RGB") for p in images]
+    W = 2400 if aspect != "portrait" else 1800
+    gutter, margin = 24, 64
+    bg = (246, 244, 240) if style == "light" else (18, 18, 22)
+    inner = W - 2 * margin
+    n = len(pics)
+    per_row = 1 if n == 1 else 2 if n in (2, 4) and aspect == "portrait" else 2 if n == 2 else 3 if n in (3, 5, 6, 9) else 4
+    if n == 3 and aspect == "portrait":
+        per_row = 1
+    rows = [pics[i:i + per_row] for i in range(0, n, per_row)]
+    placed, y = [], margin
+    title_h = 0
+    if title:
+        title_h = 140
+        y += title_h
+    for row in rows:
+        ratios = [im.width / im.height for im in row]
+        rh = int((inner - gutter * (len(row) - 1)) / sum(ratios))
+        x = margin
+        for im, r in zip(row, ratios):
+            w = int(rh * r)
+            placed.append((im.resize((w, rh), Image.LANCZOS), x, y))
+            x += w + gutter
+        y += rh + gutter
+    H = y - gutter + margin
+    canvas = Image.new("RGB", (W, H), bg)
+    shadow = Image.new("L", (W, H), 0)
+    sd = ImageDraw.Draw(shadow)
+    for im, x, y0 in placed:
+        sd.rectangle((x + 6, y0 + 10, x + im.width + 6, y0 + im.height + 10), fill=90)
+    shadow = shadow.filter(ImageFilter.GaussianBlur(14))
+    canvas.paste((0, 0, 0) if style == "light" else (0, 0, 0), (0, 0), shadow)
+    for im, x, y0 in placed:
+        canvas.paste(im, (x, y0))
+    if title:
+        from PIL import ImageFont
+        from .graphics import font_path
+        try:
+            font = ImageFont.truetype(font_path("abril"), 76)
+        except Exception:
+            font = ImageFont.load_default()
+        d = ImageDraw.Draw(canvas)
+        tw = d.textlength(title, font=font)
+        d.text(((W - tw) / 2, margin + 20), title, font=font, fill=(30, 30, 34) if style == "light" else (235, 235, 240))
+    canvas.save(dest)
+    return dest
 
 
 def inpaint(image: Path, mask: Path, prompt: str, negative: str = "", model_id=None, strength: float = 0.9,

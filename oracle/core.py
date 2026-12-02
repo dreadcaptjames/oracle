@@ -225,6 +225,9 @@ class Oracle:
             if not images:
                 return Answer("Attach a photo (📎) or make a picture first, then use /edit and say what to change.",
                               "command", 0.0, [], meta={"kind": "unknown"})
+            if len(images) >= 2:
+                from .solvers.image import CombineSolver
+                return CombineSolver(self.llm).solve(q, images, on_status=on_status)
             return self._edit(q, on_status, images[0])
         if cmd in ("song", "music"):
             from .solvers.music import MusicSolver
@@ -368,7 +371,10 @@ class Oracle:
         if images and wants_graphic(q):  # "make a thumbnail from this photo"
             from .solvers.graphic import GraphicSolver
             return done(GraphicSolver(self.llm).solve(q, on_status=on_status, background=str(images[0]["path"])))
-        from .solvers.image import wants_edit
+        from .solvers.image import wants_combine, wants_edit
+        if len(images) >= 2 and (wants_combine(q) or wants_edit(q)):  # several photos -> one picture
+            from .solvers.image import CombineSolver
+            return done(CombineSolver(self.llm).solve(q, [str(i["path"]) for i in images], on_status=on_status))
         if images and wants_edit(q):
             return done(self._edit(q, on_status, str(images[0]["path"])))
         if images and (wants_image(q) or re.search(
