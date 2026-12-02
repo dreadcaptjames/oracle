@@ -20,7 +20,7 @@ TASKS = {"text": "Language model (chat, writing, research)", "image": "Pictures,
          "music": "Music and songs", "upscale": "Upscaling"}
 CHOICES = ("auto", "cpu")
 CONTEXTS = (32768, 65536, 131072)  # the most the language model may be given at once (tokens)
-DEFAULT_CONTEXT = 131072
+DEFAULT_CONTEXT = 32768
 NO_GPU_ENV = {"CUDA_VISIBLE_DEVICES": "", "HIP_VISIBLE_DEVICES": "", "ROCR_VISIBLE_DEVICES": "", "ORACLE_DEVICE": "cpu"}
 
 

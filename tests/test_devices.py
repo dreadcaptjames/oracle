@@ -50,7 +50,7 @@ def test_language_model_on_processor(tmp_path, monkeypatch):
 
 def test_context_setting(tmp_path, monkeypatch):
     monkeypatch.setattr(setup, "data_dir", lambda: tmp_path)
-    assert devices.context() == 131072 and L.memory_cap() == 131072
+    assert devices.context() == 32768 and L.memory_cap() == 32768
     devices.set_context(65536)
     devices.set_choice("music", "cpu")  # other settings keep the memory choice
     assert devices.context() == 65536 and devices.cpu("music")

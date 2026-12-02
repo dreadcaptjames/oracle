@@ -62,7 +62,7 @@ def memory_cap() -> int:
         from .. import devices
         return devices.context()
     except Exception:
-        return 131072
+        return 32768
 
 
 def _on_cpu() -> bool:

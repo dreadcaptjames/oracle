@@ -544,7 +544,7 @@ recommended. LoRAs and negative prompts don't apply. Files can be placed by hand
 ## Language model memory (context)
 
 Settings → Processing → Language model memory sets the most text the language model takes in at once:
-32k, 64k or **128k tokens** (the default; about 95,000 words). It's only used when a request needs it
+**32k tokens** (the default; about 24,000 words), 64k or 128k. It's only used when a request needs it
 (short chats stay at 8k, which is fastest), and never more than the model itself supports. Long documents,
 long conversations and research reports use the room: documents get what's left after the question and
 the conversation. When ORACLE runs Ollama itself, it turns on flash attention and an 8-bit cache, which
