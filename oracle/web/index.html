@@ -699,6 +699,28 @@ TONE.video='k-good';TONE.stopped='k-warn';TONE.vision='k-warn';TONE.read='k-warn
 TONE.image='k-good';
 TONE.sourced='k-good';
 
+/* =========================================================== playful status lines */
+const QUIPS={
+ search:["Rummaging through the internet's sock drawer…","Asking the internet nicely…","Bribing the search spirits with cookies…","Reading so you don't have to…","Skimming faster than a speed-reading squirrel…","Sorting the gems from the clickbait…"],
+ research:["Building a conspiracy board, the good kind…","Pinning red string between sources…","Interrogating the footnotes…","Down the rabbit hole, taking notes…","Fact-checking the fact-checkers…","Brewing a fresh pot of scholarship…"],
+ write:["Staring dramatically out a rainy window…","Chewing the end of a quill…","Arguing with my inner editor…","Crossing out a perfectly good adjective…","Waiting for the muse to call back…","Rewriting the ending for the fifth time…"],
+ song:["Humming into a voice memo…","Rhyming 'heart' with something other than 'apart'…","Tuning a slightly guilty guitar…","Finding the hook (it was under the couch)…","Counting syllables on my fingers…"],
+ image:["Mixing paint the colour of your idea…","Dusting off the easel…","Negotiating with pixels…","Squinting artistically…","Adding a happy little tree…"],
+ video:["Yelling 'action!' at the GPU…","Wrangling twenty-four frames a second…","Directing a cast of pixels…","Rolling camera, hold the popcorn…"],
+ music:["Warming up the band…","Tapping a foot in four-four…","Plugging in the synths…","Tuning to an A that feels right…"],
+ code:["Turning coffee into code…","Arguing with a semicolon…","Rubber-ducking furiously…","Convincing the bugs to leave politely…","Indenting with feeling…"],
+ think:["Consulting the ancient scrolls…","Stroking an imaginary beard…","Polishing the crystal ball…","Untangling the thought spaghetti…","Thinking so hard the fans spun up…","Connecting dots, some of them imaginary…","Doing mental gymnastics (sticking the landing)…","Weighing it on the cosmic scales…"]};
+const quipState={at:0,cat:'',last:''};
+function quipCat(t){t=(t||'').toLowerCase();
+ return /research/.test(t)?'research':/song|lyric/.test(t)?'song':/search|web|duckduckgo|reading|page|source|looking up/.test(t)?'search':
+  /writ|draft|revis|critique|brief|editor/.test(t)?'write':/video|frame|clip|slideshow|animat/.test(t)?'video':/music|compos|audio|melod/.test(t)?'music':
+  /paint|image|picture|photo|render|lora|edit/.test(t)?'image':/code|test|python|javascript|html|design|compil/.test(t)?'code':'think'}
+function quip(t){t=String(t||'');
+ if(/\d+\s*%|download|install|disk|space|GB\b|MB\b|setting up|starting the|waking|loading the|error|failed|queue|waiting for/i.test(t))return t;
+ const cat=quipCat(t),now=Date.now();
+ if(cat===quipState.cat&&now-quipState.at<2600)return quipState.last;
+ const list=QUIPS[cat];let p;do{p=list[Math.floor(Math.random()*list.length)]}while(p===quipState.last&&list.length>1);
+ Object.assign(quipState,{at:now,cat,last:p});return p}
 /* =========================================================== hints */
 const HINTS=[[/\b(make|compose|write|create|generate|produce|give me)\b.{0,60}\b(song|music|track|beat|melody|tune|jingle|soundtrack|score|instrumental|lo-?fi|rap|anthem|lullaby|ballad|chiptune|soundscape|piece|waltz)s?\b/i,"music engine · sings and plays on your GPU"],[/\b(make|create|generate|render|produce|animate|film|give me)\b.{0,60}\b(video|clip|animation|movie|footage|time-?lapse|slide ?show|montage|reel|loop)s?\b|^\s*animate\b/i,"video engine · renders on your GPU"],[/\b(generate|create|make|draw|paint|render|illustrate|sketch|give me|show me)\b.{0,60}\b(image|picture|photo|illustration|painting|drawing|artwork|wallpaper|portrait|sketch|concept art|album cover|pixel art)s?\b|^\s*(draw|paint|illustrate|sketch)\b/i,"image engine · paints on your GPU"],[/\b(design|redesign|mock ?up|wireframe|landing page|website|web ?page|dashboard|logo|icon|banner|poster|\bui\b|interface|navbar|login (page|form)|pricing (page|table)|html|css)\b/i,"design engine · live preview + checks"],[/```|\b(write|implement|create|build|fix|debug|refactor|give me)\b.{0,40}\b(code|function|program|script|class|algorithm|regex|query)\b|\b(in|using) (python|javascript|typescript|java|rust|go|c\+\+|c#|ruby|php|sql|bash)\b/i,"coding engine"],
 ];
@@ -823,7 +845,7 @@ function fill(d,r){
  d.innerHTML=`<div class="q"><span class="qt">${esc(r.question)}</span><button class="qedit" title="Edit and resubmit" aria-label="Edit this question and resubmit">✎</button></div>${attRow(r.meta&&r.meta.attachments)}`+
   (isPlan||isVPlan?'<div class="studio-slot"></div>':isAudio?'<div class="aud-slot"></div>':isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
   `<div class="meta"><span class="badge">${esc(label)}</span><span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
-   <span>${Math.round(r.confidence*100)}% · ${esc(r.solver)}</span><span class="sp"></span>
+   <span>${Math.round(r.confidence*100)}%</span><span class="sp"></span>
    <button class="link copy">copy</button><button class="link again" title="Ask again">↻ ask again</button><button class="link reply" title="Ask a follow-up about this answer">↪ reply</button>${harder(r)}${shareLinks(r)}
    ${steps?'<button class="link why" aria-expanded="false">show reasoning ▾</button>':''}</div>
   <div class="trace"><div><ol>${steps}</ol></div></div>`;
@@ -1638,7 +1660,7 @@ async function streamCard(url,body,label){
   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
    while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
     const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
-    if(ev==='status')st.textContent=data;else if(ev==='answer')final=data;else if(ev==='stopped')final=stoppedCard(label);
+    if(ev==='status')st.textContent=quip(data);else if(ev==='answer')final=data;else if(ev==='stopped')final=stoppedCard(label);
     else if(ev==='error')final={question:label,answer:'That did not work: '+data,kind:'unknown',confidence:0,solver:'error',reasoning:[]}}}
   if(!final)throw new Error('no answer');fill(d,final);if(final.kind!=='stopped')save(final)}
  catch(e){fill(d,e.name==='AbortError'?stoppedCard(label):{question:label,answer:'That did not work: '+e.message,kind:'unknown',confidence:0,solver:'error',reasoning:[]})}
@@ -1734,7 +1756,8 @@ async function ask(text,opts){opts=opts||{};
  document.body.classList.add('asked','thinking');
  const d=newCard(question||'(attachments)',attMeta);curCard=d;if(conv.turns.length)d.classList.add('followup');
  const replying=replyTo;feed.append(d);toBottom(true);clearReply();
- const status=d.querySelector('.answer-text'),stream=d.querySelector('.stream');let thought='',final=null;
+ const status=d.querySelector('.answer-text'),stream=d.querySelector('.stream');let thought='',final=null,rawSt='';
+ status.textContent=quip('');const spin=setInterval(()=>{if(status.isConnected&&!/\d+\s*%|download|install/i.test(status.textContent))status.textContent=quip(rawSt)},4000);
  try{
   const res=await fetch('/api/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
    body:JSON.stringify({question:sl?sl.rest:question,web:force==='noweb'?false:force==='search'?true:S.web!=='off',effort:opts.effort||S.effort,direction:opts.direction||null,force,attachments:attMeta.map(a=>a.id),
@@ -1744,7 +1767,7 @@ async function ask(text,opts){opts=opts||{};
    let i;while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
     const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
     if(ev==='token'){thought+=data;stream.classList.add('on');stream.innerHTML=esc(thought)+'<span class="cur"></span>';stream.scrollTop=stream.scrollHeight;toBottom()}
-    else if(ev==='status'){status.textContent=data}
+    else if(ev==='status'){rawSt=data;status.textContent=quip(data)}
     else if(ev==='answer'){final=data}
     else if(ev==='stopped'){final=stoppedCard(question,thought,attMeta)}}}
   if(!final)throw new Error('no answer');if(sl)final.question=question;
@@ -1755,7 +1778,7 @@ async function ask(text,opts){opts=opts||{};
   fill(d,final);if(final.kind!=='stopped')save(final)}
  catch(e){fill(d,e.name==='AbortError'?stoppedCard(question,thought,attMeta):
   {question,answer:'The oracle could not be reached. Is ORACLE still running?',kind:'unknown',confidence:0,solver:'connection',reasoning:[]})}
- document.body.classList.remove('thinking');setBusy(false);toBottom();q.focus();q.dispatchEvent(new Event('input'))}
+ clearInterval(spin);document.body.classList.remove('thinking');setBusy(false);toBottom();q.focus();q.dispatchEvent(new Event('input'))}
 
 /* =========================================================== conversations */
 const CKEY='oracle.conversations';
