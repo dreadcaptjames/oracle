@@ -167,7 +167,8 @@ jobs:
           path: packaging/linux/oracle-engine-*.pkg.tar.zst
 
   release:
-    if: startsWith(github.ref, 'refs/tags/v') || inputs.release != ''
+    # publish what was built even when GitHub has no macOS machine free (the Mac app can be added by re-running later)
+    if: always() && (startsWith(github.ref, 'refs/tags/v') || inputs.release != '') && needs.linux.result == 'success'
     needs: [build, linux]
     runs-on: ubuntu-latest
     steps:
