@@ -49,7 +49,7 @@ def test_registry_rescan_default_remove(home):
     mid = next(a["id"] for a in added if a["kind"] == "model")
     imagemodels.set_default(mid)
     lst = imagemodels.listing()
-    assert lst["default"] == mid and len(lst["models"]) == 3 and len(lst["loras"]) == 1
+    assert lst["default"] == mid and len(lst["models"]) == 5 and len(lst["loras"]) == 1
     assert imagemodels.get(None)["preset"] == "illustrious"
     imagemodels.remove(mid)
     assert imagemodels.listing()["default"] == imagemodels.BUILTIN

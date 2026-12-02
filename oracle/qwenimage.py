@@ -46,8 +46,8 @@ def _dir() -> Path:
     return models_dir()
 
 
-def find(role: str) -> Path | None:
-    pattern, choices = FILES[role]
+def find(role: str, files: dict | None = None) -> Path | None:
+    pattern, choices = (files or FILES)[role]
     d = _dir()
     for name, *_ in choices:
         if (d / name).is_file():
@@ -63,27 +63,28 @@ def installed() -> bool:
     return all(find(r) for r in FILES)
 
 
-def ensure(progress=None) -> dict:
-    """The three files, downloading what's missing (resumable; several addresses per file)."""
+def ensure(progress=None, files: dict | None = None, label: str = NAME, size_gb: float = SIZE_GB) -> dict:
+    """The model's files, downloading what's missing (resumable; several addresses per file)."""
     from . import storage
-    missing = [r for r in FILES if not find(r)]
+    files = files or FILES
+    missing = [r for r in files if not find(r, files)]
     if missing and "diffusion" in missing:
-        storage.need_space(_dir(), SIZE_GB * 2**30, "Qwen-Image")
+        storage.need_space(_dir(), int(size_gb * 2**30), label)
     out = {}
-    for role in FILES:
-        p = find(role)
+    for role in files:
+        p = find(role, files)
         if not p:
-            name, *urls = FILES[role][1][0]
+            name, *urls = files[role][1][0]
             dest, err = _dir() / name, None
             for url in urls:
                 try:
-                    imagegen.download(url, dest, progress, f"downloading Qwen-Image ({role}, one time)")
+                    imagegen.download(url, dest, progress, f"downloading {label} ({role}, one time)")
                     p = dest
                     break
                 except Exception as e:  # moved or renamed: try the next address
                     err = e
             if not p:
-                raise ImageError(f"couldn't download Qwen-Image's {role} file ({err}). You can download a "
+                raise ImageError(f"couldn't download {label}'s {role} file ({err}). You can download a "
                                  f"{name} yourself and put it in {_dir()}, then try again")
         out[role] = p
     return out

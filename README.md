@@ -531,3 +531,12 @@ Qwen2.5-VL text encoder and its decoder), and a picture takes a minute or more. 
 recommended; on smaller cards part of it runs from system memory, which is slower. LoRAs don't apply to it.
 If a download address has moved, put the files in the image models folder yourself (Settings → Image
 models → Open folder): `qwen-image-*.gguf`, `Qwen2.5-VL-7B-Instruct-*.gguf` and `qwen_image_vae.safetensors`.
+
+## FLUX.1 (optional picture models)
+
+Settings → Image models also lists **FLUX.1 schnell** (fast, 4 steps, Apache 2.0) and **FLUX.1 dev** (the
+best FLUX quality, about 20 steps; non-commercial licence). Both are excellent at photo-realism and follow
+prompts well. Each downloads on first use (~7 GB for the main model in 4-bit form); they share their text
+encoders and decoder with the photo editor, so those are downloaded only once. A 10 GB+ graphics card is
+recommended. LoRAs and negative prompts don't apply. Files can be placed by hand in the image models folder
+(`flux1-schnell-*.gguf`, `flux1-dev-*.gguf`, plus `clip_l`, `t5xxl` and `ae`).

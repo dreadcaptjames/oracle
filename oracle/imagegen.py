@@ -337,6 +337,10 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
         from . import qwenimage
         qwenimage.ensure(progress)
         model = vae = None
+    elif m["arch"] == "flux":
+        from . import flux
+        flux.ensure(m["id"], progress)
+        model = vae = None
     elif m.get("builtin"):
         model, vae = ensure_model(progress)
     else:
@@ -363,12 +367,16 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
         from . import qwenimage
         lora_used, clip_skip = [], 0
         cmd = qwenimage.command(binary, helptext, prompt, negative, width, height, steps, cfg, seed, out, sampler)
+    elif m["arch"] == "flux":  # FLUX has no negative prompt; guidance replaces CFG
+        from . import flux
+        lora_used, clip_skip = [], 0
+        cmd = flux.command(m["id"], binary, helptext, prompt, width, height, steps, cfg, seed, out, sampler)
     else:
         cmd = [str(binary), "-m", str(model), "-p", full_prompt, "-n", negative, "-W", str(width), "-H", str(height),
                "--steps", str(steps), "--cfg-scale", f"{cfg:g}", "-s", str(seed), "-o", str(out)]
-    if vae and m["arch"] != "qwen" and _flag(helptext, "--vae"):
+    if vae and m["arch"] not in ("qwen", "flux") and _flag(helptext, "--vae"):
         cmd += ["--vae", str(vae)]
-    if m["arch"] != "qwen":
+    if m["arch"] not in ("qwen", "flux"):
         if _flag(helptext, "--sampling-method"):
             cmd += ["--sampling-method", sampler]
         if clip_skip and _flag(helptext, "--clip-skip"):
@@ -390,7 +398,7 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
                 "sampler": sampler, "clip_skip": clip_skip, "width": width, "height": height, "seed": seed,
                 "loras": lora_used, "prompt": prompt, "negative": negative}
     t0 = time.time()
-    run_engine(cmd, out, progress, cwd=binary.parent, timeout=2700 if m["arch"] == "qwen" else 900)
+    run_engine(cmd, out, progress, cwd=binary.parent, timeout=2700 if m["arch"] in ("qwen", "flux") else 900)
     return {"path": str(out), "seed": seed, "seconds": round(time.time() - t0, 1), "settings": settings}
 
 
