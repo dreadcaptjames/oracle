@@ -64,3 +64,10 @@ def test_amd_env(tmp_path, monkeypatch):
     assert enhance.amd_env(str(tmp_path)) == {"HSA_OVERRIDE_GFX_VERSION": "11.0.0"}
     monkeypatch.setenv("HSA_OVERRIDE_GFX_VERSION", "9.0.0")
     assert enhance.amd_env(str(tmp_path)) == {}
+
+
+def test_torchvision_for():
+    assert enhance.torchvision_for("2.7.1+rocm6.4") == (["torchvision", "torch==2.7.1+rocm6.4"],
+                                                        "https://download.pytorch.org/whl/rocm6.4")
+    assert enhance.torchvision_for("2.5.0") == (["torchvision", "torch==2.5.0"], None)
+    assert enhance.torchvision_for("garbage") == (None, None)

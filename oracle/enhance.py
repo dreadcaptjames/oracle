@@ -277,12 +277,47 @@ def fix_faces(image, prompt: str = "", negative: str = "", settings: dict | None
     return {"path": str(dest), "faces": len(faces)}
 
 
+def torchvision_for(torch_version: str) -> tuple:
+    """pip arguments that install the torchvision built for this exact PyTorch, keeping PyTorch as it is.
+    '2.7.1+rocm6.4' -> (['torchvision', 'torch==2.7.1+rocm6.4'], 'https://download.pytorch.org/whl/rocm6.4')."""
+    v = torch_version.strip()
+    m = re.fullmatch(r"\d+\.\d+(?:\.\d+)?(?:\+([\w.]+))?", v)
+    if not m:
+        return None, None
+    local = m.group(1)
+    return ["torchvision", f"torch=={v}"], (f"https://download.pytorch.org/whl/{local}" if local else None)
+
+
+def match_torchvision(py: Path, progress=None):
+    """spandrel needs torchvision, and torchvision must be the build made for the installed PyTorch
+    (a mismatched one fails with "operator torchvision::nms does not exist")."""
+    from . import songgen
+    kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+    try:
+        ver = subprocess.run([str(py), "-c", "import torch;print(torch.__version__)"], capture_output=True, text=True,
+                             timeout=300, **kw).stdout.strip().splitlines()[-1]
+    except Exception:
+        return
+    pkgs, index = torchvision_for(ver)
+    if not pkgs:
+        return
+    # (re)install torchvision with PyTorch pinned: pip picks the torchvision made for it
+    subprocess.run([str(py), "-m", "pip", "uninstall", "-y", "torchvision"], capture_output=True, timeout=300, **kw)
+    label = "matching the image library to PyTorch (one time)"
+    try:
+        songgen._pip(py, pkgs + (["--index-url", index, "--extra-index-url", "https://pypi.org/simple"] if index else []),
+                     progress, label)
+    except Exception:  # that build isn't on PyTorch's index: the same version from the regular index
+        songgen._pip(py, ["torchvision", "torch==" + ver.split("+")[0]], progress, label)
+
+
 def _ensure_upscaler(progress) -> tuple:
     from . import imageedit, songgen
     py = imageedit.ensure_segmenter(progress)  # PyTorch in the private environment
-    stamp = songgen.env_dir() / "upscale.json"
+    stamp = songgen.env_dir() / "upscale2.json"
     if not stamp.exists():
         songgen._pip(py, ["spandrel>=0.3", "numpy"], progress, "installing the upscaler (one time)")
+        match_torchvision(py, progress)
         stamp.write_text(json.dumps({"when": time.time()}))
     model = _assets() / "RealESRGAN_x4plus.pth"
     if not model.exists():
