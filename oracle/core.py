@@ -346,7 +346,13 @@ class Oracle:
                                "url": ""} for n, p in enumerate(pages, 1)]
         media = [i for i in items if i["kind"] in ("image", "video")]
         images = [i for i in items if i["kind"] == "image" and i.get("url") != ""]
-        docs, doc_notes = att.documents_block(items, question)
+        room = None
+        if self.llm is not None and hasattr(self.llm, "room_for_text"):
+            try:  # documents get what's left of the model's memory after the question and the conversation
+                room = self.llm.room_for_text(used_chars=len(question) + len(getattr(self, "_context", "") or "") + 1500)
+            except Exception:
+                room = None
+        docs, doc_notes = att.documents_block(items, question, room)
         notes += doc_notes
         if self.llm is None:
             return Answer("Attachments need the local model, which is turned off.", "none", 0.0, notes)

@@ -43,6 +43,49 @@ VERIFY_SYSTEM = (
     "End with two lines exactly:\nVERDICT: correct|corrected\nFINAL ANSWER: <concise answer>")
 
 
+CHARS_PER_TOKEN = 3.2       # a cautious estimate (English prose is ~4, code and numbers less)
+REPLY_ROOM = 3072           # tokens kept free for the answer
+_BUCKETS = (8192, 16384, 24576, 32768, 49152, 65536, 98304, 131072)
+_ctx_cache: dict = {}
+
+
+def tokens(text: str) -> int:
+    return int(len(text or "") / CHARS_PER_TOKEN) + 1
+
+
+def memory_cap() -> int:
+    """How much context the computer's memory can comfortably hold (the KV cache grows with it)."""
+    env = os.environ.get("ORACLE_MAX_CONTEXT")
+    if env and env.isdigit():
+        return max(4096, int(env))
+    if "gpu" not in _ctx_cache:
+        try:
+            from ..imagegen import gpu
+            _ctx_cache["gpu"] = gpu()
+        except Exception:
+            _ctx_cache["gpu"] = {}
+    g = _ctx_cache["gpu"]
+    vram = g.get("vram_mb") or 0
+    if g.get("vendor") == "apple":
+        return 32768
+    if vram >= 20000:
+        return 32768
+    if vram >= 11000:
+        return 24576
+    return 16384
+
+
+def fit_prompt(prompt: str, budget_tokens: int) -> str:
+    """Keep a prompt within budget by cutting from the middle (the start holds the setup, the end the question).
+    Ollama would otherwise silently drop the start."""
+    room = int(budget_tokens * CHARS_PER_TOKEN)
+    if len(prompt) <= room:
+        return prompt
+    head = int(room * 0.6)
+    tail = room - head - 80
+    return prompt[:head] + "\n\n[… part of the text was left out to fit the model's memory …]\n\n" + prompt[-tail:]
+
+
 class LocalLLMSolver(Solver):
     name = "local-llm"
 
@@ -52,6 +95,36 @@ class LocalLLMSolver(Solver):
         self.samples = max(1, samples)
         self.host = (host or os.environ.get("OLLAMA_HOST", "http://localhost:11434")).rstrip("/")
 
+    def trained_context(self, model=None) -> int:
+        """The longest context the model was trained for (from Ollama), or a safe default."""
+        m = model or self.model
+        key = ("trained", m)
+        if key not in _ctx_cache:
+            n = 0
+            try:
+                req = urllib.request.Request(f"{self.host}/api/show", json.dumps({"model": m, "name": m}).encode(),
+                                             {"Content-Type": "application/json"})
+                info = json.loads(urllib.request.urlopen(req, timeout=10).read()).get("model_info") or {}
+                n = max((int(v) for k, v in info.items() if k.endswith(".context_length")), default=0)
+            except Exception:
+                pass
+            _ctx_cache[key] = n or 16384
+        return _ctx_cache[key]
+
+    def max_context(self, model=None) -> int:
+        """The most context ORACLE will ask for with this model on this computer."""
+        return max(4096, min(self.trained_context(model), memory_cap()))
+
+    def num_ctx(self, used_tokens: int, model=None, reply: int | None = None) -> int:
+        """The smallest standard size that holds the prompt plus room for the reply (fewer model reloads)."""
+        need = used_tokens + (reply or REPLY_ROOM)
+        top = self.max_context(model)
+        return next((b for b in _BUCKETS if b >= need and b <= top), top)
+
+    def room_for_text(self, model=None, used_chars: int = 0) -> int:
+        """Characters of documents that still fit next to `used_chars` of other prompt text."""
+        return max(4000, int((self.max_context(model) - REPLY_ROOM - 600) * CHARS_PER_TOKEN) - used_chars)
+
     def generate(self, prompt, system=SYSTEM, model=None, temperature=0.2, on_token=None, images=None):
         """One completion from the local model; streams tokens to on_token if given.
         images: image file paths for a vision model."""
@@ -60,9 +133,14 @@ class LocalLLMSolver(Solver):
     def _gen(self, prompt, temperature, on_token=None, system=SYSTEM, model=None, images=None, max_tokens=None):
         import datetime
         system = f"Today's date is {datetime.date.today():%A, %d %B %Y}.\n" + system
-        payload = {"model": model or self.model, "system": system, "prompt": prompt,
+        m = model or self.model
+        top = self.max_context(m)
+        extra = 1200 * len(images or [])  # each picture costs several hundred tokens
+        prompt = fit_prompt(prompt, top - (max_tokens or REPLY_ROOM) - tokens(system) - extra)
+        payload = {"model": m, "system": system, "prompt": prompt,
                    "stream": on_token is not None,
-                   "options": {"temperature": temperature, "num_ctx": 16384 if images or len(prompt) > 12000 else 8192}}
+                   "options": {"temperature": temperature,
+                               "num_ctx": self.num_ctx(tokens(system) + tokens(prompt) + extra, m, max_tokens)}}
         if max_tokens:
             payload["options"]["num_predict"] = max_tokens
         if images:
@@ -90,10 +168,17 @@ class LocalLLMSolver(Solver):
     def chat(self, messages, system=CHAT_SYSTEM, temperature=0.2, on_token=None, model=None, max_tokens=None):
         """One reply to a list of {'role', 'content'} messages (Ollama /api/chat), streamed to on_token."""
         import datetime
-        payload = {"model": model or self.model, "stream": on_token is not None,
-                   "messages": [{"role": "system", "content": f"Today's date is {datetime.date.today():%A, %d %B %Y}.\n"
-                                 + system}] + list(messages),
-                   "options": {"temperature": temperature, "num_ctx": 16384}}
+        m = model or self.model
+        sysmsg = {"role": "system", "content": f"Today's date is {datetime.date.today():%A, %d %B %Y}.\n" + system}
+        msgs = [dict(x) for x in messages]
+        budget = self.max_context(m) - (max_tokens or REPLY_ROOM) - tokens(sysmsg["content"]) - 8 * len(msgs)
+        while len(msgs) > 1 and sum(tokens(x.get("content", "")) for x in msgs) > budget:
+            msgs.pop(0)  # forget the oldest turns first
+        if msgs and sum(tokens(x.get("content", "")) for x in msgs) > budget:
+            msgs[-1]["content"] = fit_prompt(msgs[-1].get("content", ""), budget)
+        used = tokens(sysmsg["content"]) + sum(tokens(x.get("content", "")) + 8 for x in msgs)
+        payload = {"model": m, "stream": on_token is not None, "messages": [sysmsg] + msgs,
+                   "options": {"temperature": temperature, "num_ctx": self.num_ctx(used, m, max_tokens)}}
         if max_tokens:
             payload["options"]["num_predict"] = max_tokens
         req = urllib.request.Request(f"{self.host}/api/chat", json.dumps(payload).encode(),

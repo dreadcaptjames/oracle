@@ -62,6 +62,8 @@ def test_stop_interrupts_a_streaming_answer(monkeypatch):
             self.send_response(200); self.end_headers(); self.wfile.write(b'{"models":[{"name":"m"}]}')
         def do_POST(self):
             self.rfile.read(int(self.headers["Content-Length"])); self.send_response(200); self.end_headers()
+            if self.path == "/api/show":
+                self.wfile.write(b'{"model_info":{"llama.context_length":8192}}'); return
             try:
                 for i in range(200):
                     self.wfile.write(json.dumps({"response": f"{i} "}).encode() + b"\n"); self.wfile.flush(); time.sleep(0.05)

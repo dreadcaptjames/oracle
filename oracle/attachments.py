@@ -509,11 +509,13 @@ def relevant_parts(text: str, question: str, budget: int) -> str:
     return "\n\n".join(out)
 
 
-def documents_block(items: list, question: str = "") -> tuple:
-    """Text of attached documents for the model, plus notes about anything skipped."""
+def documents_block(items: list, question: str = "", room: int | None = None) -> tuple:
+    """Text of attached documents for the model, plus notes about anything skipped.
+    room: characters that fit in the model's memory (all documents together)."""
     parts, notes, total = [], [], 0
     docs = [a for a in items if a["kind"] == "document"]
-    per = max(8000, min(TEXT_PER_FILE, TEXT_TOTAL // max(1, len(docs))))
+    limit = min(TEXT_TOTAL, room) if room else TEXT_TOTAL
+    per = max(3000, min(TEXT_PER_FILE, limit // max(1, len(docs))))
     for a in docs:
         try:
             full = text_of(a["path"], limit=2_000_000)
@@ -526,8 +528,8 @@ def documents_block(items: list, question: str = "") -> tuple:
         if len(t) < len(full):
             notes.append(f"{a['name']} is long ({len(full):,} characters): used the start and the parts that match the "
                          "question")
-        if total + len(t) > TEXT_TOTAL:
-            t = t[: max(0, TEXT_TOTAL - total)] + "\n… [cut: too much attached text]"
+        if total + len(t) > limit:
+            t = t[: max(0, limit - total)] + "\n… [cut: too much attached text]"
         total += len(t)
         lang = a["path"].suffix.lstrip(".").lower()
         fence = lang if lang in ("py", "js", "ts", "html", "css", "json", "sql", "java", "go", "rs", "c", "cpp", "cs",
