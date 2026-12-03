@@ -428,9 +428,20 @@ aside.on{transform:none}
 .btn{background:none;border:1px solid var(--line);color:var(--ink);border-radius:.6rem;padding:.5rem .8rem;font:.84rem var(--sans)}
 .btn:hover{border-color:var(--accent);color:var(--accent)}
 
-#settings{position:fixed;top:0;bottom:0;right:0;z-index:20;width:min(23rem,92vw);background:var(--bg2);border-left:1px solid var(--line);
+#settings{position:fixed;top:0;bottom:0;right:0;z-index:20;width:min(34rem,100vw);overflow-x:hidden;overscroll-behavior:contain;background:var(--bg2);border-left:1px solid var(--line);
  padding:1.1rem 1.2rem 2rem;overflow-y:auto;transform:translateX(102%);transition:transform .3s ease;box-shadow:0 0 3rem rgba(0,0,0,.35);font-family:var(--sans)}
 #settings.on{transform:none}
+/* nothing inside Settings may be wider than the panel: wrap rows, shrink inputs, break long paths */
+#settings *{max-width:100%;min-width:0}
+#settings .group{overflow-wrap:anywhere}
+#settings input:not([type=checkbox]):not([type=radio]),#settings select,#settings textarea{max-width:100%;min-width:0}
+#settings code{word-break:break-all}
+#settings .size button{white-space:nowrap;flex-shrink:0;min-width:2.4rem}
+#settings .mrow{flex-wrap:wrap;row-gap:.3rem}
+#settings .mrow .nm{flex:1 1 10rem}
+#settings .pbadge{flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#settings .addrow input{flex:1 1 10rem}
+@media (max-width:560px){#settings{border-left:none;padding:1rem .9rem 2rem}}
 .group{margin-top:1.5rem}
 .group>label,.group>.lbl{display:flex;justify-content:space-between;font:600 .72rem/1 var(--sans);letter-spacing:.18em;text-transform:uppercase;color:var(--dim);margin-bottom:.7rem}
 .themes{display:grid;grid-template-columns:repeat(2,1fr);gap:.6rem}
@@ -1506,7 +1517,7 @@ let LIB=null;
 async function loadLibrary(){try{LIB=await fetch('/api/library').then(x=>x.json())}catch(e){LIB=null}renderLibrary()}
 function renderLibrary(){const box=$('#libbox');if(!box||!LIB)return;const ix=LIB.indexing||{},rem=document.body.classList.contains('is-remote');
  box.innerHTML=`<label class="mrow" style="gap:.5rem"><input type="checkbox" id="memon"${LIB.memory?' checked':''}> <span class="nm">Use my library and my other conversations when answering<span class="mnote">Only passages that clearly bear on a question are used, and they're listed under the answer. Conversations marked 🔒 private are never used.</span></span></label>
-  <p class="hint" style="margin:.5rem 0 .3rem">Library folder: <code>${esc(LIB.folder)}</code><br>${LIB.files} file${LIB.files===1?'':'s'} · ${LIB.conversations} conversation${LIB.conversations===1?'':'s'} saved (${LIB.private} private)${ix.busy?` · indexing ${ix.done}/${ix.total}…`:''}</p>
+  <p class="hint" style="margin:.5rem 0 .3rem">Library folder: <code>${esc(LIB.folder)}</code><br>${LIB.files} file${LIB.files===1?'':'s'} · ${LIB.conversations} conversation${LIB.conversations===1?'':'s'} saved (${LIB.private} private)${ix.busy&&ix.total?` · indexing ${ix.done}/${ix.total}…`:''}</p>
   <div class="addrow">${rem?'':'<button class="btn" id="libopen">Open folder</button>'}<button class="btn" id="librescan">Rescan</button></div>
   <p class="hint">Put documents ORACLE should always be able to draw on in this folder (notes, manuals, books, code, spreadsheets, PDFs; sub-folders too), then Rescan. Ask with “in my library…” or <code>/library</code> to search it directly.</p>`;
  $('#memon').onchange=e=>jpost('/api/library/settings',{memory:e.target.checked}).then(o=>{LIB=o;renderLibrary();toast(o.memory?'Memory on':'Memory off: each conversation stands alone')}).catch(err=>toast(err.message));
