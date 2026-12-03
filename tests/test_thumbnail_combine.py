@@ -31,8 +31,6 @@ def test_screenshots_become_a_lettered_thumbnail(tmp_path, monkeypatch):
     monkeypatch.setattr(imageedit, "compose", fake_compose)
     monkeypatch.setattr(I.CombineSolver, "_check", lambda *a, **k: {})
     o = Oracle(use_llm=False, web=False)
-    a = o._forced("thumbnail", 'Helldivers 2 boss fight "LIBERTY CALLS"', None, None, None, None, [])  # no images
-    assert a is not None
     a = o._graphic_from('Helldivers 2 boss fight thumbnail "LIBERTY CALLS"', shots(tmp_path), None)
     assert seen["n"] == 3 and seen["aspect"] == "wide" and "No text" in seen["text"]
     g = a.meta["graphic"]

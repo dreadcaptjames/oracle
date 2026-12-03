@@ -1,0 +1,25 @@
+"""Safety net: tests must never reach the internet.
+
+The build machines that run these tests have internet access, so a test that accidentally triggers a real
+download (an image model, the image engine, a language model) would pull gigabytes and run for hours. Any
+request to a host other than this computer fails straight away instead. Tests that talk to their own local
+fake servers (127.0.0.1) are unaffected, and tests that replace urlopen with a fake keep working."""
+import urllib.parse
+import urllib.request
+
+import pytest
+
+_real_urlopen = urllib.request.urlopen
+
+
+def _local_only(url, *a, **k):
+    full = url.full_url if hasattr(url, "full_url") else str(url)
+    host = (urllib.parse.urlsplit(full).hostname or "").lower()
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        raise urllib.error.URLError(f"tests may not reach the internet ({host})")
+    return _real_urlopen(url, *a, **k)
+
+
+@pytest.fixture(autouse=True)
+def _no_internet(monkeypatch):
+    monkeypatch.setattr(urllib.request, "urlopen", _local_only)
