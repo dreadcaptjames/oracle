@@ -115,20 +115,42 @@ def load_geometry():
 
 
 def remember_geometry(window):
-    import json
+    """Keep the window's size and position for next time.
 
-    def save(*_):
+    The numbers come with the "resized" and "moved" events, so nothing has to ask the window for them. On
+    Linux (GTK), asking the window anything from inside its "closing" event deadlocks: the closing handler
+    runs on the window's own thread, and the question waits for that same thread. That froze ORACLE on
+    close. So "closing" only writes down what's already known."""
+    import json
+    g = dict(load_geometry())
+
+    def write():
         try:
-            g = {"width": window.width, "height": window.height, "x": window.x, "y": window.y}
-            if all(isinstance(v, int) for v in g.values()):
+            if all(isinstance(g.get(k), int) for k in ("width", "height")):
                 _geometry_file().write_text(json.dumps(g))
         except Exception:
             pass
-    for ev in ("resized", "moved", "closing"):
+
+    num = lambda v: int(round(v)) if isinstance(v, (int, float)) else None  # macOS reports floats
+
+    def resized(width=None, height=None, *_):
+        w, h = num(width), num(height)
+        if w and h:
+            g.update(width=w, height=h)
+
+    def moved(x=None, y=None, *_):
+        if num(x) is not None and num(y) is not None:
+            g.update(x=num(x), y=num(y))
+
+    def closing():
+        write()  # never touches the window: see above
+
+    for ev, fn in (("resized", resized), ("moved", moved), ("closing", closing)):
         try:
-            getattr(window.events, ev).__iadd__(save)
+            getattr(window.events, ev).__iadd__(fn)
         except Exception:
             pass
+    return g
 
 
 def _quit_on_signals_in_gtk():
