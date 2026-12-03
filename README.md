@@ -594,3 +594,12 @@ Attach several screenshots (from a game, a stream, anything) and ask for a thumb
 
 **Aa edit text** under the result changes the words, style and placement without repainting. Posters and
 covers work the same way (`/poster`, `/cover`).
+
+## Search backups
+
+Web search uses DuckDuckGo first. If it fails, finds nothing, or shows its "are you human?" check (which can
+happen after many searches, e.g. during deep research), ORACLE uses **Mojeek**, a general search engine with its
+own index, and then Wikipedia. After a human check DuckDuckGo is left alone for 15 minutes so the block doesn't
+last longer, and it's never asked more than once every 1.5 seconds. Searches are remembered for an hour and
+pages for a day, so repeated questions and research follow-ups don't search again. None of these need an
+account or a key.

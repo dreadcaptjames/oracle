@@ -23,3 +23,11 @@ def _local_only(url, *a, **k):
 @pytest.fixture(autouse=True)
 def _no_internet(monkeypatch):
     monkeypatch.setattr(urllib.request, "urlopen", _local_only)
+
+
+@pytest.fixture(autouse=True)
+def _fresh_search_memory():
+    from oracle import search
+    search._cache.clear()
+    search._pace.update(last=0.0, cool_until=0.0)
+    yield
