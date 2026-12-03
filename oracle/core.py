@@ -134,6 +134,28 @@ class Oracle:
     COMMANDS = ("image", "studio", "video", "slideshow", "animate", "edit", "song", "music", "thumbnail", "poster",
                 "cover", "design", "game", "code", "search", "noweb", "write", "lyrics", "research", "library")
 
+    def _graphic_from(self, question, images, on_status, fmt=None):
+        """Several screenshots/photos -> one new picture (combined for a thumbnail) -> lettering on top."""
+        from pathlib import Path as _P
+        from . import graphics, imagegen
+        from .solvers.graphic import GraphicSolver
+        from .solvers.image import CombineSolver
+        fmt = fmt or graphics.format_of(question)
+        say = on_status or (lambda m: None)
+        say(f"combining your {len(images)} pictures into one shot")
+        combined = CombineSolver(self.llm).solve(question, [str(p) for p in images], on_status=on_status, purpose=fmt)
+        files = (combined.meta or {}).get("images") or []
+        if not files:
+            return combined  # the combining step explained what went wrong
+        bg = imagegen.images_dir() / _P(files[0]["file"]).name
+        say("adding the lettering")
+        a = GraphicSolver(self.llm).solve(question, on_status=on_status, background=str(bg), fmt=fmt)
+        a.reasoning = ["Step 1: combined your pictures into one new shot."] + list(combined.reasoning) + \
+            ["Step 2: lettering."] + [r for r in a.reasoning if r != "Background: your picture"]
+        a.meta["combined_from"] = [_P(str(p)).name for p in images]
+        a.meta["combined"] = bg.name
+        return a
+
     def _recall(self, question, force=False, budget=6000):
         """Passages from the library and the user's other conversations that bear on the question."""
         try:
@@ -257,6 +279,8 @@ class Oracle:
         if cmd in ("thumbnail", "poster", "cover"):
             from .solvers.graphic import GraphicSolver
             fmt = {"thumbnail": "youtube", "poster": "poster", "cover": "cover"}[cmd]
+            if len(images) >= 2:
+                return self._graphic_from(q, images, on_status, fmt)
             return GraphicSolver(self.llm).solve(q, on_status=on_status, background=images[0] if images else None, fmt=fmt)
         if self.llm is None:
             return None
@@ -411,6 +435,8 @@ class Oracle:
                                 r"(turn|make) (it|this) into a (video|clip|animation)|video|clip)\b", q, re.I):
             return done(self._video(q, on_status, init_image=str(images[0]["path"])))
         from .graphics import wants_graphic
+        if len(images) >= 2 and wants_graphic(q):  # several screenshots -> one combined shot -> lettering
+            return done(self._graphic_from(q, [str(i["path"]) for i in images], on_status))
         if images and wants_graphic(q):  # "make a thumbnail from this photo"
             from .solvers.graphic import GraphicSolver
             return done(GraphicSolver(self.llm).solve(q, on_status=on_status, background=str(images[0]["path"])))

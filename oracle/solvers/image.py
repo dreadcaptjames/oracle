@@ -328,6 +328,15 @@ Reply with JSON only:
  "must_include": ["short names of every element that must appear, e.g. 'the woman in the red coat', 'the golden retriever'"],
  "plan": "two sentences on the creative choices"}"""
 
+THUMBNAIL_BRIEF = """
+THIS PICTURE BECOMES A YOUTUBE THUMBNAIL (16:9). The sources are usually game screenshots. Design for a tiny phone
+screen: one big, instantly readable focal subject (a character, boss, vehicle or moment) filling a good part of the
+frame; dramatic, high-contrast cinematic lighting; rich saturated colour; clear depth (sharp subject, softer
+background); energy and tension that make people click. Keep the game's own look: its art style, characters,
+gear, colours and world, so viewers recognise the game. Keep ONE side (the left or right third) calmer and darker
+for a big title that is added afterwards. Paint NO text, letters, logos, UI, HUD, health bars, menus or watermarks
+(ignore any words the user wants on the thumbnail: they're set later). Aspect must be "wide"."""
+
 CHECK_SYSTEM = """You check a finished composite against a list of things that must appear in it. Reply with JSON only:
 {"missing": ["items from the list that are absent or unrecognisable"], "problems": ["obvious visual errors: duplicated
 people, panels or seams, extra limbs, mismatched lighting"]}"""
@@ -353,7 +362,7 @@ class CombineSolver(EditSolver):
             return []
         return out
 
-    def plan(self, question, images, say) -> dict:
+    def plan(self, question, images, say, purpose: str | None = None) -> dict:
         seen = self._see(images, say) if self.llm is not None and self.llm.available() else []
         listing = "\n".join(f"Image {i}: {d}" for i, d in enumerate(seen, 1)) or \
             "\n".join(f"Image {i}: (not described)" for i in range(1, len(images) + 1))
@@ -361,8 +370,8 @@ class CombineSolver(EditSolver):
         if self.llm is not None and self.llm.available():
             say("planning the composition")
             try:
-                raw = self.llm.generate(f"User's request: {question}\n\nThe photos:\n{listing}", system=DIRECTOR_SYSTEM,
-                                        temperature=0.5)
+                raw = self.llm.generate(f"User's request: {question}\n\nThe photos:\n{listing}",
+                                        system=DIRECTOR_SYSTEM + (THUMBNAIL_BRIEF if purpose else ""), temperature=0.5)
                 m = re.search(r"\{.*\}", raw, re.S)
                 plan = json.loads(m.group(0)) if m else {}
             except Exception:
@@ -391,11 +400,13 @@ class CombineSolver(EditSolver):
         except Exception:
             return {}
 
-    def solve(self, question, images, on_status=None, base=None, seed=None, steps=None, guidance=None) -> Answer:
+    def solve(self, question, images, on_status=None, base=None, seed=None, steps=None, guidance=None,
+              purpose: str | None = None) -> Answer:
+        """purpose: "youtube" (or another graphic format) when the picture becomes a thumbnail/poster."""
         from .. import imageedit, imagegen
         say = on_status or (lambda m: None)
         images = [str(p) for p in images][:4]
-        if _COLLAGE.search(question):
+        if _COLLAGE.search(question) and not purpose:
             say("laying out the collage")
             title = ""
             m = re.search(r"(?:titled|called|title|caption)\s+[\"“']([^\"”']{1,60})", question, re.I)
@@ -415,7 +426,12 @@ class CombineSolver(EditSolver):
                           meta={"kind": "image", "prompt": question, "negative": "", "width": w, "height": h,
                                 "images": [{"file": dest.name, "seed": None, "seconds": 0}],
                                 "edit": {"mode": "collage", "question": question, "width": w, "height": h}})
-        plan = self.plan(question, images, say)
+        plan = self.plan(question, images, say, purpose)
+        if purpose:
+            plan["aspect"] = {"youtube": "wide", "channel": "wide", "poster": "portrait", "cover": "square"}.get(purpose,
+                                                                                                             "wide")
+            if not plan.get("instruction", "").lower().count("no text"):
+                plan["instruction"] += " No text, logos or game UI anywhere in the picture."
         trace = [f"Combining {len(images)} photos with {imageedit.kontext()['name']}."]
         if plan["seen"]:
             trace.append("What's in each photo:\n" + "\n".join(f"{i}. {d}" for i, d in enumerate(plan["seen"], 1)))

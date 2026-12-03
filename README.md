@@ -580,3 +580,17 @@ reports in a zip, a huge spreadsheet), ORACLE searches them instead of cutting t
   the beginning. **Continue in a new conversation** writes a hand-off summary (goal, facts, decisions, work
   produced, where you left off, next steps) that becomes the first message of a new conversation, with the
   same attachments, so the work carries straight on. The old conversation stays in your history.
+
+## Thumbnails from several screenshots
+
+Attach several screenshots (from a game, a stream, anything) and ask for a thumbnail, e.g.
+`/thumbnail Helldivers 2 boss fight "LIBERTY CALLS"` or "make a YouTube thumbnail from these titled BOSS DOWN":
+
+1. the screenshots are studied and combined into **one new shot** with FLUX Kontext, directed for a thumbnail:
+   16:9, one big focal subject, dramatic high-contrast lighting, the game's own look kept, one side left
+   calmer for the title, and no text, logos or game UI painted in;
+2. **themed lettering** is set on top (fonts and colours chosen for the game or topic), placed on the calmer
+   side and clear of YouTube's timestamp corner.
+
+**Aa edit text** under the result changes the words, style and placement without repainting. Posters and
+covers work the same way (`/poster`, `/cover`).
