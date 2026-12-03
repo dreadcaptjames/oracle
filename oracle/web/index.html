@@ -132,6 +132,8 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 #go:hover{transform:scale(1.06)}
 #go:disabled{opacity:.35;transform:none;cursor:default}
 .under{display:flex;justify-content:space-between;gap:1rem;font:.74rem/1.4 var(--sans);color:var(--dim);padding:.4rem .4rem 0;min-height:1.4rem}
+.under .keys{white-space:nowrap;flex-shrink:0}
+@media (max-width:860px){.under .keys{display:none}}
 .under kbd{font:inherit;border:1px solid var(--line);border-radius:.3rem;padding:0 .3rem}
 
 /* ===================================================================== cards */
@@ -263,8 +265,8 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 #slash .cmd span.d{color:var(--dim);font-size:.82rem}
 #slash .empty{padding:.7rem;color:var(--dim);font:.85rem var(--sans)}
 .cmdtag{display:inline-block;font:600 .7rem var(--sans);padding:.05rem .45rem;border-radius:1rem;border:1px solid var(--accent);color:var(--accent);margin-right:.35rem}
-.effort{display:inline-flex;margin-right:.5rem;vertical-align:middle}
-.effort button{font:.74rem var(--sans);padding:.12rem .55rem;white-space:nowrap}
+.effort{display:inline-flex;margin-right:.5rem;vertical-align:middle;flex-shrink:0}
+.effort button{font:.74rem var(--sans);padding:.12rem .55rem;white-space:nowrap;flex:0 0 auto}
 .effort button[aria-pressed=true]{color:var(--accent)}
 .studio{display:grid;gap:.6rem;font:.82rem var(--sans)}.studio label{display:grid;gap:.2rem;color:var(--dim)}
 .studio .row{display:grid;grid-template-columns:repeat(auto-fill,minmax(7.5rem,1fr));gap:.5rem}
@@ -304,8 +306,11 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .gallery figure{margin:0;position:relative;border-radius:.8rem;overflow:hidden;border:1px solid var(--line);background:var(--code-bg)}
 .gallery.one figure{max-width:min(100%,40rem)}
 .gallery img{display:block;width:100%;height:auto;cursor:zoom-in}
-.gallery figcaption{position:absolute;left:0;right:0;bottom:0;display:flex;gap:.4rem;justify-content:flex-end;padding:.4rem;
- background:linear-gradient(transparent,rgba(0,0,0,.55));opacity:0;transition:opacity .2s}
+.gallery figcaption{position:absolute;left:0;right:0;bottom:0;display:flex;flex-wrap:wrap;gap:.35rem;justify-content:flex-end;
+ align-content:flex-end;padding:1.6rem .4rem .4rem;max-height:100%;overflow-y:auto;
+ background:linear-gradient(transparent,rgba(0,0,0,.65) 1.4rem);opacity:0;transition:opacity .2s}
+.gallery figcaption button{white-space:nowrap;flex:0 0 auto}
+@media (hover:none){.gallery figcaption{opacity:1}} /* phones and tablets can't hover: always show the buttons */
 .gallery figure:hover figcaption,.gallery figure:focus-within figcaption{opacity:1}
 .gallery figcaption button{background:rgba(0,0,0,.55);color:#fff;border:1px solid rgba(255,255,255,.25);border-radius:.45rem;padding:.2rem .55rem;font:.74rem var(--sans)}
 .gallery .painting{display:grid;place-items:center;aspect-ratio:var(--ar,1);color:var(--dim);font:.8rem var(--sans);text-align:center;padding:1rem;
@@ -399,7 +404,7 @@ a.cite:hover{background:color-mix(in srgb,var(--accent) 28%,transparent)}
 #fullbar{display:flex;gap:.7rem;align-items:center;justify-content:space-between;margin:0 0 .5rem;padding:.55rem .8rem;border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);border-radius:.8rem;background:color-mix(in srgb,var(--accent) 8%,transparent);font:.8rem/1.35 var(--sans);color:var(--ink)}
 #fullbar[hidden]{display:none}#fullbar .btn{white-space:nowrap;flex-shrink:0}
 #webtoggle[aria-pressed=true]{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
-.under .left{display:flex;gap:.7rem;align-items:center;min-width:0}
+.under .left{display:flex;flex-wrap:wrap;gap:.35rem .7rem;align-items:center;min-width:0}
 
 /* ===================================================================== side panels */
 .scrim{position:fixed;inset:0;z-index:19;background:rgba(0,0,0,.35);opacity:0;pointer-events:none;transition:opacity .25s}
