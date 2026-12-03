@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2222%22%20fill%3D%22%23130f24%22/%3E%3Cpath%20d%3D%22M20%2080%20H38%20V72%20A30%2030%200%201%201%2062%2072%20V80%20H80%22%20fill%3D%22none%22%20stroke%3D%22%23a98bff%22%20stroke-width%3D%229%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22/%3E%3Ccircle%20cx%3D%2250%22%20cy%3D%2244.5%22%20r%3D%2212%22%20fill%3D%22%23f2c46d%22/%3E%3C/svg%3E">
 <meta name="theme-color" content="#07060d"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png">
 <title>ORACLE</title>
@@ -76,7 +76,11 @@ textarea:focus-visible{outline:none}
 [data-theme=phosphor] .answer-text,[data-theme=phosphor] h1{text-shadow:0 0 .5rem var(--glow)}
 
 /* ===================================================================== layout */
-.app{position:relative;z-index:1;display:flex;height:100%;height:100dvh}
+.app{position:relative;z-index:1;display:flex;height:100%;height:100dvh;height:var(--vvh,100dvh)}
+/* phones and tablets: text under 16px makes iOS Safari zoom in when a box is focused */
+@media (pointer:coarse){input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea{font-size:max(16px,1em)!important}
+ .composer textarea{font-size:max(16px,1.15rem)!important}
+ html,body{overscroll-behavior:none}}
 .main{flex:1;min-width:0;display:flex;flex-direction:column}
 .bar{display:flex;align-items:center;gap:.6rem;padding:.7rem 1rem;min-height:3.4rem;flex-shrink:0}
 .bar .brand{display:flex;align-items:center;gap:.55rem;opacity:0;transform:translateY(-.3rem);transition:.35s;pointer-events:none}
@@ -456,6 +460,10 @@ aside.on{transform:none}
  .card{padding:1rem 1.05rem}.answer-text{font-size:1.3rem}
  .under .keys{display:none}
  .status .model{display:none}
+ .under .left{display:flex;flex-wrap:wrap;gap:.35rem .4rem;align-items:center}
+ .under #hint{display:none}
+ .under .effort{flex-shrink:0}.under .effort button{padding:.2rem .5rem}
+ #webtoggle,#privtoggle{margin-left:0}
 }
 @media (max-height:520px){.emblem{display:none}}
 [data-motion=reduced] *, [data-motion=off] *{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.001s!important}
@@ -1929,6 +1937,18 @@ function refreshStatus(){fetch('/api/status').then(r=>r.json()).then(s=>{$('#dot
  $('#status').title=s.solvers.join(', ')}).catch(()=>$('#stext').textContent='offline')}
 
 apply();renderConvs();refreshStatus();pollSetup();
+</script>
+<script>
+/* On phones the on-screen keyboard shrinks the visible area. Size the app to what's actually visible and keep the
+   page from sliding up, so the question box sits right above the keyboard instead of drifting or zooming. */
+(function(){const vv=window.visualViewport;if(!vv)return;const root=document.documentElement;let raf=0;
+ function fit(){raf=0;root.style.setProperty('--vvh',Math.round(vv.height)+'px');
+  if(window.scrollY||document.scrollingElement&&document.scrollingElement.scrollTop)window.scrollTo(0,0)}
+ const later=()=>{if(!raf)raf=requestAnimationFrame(fit)};
+ vv.addEventListener('resize',later);vv.addEventListener('scroll',later);
+ document.addEventListener('focusin',e=>{if(e.target.matches('textarea,input,select'))setTimeout(()=>{fit();
+  const c=e.target.closest('.card,.studio,.editor');if(c&&c.scrollIntoView)e.target.scrollIntoView({block:'center'})},350)});
+ document.addEventListener('focusout',()=>setTimeout(fit,350));fit()})();
 </script>
 </body>
 </html>
