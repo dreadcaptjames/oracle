@@ -1,16 +1,16 @@
 """Web search for ORACLE: find pages, read them, hand the text to the model.
 
 Providers (no account or API key needed), tried in order:
-  1. DuckDuckGo's HTML results page (the main engine)
-  2. Mojeek's results page: a general web search with its own independent index, used when DuckDuckGo
-     fails, finds nothing, or is cooling down after asking for a human check
+  1. ORACLE's own meta search (SearXNG, run privately on this computer: see metasearch.py), which asks
+     Google, Bing, Brave, DuckDuckGo, Startpage, Qwant, Yahoo and Wikipedia at once and merges the results
+  2. DuckDuckGo's HTML results page (while SearXNG is being set up, or if it's off or failing)
   3. Wikipedia's search API (last resort)
 
 Sturdiness:
   * searches are remembered for an hour (pages read for a day), so repeated questions and research
     follow-ups don't search again;
   * DuckDuckGo is asked at most once every 1.5 seconds; if it shows its "are you a human?" check, ORACLE
-    leaves it alone for 15 minutes and uses Mojeek meanwhile, instead of making the block last longer.
+    leaves it alone for 15 minutes instead of making the block last longer.
 
 Only the question text is sent to the search provider, and only when web search is
 on. Pages are fetched over HTTP(S) with a size and time limit, and reduced to their
@@ -30,7 +30,6 @@ from html.parser import HTMLParser
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36 ORACLE/0.5")
 DDG_URL = os.environ.get("ORACLE_DDG_URL", "https://html.duckduckgo.com/html/")
-MOJEEK_URL = os.environ.get("ORACLE_MOJEEK_URL", "https://www.mojeek.com/search")
 SEARCH_TTL, PAGE_TTL = 3600, 86400
 DDG_GAP, DDG_COOLDOWN = 1.5, 900
 WIKI_URL = os.environ.get("ORACLE_WIKI_URL", "https://en.wikipedia.org/w/api.php")
@@ -115,32 +114,6 @@ def search_ddg(query: str, n: int) -> list:
     return parse_ddg(page)[:n]
 
 
-def parse_mojeek(page: str) -> list:
-    """Results from Mojeek's results page: [{title, url, snippet}]. Each result has a heading link (class "title")
-    and a snippet paragraph (class "s"); a looser pass over heading links covers small layout changes."""
-    out, seen = [], set()
-    blocks = re.split(r"<li\b", page)
-    for b in blocks[1:]:
-        a = re.search(r'<a[^>]+class="[^"]*\btitle\b[^"]*"[^>]*href="([^"]+)"[^>]*>(.*?)</a>', b, re.S) or \
-            re.search(r'<h[23][^>]*>\s*<a[^>]+href="([^"]+)"[^>]*>(.*?)</a>', b, re.S)
-        if not a:
-            continue
-        url = html.unescape(a.group(1))
-        if not url.startswith("http") or "mojeek.com" in urllib.parse.urlparse(url).netloc or url in seen:
-            continue
-        sn = re.search(r'<p[^>]+class="[^"]*\bs\b[^"]*"[^>]*>(.*?)</p>', b, re.S)
-        seen.add(url)
-        out.append({"title": _strip_tags(a.group(2)), "url": url, "snippet": _strip_tags(sn.group(1)) if sn else ""})
-    return out
-
-
-def search_mojeek(query: str, n: int) -> list:
-    page, _ = _get(f"{MOJEEK_URL}?{urllib.parse.urlencode({'q': query})}")
-    if re.search(r"(?i)captcha|automated queries|access denied", page[:20000]) and "class=\"title\"" not in page:
-        raise SearchError("Mojeek refused the search")
-    return parse_mojeek(page)[:n]
-
-
 def search_wikipedia(query: str, n: int) -> list:
     q = urllib.parse.urlencode({"action": "query", "list": "search", "srsearch": query, "format": "json",
                                 "srlimit": n, "utf8": 1})
@@ -148,6 +121,14 @@ def search_wikipedia(query: str, n: int) -> list:
     base = WIKI_URL.split("/w/api.php")[0]
     return [{"title": h["title"], "url": f"{base}/wiki/{urllib.parse.quote(h['title'].replace(' ', '_'))}",
              "snippet": _strip_tags(h.get("snippet", ""))} for h in data.get("query", {}).get("search", [])]
+
+
+
+def search_searxng(query: str, n: int) -> list:
+    from . import metasearch
+    if not metasearch.base_url():
+        raise SearchError("not ready yet")
+    return metasearch.query(query, n)
 
 
 _cache: dict = {}
@@ -177,7 +158,7 @@ def search(query: str, n: int = 6) -> tuple:
     if hit:
         return hit
     errors = []
-    for name, fn in (("DuckDuckGo", search_ddg), ("Mojeek", search_mojeek), ("Wikipedia", search_wikipedia)):
+    for name, fn in (("SearXNG", search_searxng), ("DuckDuckGo", search_ddg), ("Wikipedia", search_wikipedia)):
         try:
             res = fn(query, n)
             if res:

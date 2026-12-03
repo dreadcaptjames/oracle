@@ -510,7 +510,8 @@ aside.on{transform:none}
   <div class="group"><div class="lbl">Web search</div><div class="seg" data-key="web">
     <button data-v="auto">Automatic</button><button data-v="off">Off</button></div>
     <p class="hint">Automatic searches the web for open questions and cites its sources. Only your question is sent
-    (to DuckDuckGo, or Mojeek and then Wikipedia as backups), and only while this is on. Math, logic, code and designs never search.</p></div>
+    (to ORACLE's own meta search engine running on this computer, which asks Google, Bing, Brave, DuckDuckGo and others; or to DuckDuckGo and Wikipedia as backups), and only while this is on. Math, logic, code and designs never search.</p>
+    <div id="msbox" style="margin-top:.6rem"></div></div>
   <div class="group"><div class="lbl">Reading width</div><div class="seg" data-key="width">
     <button data-v="comfortable">Comfortable</button><button data-v="wide">Wide</button><button data-v="full">Full</button></div></div>
   <div class="group"><div class="lbl">Reading font</div><div class="seg" data-key="font">
@@ -1524,6 +1525,16 @@ function renderLibrary(){const box=$('#libbox');if(!box||!LIB)return;const ix=LI
  const op=$('#libopen');if(op)op.onclick=()=>jpost('/api/library/open');
  $('#librescan').onclick=()=>jpost('/api/library/rescan').then(o=>{LIB=o;renderLibrary();const t=setInterval(async()=>{await loadLibrary();if(!LIB||!LIB.indexing.busy)clearInterval(t)},2500)}).catch(err=>toast(err.message))}
 $('#openSettings').addEventListener('click',loadLibrary);
+let MS=null;
+async function loadMeta(){try{MS=await fetch('/api/metasearch').then(x=>x.json())}catch(e){MS=null}renderMeta()}
+function renderMeta(){const box=$('#msbox');if(!box||!MS)return;
+ const st={ready:'running ✓',installing:'installing in the background…',updating:'updating…',starting:'starting…',off:'starts with your next search',
+  failed:'unavailable: using DuckDuckGo instead',external:'using your SearXNG'}[MS.status]||MS.status;
+ box.innerHTML=`<label class="mrow" style="gap:.5rem"><input type="checkbox" id="mson"${MS.enabled?' checked':''}> <span class="nm">Meta search engine (SearXNG)<span class="mnote">Searches ${esc(MS.engines.map(e=>({duckduckgo:'DuckDuckGo'})[e]||e[0].toUpperCase()+e.slice(1)).join(', '))} at once on this computer and merges the results. Status: ${esc(st)}${MS.status==='failed'&&MS.error?` <i>(${esc(MS.error.slice(0,160))})</i>`:''}</span></span></label>
+  <div class="addrow"><input id="msurl" type="text" placeholder="Or your own SearXNG address (optional)" value="${esc(MS.url||'')}" aria-label="Your own SearXNG address"><button class="btn" id="mssave">Save</button></div>`;
+ $('#mson').onchange=e=>jpost('/api/metasearch',{enabled:e.target.checked}).then(o=>{MS=o;renderMeta()}).catch(err=>toast(err.message));
+ $('#mssave').onclick=()=>jpost('/api/metasearch',{url:$('#msurl').value.trim()}).then(o=>{MS=o;renderMeta();toast('Saved')}).catch(err=>toast(err.message))}
+$('#openSettings').addEventListener('click',loadMeta);
 
 /* =========================================================== remote access */
 let REM=null;

@@ -31,3 +31,10 @@ def _fresh_search_memory():
     search._cache.clear()
     search._pace.update(last=0.0, cool_until=0.0)
     yield
+
+
+@pytest.fixture(autouse=True)
+def _no_searxng_setup(monkeypatch):
+    """Searches in tests never install or start the meta search engine."""
+    from oracle import metasearch
+    monkeypatch.setattr(metasearch, "ensure_background", lambda: None)

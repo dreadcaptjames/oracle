@@ -175,6 +175,9 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/clipboard":  # right-click Paste in the desktop window
                 from . import clipboard
                 return self._send(200, json.dumps({"text": clipboard.read_text()[:1_000_000]}).encode(), "application/json")
+            if self.path == "/api/metasearch":
+                from . import metasearch
+                return self._send(200, json.dumps(metasearch.status()).encode(), "application/json")
             if self.path == "/api/library":
                 from . import library
                 if not library.status()["indexing"]["busy"]:
@@ -306,6 +309,17 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/setup":
                 start_setup(oracle)
                 return self._send(202, b"{}", "application/json")
+            if self.path == "/api/metasearch":
+                from . import metasearch
+                if not self._same_origin():
+                    return self._send(403, b'{"error":"refused"}', "application/json")
+                try:
+                    n = int(self.headers.get("Content-Length", 0))
+                    body = json.loads(self.rfile.read(min(n, 10_000)) or b"{}")
+                    out = metasearch.set_settings(body.get("enabled"), body.get("url"))
+                except ValueError as e:
+                    return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                return self._send(200, json.dumps(out).encode(), "application/json")
             if self.path.startswith("/api/convs/") or self.path.startswith("/api/library/"):
                 return self._library_api()
             if self.path == "/api/devices":

@@ -2,38 +2,24 @@ import pytest
 
 from oracle import search
 
-MOJEEK = """<html><body><ul class="results-standard">
-<li class="r1"><a class="ob" href="https://ramen.example/best"><p class="i">ramen.example</p></a>
-<h2><a class="title" href="https://ramen.example/best">Best Ramen in Seattle &amp; More</a></h2>
-<p class="s">Ten bowls worth the wait, ranked by locals.</p></li>
-<li class="r2"><h2><a class="title" href="https://www.mojeek.com/about">internal</a></h2></li>
-<li class="r3"><h2><a href="https://food.example/guide">Seattle noodle guide</a></h2><p class="s">Where to slurp.</p></li>
-</ul></body></html>"""
-
-
-def test_parse_mojeek():
-    r = search.parse_mojeek(MOJEEK)
-    assert [x["url"] for x in r] == ["https://ramen.example/best", "https://food.example/guide"]
-    assert r[0]["title"] == "Best Ramen in Seattle & More" and "Ten bowls" in r[0]["snippet"]
+WIKI = '{"query": {"search": [{"title": "Ramen", "snippet": "Japanese noodle soup"}]}}'
 
 
 def test_order_cooldown_and_memory(monkeypatch):
     calls = []
-    pages = {"ddg": '<div id="anomaly-modal">are you human</div>', "mojeek": MOJEEK}
+    pages = {"ddg": '<div id="anomaly-modal">are you human</div>', "wiki": WIKI}
 
     def fake_get(url, data=None, timeout=10, limit=0):
-        kind = "ddg" if "duckduckgo" in url else "mojeek" if "mojeek" in url else "wiki"
+        kind = "ddg" if "duckduckgo" in url else "wiki"
         calls.append(kind)
-        if kind == "wiki":
-            raise OSError("down")
         return pages[kind], "text/html"
     monkeypatch.setattr(search, "_get", fake_get)
     res, who = search.search("best ramen in seattle")
-    assert who == "Mojeek" and calls == ["ddg", "mojeek"]  # DuckDuckGo's bot check -> Mojeek
+    assert who == "Wikipedia" and calls == ["ddg", "wiki"]  # DuckDuckGo's bot check -> next provider
     res, who = search.search("Best  ramen in Seattle")  # same question: remembered, nothing fetched
-    assert who == "Mojeek" and calls == ["ddg", "mojeek"]
+    assert who == "Wikipedia" and calls == ["ddg", "wiki"]
     search.search("another question")  # DuckDuckGo is resting: not even asked
-    assert calls == ["ddg", "mojeek", "mojeek"]
+    assert calls == ["ddg", "wiki", "wiki"]
 
 
 def test_ddg_is_paced(monkeypatch):
@@ -58,4 +44,4 @@ def test_all_fail_explains(monkeypatch):
     monkeypatch.setattr(search, "_get", boom)
     with pytest.raises(search.SearchError) as e:
         search.search("anything")
-    assert "DuckDuckGo" in str(e.value) and "Mojeek" in str(e.value) and "Wikipedia" in str(e.value)
+    assert "DuckDuckGo" in str(e.value) and "SearXNG" in str(e.value) and "Wikipedia" in str(e.value)

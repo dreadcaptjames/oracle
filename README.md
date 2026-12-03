@@ -595,11 +595,13 @@ Attach several screenshots (from a game, a stream, anything) and ask for a thumb
 **Aa edit text** under the result changes the words, style and placement without repainting. Posters and
 covers work the same way (`/poster`, `/cover`).
 
-## Search backups
+## Search: ORACLE's own meta search engine
 
-Web search uses DuckDuckGo first. If it fails, finds nothing, or shows its "are you human?" check (which can
-happen after many searches, e.g. during deep research), ORACLE uses **Mojeek**, a general search engine with its
-own index, and then Wikipedia. After a human check DuckDuckGo is left alone for 15 minutes so the block doesn't
-last longer, and it's never asked more than once every 1.5 seconds. Searches are remembered for an hour and
-pages for a day, so repeated questions and research follow-ups don't search again. None of these need an
-account or a key.
+ORACLE runs **SearXNG** (free software) privately on this computer: each search asks Google, Bing, Brave,
+DuckDuckGo, Startpage, Qwant, Yahoo and Wikipedia at once, merges the results and ranks them by how many engines
+agree. When one engine shows an "are you human?" check, SearXNG rests it and the others carry on. It installs
+itself in the background the first time you search (a minute or two; DuckDuckGo answers meanwhile), listens
+only on 127.0.0.1, stops when ORACLE closes, and refreshes itself every two weeks to keep up with the engines.
+Settings → Web search can turn it off or use a SearXNG you already run elsewhere. If it's unavailable, ORACLE
+uses DuckDuckGo (asked at most every 1.5 s, rested for 15 minutes after a human check) and then Wikipedia.
+Searches are remembered for an hour and pages for a day. No accounts or keys are needed.
