@@ -34,9 +34,60 @@ _BROWSE = re.compile(r"\b(?:go to|go on|visit|browse|open|check|look (?:on|at|th
 _FIND = re.compile(r"\b(find|look for|search for|get|show|give|recommend|pick|suggest|list|best|good|top)\b", re.I)
 
 
+_URL = re.compile(r"https?://[^\s<>\"')]+", re.I)
+_NAMED = [  # a site named in words: "look up the Wacom website and …", "look up ArtStation and browse it"
+    re.compile(r"\b(?:look up|find|go to|go on|open|visit|browse|check out|pull up|head to)\s+(?:the\s+)?(?:official\s+)?"
+               r"(?P<name>[\w&'+ .-]{2,60}?)\s+(?:official\s+)?(?:website|web ?site|site|homepage|home page|web ?page|online "
+               r"store|store|shop)\b", re.I),
+    re.compile(r"\blook up\s+(?:the\s+)?(?P<name>[\w&'+ .-]{2,60}?)\s+(?:and|then|,)\s+(?:then\s+)?(?:browse|find|look|"
+               r"search|see|check|get|show|tell)", re.I),
+    re.compile(r"\bbrowse\s+(?:the\s+)?(?P<name>[A-Z][\w&'+.-]{1,40}(?:\s+[A-Z][\w&'+.-]{1,40}){0,3})\b(?!\.)"),
+]
+
+
 def wants_browse(question: str) -> bool:
-    m = _BROWSE.search(question or "")
-    return bool(m and _FIND.search(question[m.end():] + " " + question[:m.start()]))
+    q = question or ""
+    m = _BROWSE.search(q)
+    if m and _FIND.search(q[m.end():] + " " + q[:m.start()]):
+        return True
+    if re.search(r"\b(browse|go to|visit|open|look (?:at|through))\s+https?://", q, re.I):
+        return True
+    return any(p.search(q) for p in _NAMED)
+
+
+def named_site(question: str) -> str | None:
+    """The site's name when it's given in words ('the Wacom website' -> 'Wacom')."""
+    for p in _NAMED:
+        m = p.search(question or "")
+        if m:
+            name = re.sub(r"^(?:the|a|an|their|its)\s+", "", m.group("name").strip(" .,"), flags=re.I)
+            if name and name.lower() not in ("it", "this", "that", "web", "internet", "site"):
+                return name
+    return None
+
+
+def resolve_site(name: str) -> tuple:
+    """(name, home url, domain) for a site named in words, found with a web search for its official site."""
+    key = name.lower().strip()
+    if key in SITES or key.replace(" ", "") in SITES:
+        n, home = SITES.get(key) or SITES[key.replace(" ", "")]
+        return n, home, urllib.parse.urlsplit(home).hostname
+    if re.fullmatch(r"(?:[a-z0-9-]+\.)+[a-z]{2,}", key):
+        return key, "https://" + key, key
+    from . import search
+    res, _ = search.search(f"{name} official website", 8)
+    words = [w for w in re.findall(r"[a-z0-9]+", key) if len(w) > 2] or [key]
+    skip = ("wikipedia.org", "facebook.com", "twitter.com", "x.com", "instagram.com", "linkedin.com", "youtube.com",
+            "reddit.com", "amazon.", "yelp.com", "tripadvisor.")
+    for r in res:  # the first result whose address carries the name, else the first that isn't a directory
+        host = (urllib.parse.urlsplit(r["url"]).hostname or "").lower()
+        if host and not any(s in host for s in skip) and any(w in host.replace("-", "") for w in words):
+            return name, f"https://{host}", host
+    for r in res:
+        host = (urllib.parse.urlsplit(r["url"]).hostname or "").lower()
+        if host and not any(s in host for s in skip):
+            return name, f"https://{host}", host
+    return None, None, None
 
 
 def site_of(question: str) -> tuple:
@@ -210,8 +261,25 @@ class BrowseSolver:
         except Exception:
             return default
 
-    def plan(self, question: str) -> dict:
-        name, home, domain = site_of(question)
+    def plan(self, question: str, say=None) -> dict:
+        start_url = None
+        u = _URL.search(question or "")
+        if u:  # "browse https://example.com/shop and find …": start right there
+            start_url = u.group(0).rstrip(".,")
+            host = urllib.parse.urlsplit(start_url).hostname or ""
+            name, home, domain = SITES.get(host, (host, None))[0], f"https://{host}", host
+        else:
+            name, home, domain = site_of(question)
+        if not name or (named_site(question) and not _BROWSE.search(question or "")):
+            nm = named_site(question)
+            if nm:
+                (say or (lambda m: None))(f"looking up the {nm} website")
+                try:
+                    r = resolve_site(nm)
+                except Exception:
+                    r = (None, None, None)
+                if r[0]:
+                    name, home, domain = r
         goal = re.sub(_BROWSE.pattern, "", question, flags=re.I).strip(" ,.and") or question
         p = self._llm_json(f"Site: {name}\nRequest: {question}", 'Plan a search of this site. Reply with JSON only: '
                            '{"goal": "what the user wants, precisely", "queries": ["2-4 short search phrases for the '
@@ -223,13 +291,16 @@ class BrowseSolver:
             words = re.sub(r"\b(find|look for|search for|get|show|give|me|a|an|the|good|best|some|link|links|to it|"
                            r"and|please|model|models|for)\b", " ", goal, flags=re.I)
             queries = [" ".join(words.split()[:5]) or goal[:60]]
+        if not _FIND.search(re.sub(r"\b(?:find|look up)\b.{0,40}?\b(?:website|site)\b", "", question, flags=re.I)) and not p.get("goal"):
+            goal = "an overview of what this site offers: its main sections, what's notable, and where to start"
         return {"site": name, "home": home, "domain": domain, "goal": p.get("goal") or goal, "queries": queries,
+                "start": start_url,
                 "kind": (p.get("kind") or None) if name == "Civitai" else None,
                 "good_means": p.get("good_means") or "relevance, popularity and ratings"}
 
     def solve(self, question: str, on_status=None) -> Answer:
         say = on_status or (lambda m: None)
-        plan = self.plan(question)
+        plan = self.plan(question, say)
         if not plan["site"]:
             return Answer("Which website should I look on? Say it like “go to civitai.com and find …”.", "browse", 0.0,
                           [], meta={"kind": "unknown"})
@@ -266,7 +337,8 @@ class BrowseSolver:
         from . import search
         domain = plan["domain"]
         pages, cands = [], []
-        start = [f"{plan['home']}/search?q={urllib.parse.quote(plan['queries'][0])}"]
+        start = ([plan["start"]] if plan.get("start") else []) + [plan["home"],
+                 f"{plan['home']}/search?q={urllib.parse.quote(plan['queries'][0])}"]
         try:
             res, _ = search.search(f"site:{domain} {plan['queries'][0]}", 8)
             cands += [{"title": r["title"], "url": r["url"], "stats": {}, "about": r.get("snippet", "")}

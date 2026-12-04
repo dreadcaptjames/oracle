@@ -90,3 +90,43 @@ def test_civitai_retries_with_plain_search(monkeypatch):
         return CIVITAI
     monkeypatch.setattr(browse, "_get_json", flaky)
     assert len(browse.civitai("comic", "Checkpoint")) == 2 and "sort=" not in calls[-1]
+
+
+def test_sites_named_in_words(monkeypatch):
+    from oracle import search
+    assert browse.wants_browse("look up the Wacom website and find the cheapest drawing tablet")
+    assert browse.wants_browse("look up ArtStation and browse it for sci-fi concept art")
+    assert browse.wants_browse("browse https://example.com/shop and find a kettle")
+    assert browse.named_site("look up the Wacom website and find a tablet") == "Wacom"
+    assert browse.named_site("look up ArtStation and browse it") == "ArtStation"
+    monkeypatch.setattr(search, "search", lambda q, n=6: ([
+        {"title": "Wacom - Wikipedia", "url": "https://en.wikipedia.org/wiki/Wacom"},
+        {"title": "Wacom | Pen tablets", "url": "https://www.wacom.com/en-us"}], "test"))
+    assert browse.resolve_site("Wacom") == ("Wacom", "https://www.wacom.com", "www.wacom.com")
+    assert browse.resolve_site("civitai")[0] == "Civitai"  # known sites need no lookup
+
+
+def test_look_up_then_browse(monkeypatch):
+    from oracle import search
+    monkeypatch.setattr(search, "search", lambda q, n=6: ([
+        {"title": "ArtStation", "url": "https://www.artstation.com/", "snippet": "showcase for artists"}], "test"))
+    read = []
+
+    def fake_read(url, render=True):
+        read.append(url)
+        return {"url": url, "title": "ArtStation - " + url, "text": "Explore sci-fi concept art, trending projects",
+                "links": [("Sci-fi", "https://www.artstation.com/channels/science_fiction")]}
+    monkeypatch.setattr(browse, "read_page", fake_read)
+    a = browse.BrowseSolver(None).solve("look up ArtStation and browse it")
+    assert read and read[0] == "https://www.artstation.com" and "artstation.com" in a.answer
+    assert all("artstation.com" in u for u in read)
+
+
+def test_starts_at_a_given_link(monkeypatch):
+    from oracle import search
+    monkeypatch.setattr(search, "search", lambda q, n=6: ([], "test"))
+    read = []
+    monkeypatch.setattr(browse, "read_page", lambda url, render=True: read.append(url) or {
+        "url": url, "title": "Shop", "text": "Kettle A $30", "links": []})
+    browse.BrowseSolver(None).solve("browse https://shop.example.com/kitchen/kettles and find the cheapest")
+    assert read[0] == "https://shop.example.com/kitchen/kettles"

@@ -663,7 +663,7 @@ you start a new conversation, open another one, or close ORACLE; press ⏳ again
 
 ## Browse a website
 
-Ask ORACLE to go to a site and find something: `go to Civitai and find a good model for comic book characters`,
+Ask ORACLE to go to a site and find something, naming it any way you like: a known site, an address, a link to start from, or just its name (`look up the Wacom website and find the cheapest drawing tablet`, `look up ArtStation and browse it`: ORACLE finds the official site first; with nothing specific to find, it gives an overview of the site with links). Examples: `go to Civitai and find a good model for comic book characters`,
 `on Hugging Face, find a small speech-to-text model`, or `/browse store.steampowered.com co-op horror games under
 $20`. Civitai, Hugging Face, GitHub, Reddit and Steam are searched through their public search services (with
 several phrasings), which returns real listings with their numbers (downloads, ratings, base model, stars, price);
