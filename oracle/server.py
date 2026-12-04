@@ -443,7 +443,7 @@ def make_handler(oracle, remote=False, lock=None):
                 web = None if web is None else bool(web)
                 attach = [str(x)[:20] for x in body.get("attachments", [])][:12]
                 oracle._conv = {"id": re.sub(r"[^\w-]", "", str(body.get("conv_id") or ""))[:64] or None,
-                                "private": bool(body.get("private"))}
+                                "private": bool(body.get("private")), "temporary": bool(body.get("temporary"))}
             except Exception:
                 return self._send(400, b'{"error":"bad request"}', "application/json")
             if self.path == "/api/stream":

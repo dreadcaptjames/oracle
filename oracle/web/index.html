@@ -402,7 +402,11 @@ a.cite:hover{background:color-mix(in srgb,var(--accent) 28%,transparent)}
 #privtoggle{background:none;border:1px solid var(--line);border-radius:2rem;padding:.1rem .6rem;color:var(--dim);font:.74rem var(--sans);margin-left:.35rem}
 #privtoggle[aria-pressed=true]{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
 #fullbar{display:flex;gap:.7rem;align-items:center;justify-content:space-between;margin:0 0 .5rem;padding:.55rem .8rem;border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);border-radius:.8rem;background:color-mix(in srgb,var(--accent) 8%,transparent);font:.8rem/1.35 var(--sans);color:var(--ink)}
-#fullbar[hidden]{display:none}#fullbar .btn{white-space:nowrap;flex-shrink:0}
+#fullbar[hidden]{display:none}
+#tempbar{margin:0 0 .5rem;padding:.5rem .8rem;border:1px dashed color-mix(in srgb,var(--accent2) 60%,transparent);border-radius:.8rem;font:.78rem/1.4 var(--sans);color:var(--dim)}
+#tempbar[hidden]{display:none}#tempbar b{color:var(--ink);font-weight:600}
+#tempBtn[aria-pressed=true]{color:var(--accent)}
+body.temp #privtoggle{display:none}#fullbar .btn{white-space:nowrap;flex-shrink:0}
 #webtoggle[aria-pressed=true]{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
 .under .left{display:flex;flex-wrap:wrap;gap:.35rem .7rem;align-items:center;min-width:0}
 
@@ -665,6 +669,7 @@ body.code #q::placeholder{color:var(--accent2)}
       <circle cx="50" cy="44.5" r="12" fill="var(--accent)"/></svg><b>ORACLE</b></div>
     <div class="status" id="status" title=""><span class="dot" id="dot"></span><span id="stext">connecting…</span></div>
     <button class="iconbtn" id="codeBtn" aria-pressed="false" aria-label="Code workspace" title="Code: work on a project (GitHub repo or folder)">&lt;/&gt;</button>
+    <button class="iconbtn" id="tempBtn" aria-pressed="false" aria-label="Temporary conversation" title="Temporary conversation: not saved, not remembered">⏳</button>
     <button class="iconbtn newconv" id="newTop" aria-label="New conversation" title="New conversation (Ctrl+Shift+O)">✎</button>
     <button class="iconbtn" id="openSettings" aria-label="Appearance" title="Appearance">⚙</button>
   </header>
@@ -687,6 +692,7 @@ body.code #q::placeholder{color:var(--accent2)}
 
   <footer class="composer"><div class="col">
     <div id="awaken" role="status" aria-live="polite"><span id="awtext"></span><div class="track indef" id="awtrack"><i id="awbar"></i></div></div>
+    <div id="tempbar" role="status" hidden>⏳ <b>Temporary conversation</b>: it isn't saved to your history and isn't remembered in other conversations. It's gone when you start a new one or close ORACLE.</div>
     <div id="fullbar" role="status" hidden><span id="fulltext"></span><button type="button" class="btn" id="carryover">Continue in a new conversation →</button></div>
     <div id="replying" role="status"><span>↪ Replying to</span><b id="replyq"></b><button type="button" id="replyx" aria-label="Stop replying to this answer">✕</button></div>
     <div id="chips" aria-label="Attachments"></div>
@@ -1957,7 +1963,7 @@ async function ask(text,opts){opts=opts||{};
     let i;while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);handle(blk)}}};
   try{await pump(await fetch('/api/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
    body:JSON.stringify({question:sl?sl.rest:question,web:force==='noweb'?false:force==='search'?true:S.web!=='off',effort:opts.effort||S.effort,direction:opts.direction||null,force,attachments:attMeta.map(a=>a.id),
-    history:conv.turns.map(slim),reply_to:replying,conv_id:conv.id,private:!!conv.private,image_mode:S.imageStudio==='on'?'plan':null})}))}
+    history:conv.turns.map(slim),reply_to:replying,conv_id:conv.id,private:!!conv.private||!!conv.temp,temporary:!!conv.temp,image_mode:S.imageStudio==='on'?'plan':null})}))}
   catch(e){if(e.name==='AbortError'||!jobId)throw e}
   /* the connection dropped (phone switched apps, screen locked, signal blip): the question is still running on
      the computer, so reconnect when the page is back and carry on from the last update */
@@ -2152,6 +2158,7 @@ function storeConvs(list){ // keep within browser storage limits by dropping the
  localStorage.removeItem('oracle.history')})();
 const slim=t=>({question:t.question,answer:t.answer,raw:t.raw,format:t.format,solver:t.solver,meta:t.meta||{}});
 function persistConv(){if(!conv.turns.length)return;conv.updated=Date.now();
+ if(conv.temp){fullness();return}  /* temporary: never saved, never sent to the computer's memory */
  conv.title=conv.title||conv.turns[0].question||'Conversation';
  const list=loadConvs().filter(c=>c.id!==conv.id);list.unshift(conv);storeConvs(list.slice(0,150));renderConvs();syncConv(conv);fullness()}
 const syncTimers={};
@@ -2198,12 +2205,16 @@ function deleteConv(c){if(c.id===conv.id&&busy)return toast('Stop or wait for th
  if(!confirm('Delete "'+(c.title||'Conversation').slice(0,80)+'"? This cannot be undone.'))return;jpost('/api/convs/delete',{id:c.id}).catch(()=>{});
  storeConvs(loadConvs().filter(x=>x.id!==c.id));
  if(c.id===conv.id)startNew();else renderConvs();toast('Conversation deleted')}
-function openConv(c){if(busy)return toast('Stop or wait for the current answer first');
+function openConv(c){if(busy)return toast('Stop or wait for the current answer first');setTimeout(tempUI,0);
  conv=c;clearReply();feed.innerHTML='';placeholder();
  c.turns.forEach((t,i)=>{const d=newCard(t.question,t.meta&&t.meta.attachments);if(i)d.classList.add('followup');fill(d,t);feed.append(d)});
  document.body.classList.toggle('asked',c.turns.length>0);renderConvs();toBottom(true);q.focus()}
+function tempUI(){const on=!!conv.temp;document.body.classList.toggle('temp',on);$('#tempbar').hidden=!on;
+ $('#tempBtn').setAttribute('aria-pressed',on);$('#tempBtn').title=on?'Leave the temporary conversation':'Temporary conversation: not saved, not remembered'}
+$('#tempBtn').onclick=()=>{if(busy)return toast('Stop or wait for the current answer first');
+ const wasTemp=!!conv.temp;startNew();if(!wasTemp){conv.temp=true;tempUI();toast('Temporary conversation: not saved or remembered')}};
 function startNew(){if(busy)return toast('Stop or wait for the current answer first');
- conv=newConv();clearReply();feed.innerHTML='';placeholder();document.body.classList.remove('asked');closePanels();renderConvs();q.focus()}
+ conv=newConv();setTimeout(tempUI,0);clearReply();feed.innerHTML='';placeholder();document.body.classList.remove('asked');closePanels();renderConvs();q.focus()}
 function setReply(i,card){replyTo=i;document.querySelectorAll('.card.replied').forEach(c=>c.classList.remove('replied'));
  if(card)card.classList.add('replied');$('#replyq').textContent=conv.turns[i].question||'(attachments)';$('#replying').classList.add('on');q.focus()}
 function clearReply(){replyTo=null;$('#replying').classList.remove('on');document.querySelectorAll('.card.replied').forEach(c=>c.classList.remove('replied'))}

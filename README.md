@@ -656,3 +656,7 @@ sent only for that command, never stored); without git, the commit is built thro
 this computer get a local commit. **Issues** lists a repository's open issues: pick one to start a task from it,
 and the pull request says "Closes #n". Your GitHub token needs read and write access to the repository's
 contents and pull requests (and read access to issues).
+
+**Temporary conversations:** the ⏳ button in the top bar starts a conversation that isn't saved to your history,
+isn't copied to the computer's memory, and doesn't draw on your library or other conversations. It's gone when
+you start a new conversation, open another one, or close ORACLE; press ⏳ again to leave it.

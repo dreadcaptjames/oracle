@@ -70,3 +70,12 @@ def test_recall_injected_into_chat(home, monkeypatch):
     o._conv = {"id": "new"}
     text, srcs, note = o._recall("when do I plant the tomatoes after frost?")
     assert "mid-May" in text and "Garden" in note
+
+
+def test_temporary_conversations_dont_use_memory(home):
+    from oracle.core import Oracle
+    library.save_conversation("old", "Garden", [T("When should I plant tomatoes?", "Plant tomatoes after the last "
+                                                  "frost, around mid-May in your area.")])
+    o = Oracle.__new__(Oracle)
+    o._conv = {"id": "tmp", "temporary": True}
+    assert o._recall("when do I plant the tomatoes after frost?", force=True) == ("", [], None)
