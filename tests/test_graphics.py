@@ -55,7 +55,8 @@ def test_headline_fills_its_box():
 def test_every_style_renders(busy_right, tmp_path, style):
     out = tmp_path / f"{style}.png"
     used = graphics.render(busy_right, {"format": "youtube", "headline": "Never Do This", "emphasis": "never",
-                                        "subtext": "part two", "badge": "new", "style": style}, out)
+                                        "subtext": "part two", "badge": "new", "style": style,
+                                        "layout": "classic"}, out)
     im = Image.open(out)
     assert im.size == (1280, 720) and used["position"] == "left"
     left, right = im.crop((60, 100, 600, 600)), Image.open(busy_right).resize((1280, 720)).crop((60, 100, 600, 600))

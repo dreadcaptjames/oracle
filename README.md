@@ -605,3 +605,16 @@ only on 127.0.0.1, stops when ORACLE closes, and refreshes itself every two week
 Settings → Web search can turn it off or use a SearXNG you already run elsewhere. If it's unavailable, ORACLE
 uses DuckDuckGo (asked at most every 1.5 s, rested for 15 minutes after a human check) and then Wikipedia.
 Searches are remembered for an hour and pages for a day. No accounts or keys are needed.
+
+## Pro YouTube thumbnails (layered)
+
+YouTube thumbnails are built in layers, like a designer would in Photoshop: a colour-graded, sharpened,
+vignetted background; your saved logo top-left; a glowing red **LIVE** pill (for streams); banner tags with an
+emblem top-right (e.g. MAJOR ORDER); a huge slanted two-colour title with a heavy outline, worn grunge texture
+and shadow; an accent slash; and a subtitle pill with an icon (e.g. a planet + ALAIRT III). All lettering is
+drawn by ORACLE, so it's crisp and spelled right.
+
+Say it naturally: `Helldivers 2 live thumbnail, title "THE FINAL PUSH", subtitle "ALAIRT III", tag "MAJOR ORDER"`.
+**Logos:** attach a PNG (transparent background works best) and say "save this as the Helldivers 2 logo"; any
+thumbnail that mentions Helldivers 2 then uses it. **Aa edit text** changes the title, accent words, subtitle,
+corner tags and logo without repainting. Posters and covers keep the classic layout.

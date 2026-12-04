@@ -1198,14 +1198,17 @@ function fillImage(d,r){
  const gt=slot.querySelector('.gtext');if(gt)gt.onclick=()=>textPanel(d,r)}
 const GSTYLES=[['bold','Bold (classic thumbnail)'],['punch','Punchy yellow'],['boxed','Boxed highlight'],['clean','Clean & modern'],
  ['comic','Comic / fun'],['gaming','Gaming / tech (neon)'],['horror','Horror'],['elegant','Elegant serif'],['script','Retro script'],['marker','Hand-written marker']];
+let LOGOS=null;fetch('/api/logos').then(x=>x.json()).then(o=>LOGOS=o.logos||[]).catch(()=>LOGOS=[]);
 function textPanel(d,r){
  const old=d.querySelector('.gpanel');if(old){old.remove();return}
  const g=r.meta.graphic,box=document.createElement('div');box.className='studio gpanel';
  const opt=(list,v)=>list.map(([k,n])=>`<option value="${k}"${k===v?' selected':''}>${n}</option>`).join('');
  box.innerHTML=`<label>Headline<input data-k="headline" value="${esc(g.headline||'')}"></label>
-  <div class="row"><label>Accent word<input data-k="emphasis" value="${esc(g.emphasis||'')}"></label>
-   <label>Second line<input data-k="subtext" value="${esc(g.subtext||'')}"></label>
-   <label>Badge<input data-k="badge" value="${esc(g.badge||'')}" placeholder="NEW, PART 2…"></label></div>
+  <div class="row"><label>Accent word${g.layout==='pro'?'s':''}<input data-k="emphasis" value="${esc(g.emphasis||'')}"></label>
+   <label>${g.layout==='pro'?'Subtitle pill':'Second line'}<input data-k="subtext" value="${esc(g.subtext||'')}"></label>
+   ${g.layout==='pro'?`<label>Corner tags<input data-k="tags" value="${esc((g.badges||[]).map(b=>b.text||b).join(', ')||g.badge||'')}" placeholder="LIVE, MAJOR ORDER"></label>
+   <label>Logo<select data-k="logo"><option value="">None</option>${(LOGOS||[]).map(n=>`<option${n===g.logo?' selected':''}>${esc(n)}</option>`).join('')}</select></label>`
+   :`<label>Badge<input data-k="badge" value="${esc(g.badge||'')}" placeholder="NEW, PART 2…"></label>`}</div>
   <div class="row"><label>Look<select data-k="style">${g.theme?`<option value="theme" selected>Theme: ${esc(g.theme.name||g.theme.font)}</option>`:''}${opt(GSTYLES,g.theme?'':g.style)}</select></label>
    <label>Font<input data-k="font" list="fontlist" value="${esc((g.theme&&g.theme.font)||'')}" placeholder="any font name"></label>
    <label>Text colour<input data-k="fill" type="color" value="${/^#[0-9a-f]{6}$/i.test((g.theme||{}).fill||'')?g.theme.fill:'#ffffff'}"></label>
@@ -1220,7 +1223,8 @@ function textPanel(d,r){
  loadFonts();
  const f=k=>box.querySelector(`[data-k="${k}"]`);
  box.querySelector('.apply').onclick=async()=>{const spec=Object.assign({},g);
-  for(const k of ['headline','emphasis','subtext','badge','position'])spec[k]=f(k).value;spec.size=+f('size').value;spec.scrim=+f('scrim').value;
+  for(const k of ['headline','emphasis','subtext','badge','position'])if(f(k))spec[k]=f(k).value;spec.size=+f('size').value;spec.scrim=+f('scrim').value;
+  if(f('tags')){spec.badges=f('tags').value.split(',').map(t=>t.trim()).filter(Boolean).map(t=>({text:t}));delete spec.badge;spec.logo=f('logo').value||null}
   const look=f('style').value,font=f('font').value.trim(),fillC=f('fill').value,accC=f('accent').value;
   const touched=font!==((g.theme&&g.theme.font)||'')||f('fill').dataset.t||f('accent').dataset.t;
   if(look!=='theme'&&!touched){spec.style=look;delete spec.theme}

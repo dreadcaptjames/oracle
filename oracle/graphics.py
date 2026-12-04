@@ -286,9 +286,13 @@ def _scrim(img, position: str, strength: float):
 
 def render(background: Path, spec: dict, out: Path) -> dict:
     """Set the text on the background. spec: format, headline, emphasis, subtext, badge, style, position,
-    size (0.6–1.3), scrim (0–1), fill/accent overrides. Returns the spec as used."""
+    size (0.6–1.3), scrim (0–1), fill/accent overrides. Returns the spec as used.
+    YouTube thumbnails use the layered pro layout (thumbdesign) unless spec["layout"] == "classic"."""
     Image, ImageDraw, ImageFilter, ImageFont, _ = _pil()
     fmt = spec.get("format") if spec.get("format") in FORMATS else "youtube"
+    if fmt == "youtube" and spec.get("layout", "pro") == "pro":
+        from . import thumbdesign
+        return thumbdesign.render(background, spec, out)
     W, H = FORMATS[fmt][:2]
     style, fpath, fweight = resolve_style(spec)
     from .typefaces import make_font
@@ -502,20 +506,43 @@ def quoted_text(question: str) -> str | None:
     return m.group(1).strip(" '\"") if m else None
 
 
+def labelled(question: str) -> dict:
+    """Text the user labelled: title "…", subtitle "…", tag/badge/banner "…" (several allowed), and LIVE."""
+    q = question
+    grab = lambda pat: [next(g for g in m.groups() if g) for m in re.finditer(  # noqa: E731
+        pat + r"\s*(?:of|is|:|=)?\s*(?:\"([^\"]{1,80})\"|“([^”]{1,80})”|'([^']{1,80})')", q, re.I)]
+    out = {}
+    t = grab(r"\b(?:title|headline|main text|big text)")
+    if t:
+        out["headline"] = t[0]
+    st = grab(r"\b(?:subtitle|sub-?title|subtext|tagline|planet|location|map|level)")
+    if st:
+        out["subtext"] = st[0]
+    tags = grab(r"\b(?:tag|badge|banner|label|corner)")
+    if re.search(r"\b(live|livestream|live stream|streaming now|on air)\b", q, re.I):
+        tags = ["LIVE"] + [x for x in tags if x.upper() != "LIVE"]
+    if tags:
+        out["badges"] = [{"text": x} for x in tags]
+    return out
+
+
 PLAN_SYSTEM = """You are an expert thumbnail and graphic designer. Plan a graphic for the user's request.
 Rules for great thumbnails/graphics:
 - Headline: 1-5 words, punchy and curiosity-driving; never repeat the whole video title. If the user gave exact text,
   use it EXACTLY.
 - emphasis: the one most important word of the headline (it gets the accent colour), or "".
-- subtext: optional short second line (0-6 words) or "". badge: optional tiny label like "NEW", "PART 2", "FREE" or "".
+- subtext: optional short second line (0-6 words) or "" (on YouTube thumbnails it sits in a pill under the title:
+  a place, level, episode or mission name works well). badge: optional tiny label like "NEW", "PART 2", "FREE" or "".
+- badges: for YouTube thumbnails, 0-2 corner tags as a list, e.g. ["LIVE", "MAJOR ORDER"]: include "LIVE" only for a
+  stream; the other tag names the event/mode/episode. emphasis may be several words (they get the accent colour).
 - style: one of bold, punch, boxed, clean, comic, gaming, horror, elegant, script, marker — pick what suits the topic.
 - image_prompt: the picture only, NO text or letters in it. One clear subject (an expressive face or a hero object),
   bold colours, high contrast, simple uncluttered background, dramatic lighting. Place the subject on the
   subject_side third and leave the other side clean and empty for the text.
 - subject_side: "right" (text goes left) or "left" (text goes right), or "center" for posters/covers with text on top/bottom.
 Reply with JSON only:
-{"headline": "...", "emphasis": "...", "subtext": "...", "badge": "...", "style": "...", "image_prompt": "...",
- "subject_side": "right|left|center"}"""
+{"headline": "...", "emphasis": "...", "subtext": "...", "badge": "...", "badges": [], "style": "...",
+ "image_prompt": "...", "subject_side": "right|left|center"}"""
 
 
 def plan(question: str, llm=None, fmt: str | None = None) -> dict:
@@ -534,6 +561,8 @@ def plan(question: str, llm=None, fmt: str | None = None) -> dict:
                     spec[k] = data[k].strip()
             if data.get("style") in STYLES:
                 spec["style"] = data["style"]
+            if isinstance(data.get("badges"), list):
+                spec["badges"] = [{"text": str(b)[:24]} for b in data["badges"] if str(b).strip()][:2]
             side = data.get("subject_side")
             if side in ("left", "right"):
                 spec["position"] = "right" if side == "left" else "left"
@@ -542,6 +571,11 @@ def plan(question: str, llm=None, fmt: str | None = None) -> dict:
             pass
     if exact:
         spec["headline"] = exact  # the user's words, exactly
+    spec.update(labelled(question))  # title "…", subtitle "…", tag "…", LIVE: the user's words win
+    if fmt == "youtube":
+        spec["layout"] = "pro"
+        from . import logos
+        spec["logo"] = logos.match(question)
     from . import themes
     theme = themes.match_game(question)
     if theme is None and llm is not None:
@@ -549,6 +583,9 @@ def plan(question: str, llm=None, fmt: str | None = None) -> dict:
         theme = themes.design(question, llm, catalog_text())
     if theme:
         spec["theme"] = theme
+        if fmt == "youtube" and not spec.get("logo"):
+            from . import logos
+            spec["logo"] = logos.match(str(theme.get("name", "")))
     if not spec["headline"]:
         words = re.sub(r"^\s*(make|create|design|generate|give me|draw)\s+(me\s+)?(an?\s+)?", "", question, flags=re.I)
         words = re.sub(_GRAPHIC.pattern, "", words, flags=re.I)

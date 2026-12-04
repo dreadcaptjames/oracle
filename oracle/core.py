@@ -434,6 +434,17 @@ class Oracle:
         if images and re.search(r"\b(animate|bring (it|this|them) to life|make (it|this) (move|come alive)|"
                                 r"(turn|make) (it|this) into a (video|clip|animation)|video|clip)\b", q, re.I):
             return done(self._video(q, on_status, init_image=str(images[0]["path"])))
+        if images and re.search(r"\blogo\b", q, re.I):  # "save this as the Helldivers 2 logo"
+            from . import logos
+            try:
+                saved = logos.save_from_request(q, images[0]["path"])
+            except Exception:
+                saved = None
+            if saved:
+                name = saved.rsplit(".", 1)[0].replace("-", " ")
+                return done(Answer(f"Saved as the **{name}** logo. Thumbnails that mention {name} (or its game) will put "
+                                   "it in the top-left corner; you can also pick it under **Aa edit text**.", "logos", 0.95,
+                                   [], format="markdown", meta={"kind": "likely"}))
         from .graphics import wants_graphic
         if len(images) >= 2 and wants_graphic(q):  # several screenshots -> one combined shot -> lettering
             return done(self._graphic_from(q, [str(i["path"]) for i in images], on_status))

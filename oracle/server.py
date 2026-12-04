@@ -175,6 +175,9 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/clipboard":  # right-click Paste in the desktop window
                 from . import clipboard
                 return self._send(200, json.dumps({"text": clipboard.read_text()[:1_000_000]}).encode(), "application/json")
+            if self.path == "/api/logos":
+                from . import logos
+                return self._send(200, json.dumps({"logos": logos.listing()}).encode(), "application/json")
             if self.path == "/api/metasearch":
                 from . import metasearch
                 return self._send(200, json.dumps(metasearch.status()).encode(), "application/json")
