@@ -485,6 +485,43 @@ aside.on{transform:none}
 [data-motion=reduced] *, [data-motion=off] *{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.001s!important}
 [data-motion=off] .glow{display:none}
 @media (prefers-reduced-motion:reduce){html:not([data-motion=full]) *{animation:none!important;transition:none!important}}
+
+/* ---------------------------------------------------------------- ORACLE Code: the second column */
+#codepane{display:none;order:2;flex-direction:column;width:min(58vw,62rem);min-width:22rem;border-left:1px solid var(--line);background:var(--bg2);position:relative;font-family:var(--sans)}
+body.code #codepane{display:flex}
+body.is-remote .localonly{display:none}
+body.code .main{order:1}
+.cp-head{display:flex;align-items:center;gap:.5rem;padding:.6rem .8rem;border-bottom:1px solid var(--line);min-height:3.4rem}
+.cp-title{font:600 .78rem var(--sans);letter-spacing:.12em;color:var(--dim);white-space:nowrap}
+#cpWs{flex:1;min-width:0;background:var(--code-bg);color:var(--fg);border:1px solid var(--line);border-radius:.45rem;padding:.3rem .45rem;font:.82rem var(--sans)}
+.cp-tabs{margin:.5rem .8rem 0;flex-shrink:0}
+.cp-body{flex:1;min-height:0;display:flex;flex-direction:column;padding:.5rem .8rem .8rem}
+.cp-pane{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:.4rem}
+.cp-pane[hidden]{display:none}
+#cpFilter,#cpRepoQ,#cpLocal,#cpNew{background:var(--code-bg);color:var(--fg);border:1px solid var(--line);border-radius:.45rem;padding:.4rem .55rem;font:.82rem var(--sans);width:100%}
+#cpTree{font:.82rem/1.55 var(--mono,monospace);overflow:auto}
+#cpTree details>summary{cursor:pointer;list-style:none;padding:.05rem .3rem;border-radius:.3rem;color:var(--ink)}
+#cpTree details>summary::before{content:"▸ ";color:var(--dim)}#cpTree details[open]>summary::before{content:"▾ "}
+#cpTree .kids{padding-left:1rem}
+#cpTree .f{display:flex;gap:.5rem;padding:.05rem .3rem;border-radius:.3rem;cursor:pointer;color:var(--dim)}
+#cpTree .f:hover,#cpTree summary:hover{background:color-mix(in srgb,var(--accent2) 12%,transparent);color:var(--ink)}
+#cpTree .f.on{background:color-mix(in srgb,var(--accent) 16%,transparent);color:var(--ink)}
+#cpTree .f .sz{margin-left:auto;font-size:.7rem;color:var(--faint)}
+.cp-path{font:.75rem var(--mono,monospace);color:var(--dim);overflow-wrap:anywhere}
+.cp-code{flex:1;margin:0;overflow:auto;background:var(--code-bg);border:1px solid var(--line);border-radius:.6rem;padding:.6rem 0;font:.8rem/1.5 var(--mono,monospace);counter-reset:ln}
+.cp-code .ln{display:block;padding:0 .8rem 0 3.6rem;position:relative;white-space:pre}
+.cp-code .ln::before{counter-increment:ln;content:counter(ln);position:absolute;left:0;width:2.8rem;text-align:right;color:var(--faint);user-select:none}
+#cpOpen{position:absolute;inset:0;z-index:5;background:color-mix(in srgb,var(--bg) 70%,transparent);display:flex;align-items:flex-start;justify-content:center;padding:3.6rem .8rem 1rem}
+#cpOpen[hidden]{display:none}
+.cp-dlg{width:100%;max-width:40rem;max-height:100%;display:flex;flex-direction:column;gap:.6rem;background:var(--card-solid,var(--bg2));border:1px solid var(--line);border-radius:.9rem;padding:.8rem;box-shadow:0 1rem 3rem rgba(0,0,0,.4)}
+.cp-dlg>div{display:flex;flex-direction:column;gap:.5rem;min-height:0}.cp-dlg>div[hidden]{display:none}
+.cp-list{overflow:auto;max-height:55vh;display:grid;gap:.3rem}
+.cp-list button{text-align:left;background:none;border:1px solid var(--line);border-radius:.55rem;padding:.45rem .6rem;color:var(--ink);font:.82rem var(--sans)}
+.cp-list button:hover{border-color:var(--accent)}.cp-list button small{display:block;color:var(--dim);font-size:.72rem}
+#codeBtn[aria-pressed=true]{color:var(--accent)}
+@media (max-width:820px){
+ body.code #codepane{position:fixed;inset:0;z-index:30;width:100%;min-width:0;border-left:none}
+}
 </style>
 </head>
 <body>
@@ -573,6 +610,23 @@ aside.on{transform:none}
 </section>
 
 <div class="app">
+ <section id="codepane" aria-label="Code workspace">
+  <div class="cp-head"><span class="cp-title">&lt;/&gt; Code</span><select id="cpWs" aria-label="Project"></select>
+   <button class="btn" id="cpOpenBtn">+ Open</button><button class="iconbtn" id="cpClose" aria-label="Close the code column" title="Close">✕</button></div>
+  <div class="seg cp-tabs" role="tablist"><button data-t="files" aria-pressed="true">Files</button><button data-t="viewer">Viewer</button><button data-t="changes">Changes</button><button data-t="run">Run</button></div>
+  <div class="cp-body">
+   <div class="cp-pane" data-p="files"><input id="cpFilter" placeholder="Filter files…" aria-label="Filter files"><div id="cpTree"><p class="hint">Open a project to start: one of your GitHub repositories, a folder on this computer, or a new project.</p></div></div>
+   <div class="cp-pane" data-p="viewer" hidden><div class="cp-path" id="cpPath"></div><pre id="cpView" class="cp-code"></pre></div>
+   <div class="cp-pane" data-p="changes" hidden><p class="hint">The coding agent's changes will appear here, file by file, to keep or undo (coming next).</p></div>
+   <div class="cp-pane" data-p="run" hidden><p class="hint">Commands the agent runs (tests, builds) and their output will appear here (coming next).</p></div>
+  </div>
+  <div id="cpOpen" hidden><div class="cp-dlg">
+   <div class="seg cp-otabs"><button data-o="gh" aria-pressed="true">GitHub</button><button data-o="local" class="localonly">Folder</button><button data-o="new">New project</button><button class="iconbtn" id="cpOpenX" aria-label="Close">✕</button></div>
+   <div data-op="gh"><input id="cpRepoQ" placeholder="Search your repositories…"><div id="cpRepos" class="cp-list"><p class="hint">Loading…</p></div></div>
+   <div data-op="local" hidden><p class="hint">A folder on this computer, e.g. /home/you/projects/game or C:\Users\you\code\site</p><div class="addrow"><input id="cpLocal" placeholder="Full folder path"><button class="btn" id="cpLocalGo">Open</button></div></div>
+   <div data-op="new" hidden><div class="addrow"><input id="cpNew" placeholder="Project name"><button class="btn" id="cpNewGo">Create</button></div></div>
+   <p class="hint" id="cpOpenMsg"></p></div></div>
+ </section>
  <div class="main">
   <header class="bar">
     <button class="iconbtn" id="openSide" aria-label="Past questions" title="Past questions">☰</button>
@@ -580,6 +634,7 @@ aside.on{transform:none}
       <path d="M20 80 H38 V72 A30 30 0 1 1 62 72 V80 H80" fill="none" stroke="var(--accent2)" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
       <circle cx="50" cy="44.5" r="12" fill="var(--accent)"/></svg><b>ORACLE</b></div>
     <div class="status" id="status" title=""><span class="dot" id="dot"></span><span id="stext">connecting…</span></div>
+    <button class="iconbtn" id="codeBtn" aria-pressed="false" aria-label="Code workspace" title="Code: work on a project (GitHub repo or folder)">&lt;/&gt;</button>
     <button class="iconbtn newconv" id="newTop" aria-label="New conversation" title="New conversation (Ctrl+Shift+O)">✎</button>
     <button class="iconbtn" id="openSettings" aria-label="Appearance" title="Appearance">⚙</button>
   </header>
@@ -1912,6 +1967,54 @@ setTimeout(async()=>{let j=null;try{j=JSON.parse(sessionStorage.getItem('oracle.
  if(final){if(thought&&final.kind==='likely'&&!(final.reasoning||[]).length)final.reasoning=[thought];fill(d,final);if(final.kind!=='stopped')save(final)}
  else d.remove();
  document.body.classList.remove('thinking');setBusy(false);toBottom()},1500);
+
+
+/* =========================================================== ORACLE Code: the second column */
+const CP={ws:localStorage.getItem('oracle.code.ws')||'',tree:null,file:null};
+function codeMode(on){document.body.classList.toggle('code',on);$('#codeBtn').setAttribute('aria-pressed',on);localStorage.setItem('oracle.code',on?'1':'');if(on)cpLoadWs()}
+$('#codeBtn').onclick=()=>codeMode(!document.body.classList.contains('code'));$('#cpClose').onclick=()=>codeMode(false);
+$$('.cp-tabs button').forEach(b=>b.onclick=()=>cpTab(b.dataset.t));
+function cpTab(t){$$('.cp-tabs button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.t===t));$$('.cp-pane').forEach(p=>p.hidden=p.dataset.p!==t)}
+async function cpLoadWs(){let o;try{o=await fetch('/api/code/workspaces').then(x=>x.json())}catch(e){return}
+ const sel=$('#cpWs');const list=o.workspaces||[];
+ sel.innerHTML=list.length?list.map(w=>`<option value="${esc(w.id)}"${w.id===CP.ws?' selected':''}>${esc(w.name)}${w.kind==='github'?' · '+esc(w.branch||''):w.kind==='local'?' · folder':' · new'}${w.exists?'':' (missing)'}</option>`).join(''):'<option value="">No project open</option>';
+ if(!list.some(w=>w.id===CP.ws))CP.ws=list.length?list[0].id:'';
+ sel.value=CP.ws;if(CP.ws)cpLoadTree();else{$('#cpTree').innerHTML='<p class="hint">Open a project to start: one of your GitHub repositories, a folder on this computer, or a new project.</p>'}}
+$('#cpWs').onchange=e=>{$('#cpFilter').value='';CP.ws=e.target.value;localStorage.setItem('oracle.code.ws',CP.ws);CP.file=null;$('#cpView').innerHTML='';$('#cpPath').textContent='';cpLoadTree()};
+async function cpLoadTree(){const box=$('#cpTree');box.innerHTML='<p class="hint">Loading files…</p>';
+ try{const r=await fetch('/api/code/tree?ws='+encodeURIComponent(CP.ws));const o=await r.json();if(!r.ok)throw new Error(o.error);CP.tree=o;cpRenderTree()}
+ catch(e){box.innerHTML=`<p class="hint">${esc(e.message)}</p>`}}
+const fmtSize=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';
+function cpRenderTree(){const box=$('#cpTree'),q=$('#cpFilter').value.trim().toLowerCase();if(!CP.tree)return;
+ const files=CP.tree.files.filter(f=>!q||f.path.toLowerCase().includes(q));
+ if(!files.length){box.innerHTML='<p class="hint">'+(q?'No files match.':'This project is empty.')+'</p>';return}
+ const root={d:{},f:[]};for(const f of files){const parts=f.path.split('/');let n=root;for(const p of parts.slice(0,-1))n=n.d[p]=n.d[p]||{d:{},f:[]};n.f.push(f)}
+ const draw=(n,prefix,depth)=>Object.keys(n.d).sort().map(k=>`<details${q||depth<1?' open':''}><summary>${esc(k)}</summary><div class="kids">${draw(n.d[k],prefix+k+'/',depth+1)}</div></details>`).join('')+
+  n.f.map(f=>`<div class="f${CP.file===f.path?' on':''}" data-p="${esc(f.path)}" title="${esc(f.path)}"><span>${esc(f.path.split('/').pop())}</span><span class="sz">${fmtSize(f.size)}</span></div>`).join('');
+ box.innerHTML=draw(root,'',0)+(CP.tree.truncated?'<p class="hint">Showing the first 5,000 files.</p>':'');
+ box.querySelectorAll('.f').forEach(el=>el.onclick=()=>cpOpenFile(el.dataset.p))}
+$('#cpFilter').oninput=cpRenderTree;
+async function cpOpenFile(path){CP.file=path;cpRenderTree();cpTab('viewer');$('#cpPath').textContent=path;const v=$('#cpView');v.textContent='Loading…';
+ try{const r=await fetch(`/api/code/file?ws=${encodeURIComponent(CP.ws)}&path=${encodeURIComponent(path)}`);const o=await r.json();if(!r.ok)throw new Error(o.error);
+  if(o.binary){v.textContent='(a binary file: not shown)';return}if(o.too_big){v.textContent='(too big to show: '+fmtSize(o.size)+')';return}
+  v.innerHTML=hl(o.text,o.lang||'').split('\n').map(l=>`<span class="ln">${l||' '}</span>`).join('')}
+ catch(e){v.textContent=e.message}}
+/* opening projects */
+$('#cpOpenBtn').onclick=()=>{$('#cpOpen').hidden=false;cpOTab('gh')};$('#cpOpenX').onclick=()=>$('#cpOpen').hidden=true;
+$$('.cp-otabs [data-o]').forEach(b=>b.onclick=()=>cpOTab(b.dataset.o));
+let REPOS=null;
+function cpOTab(t){$$('.cp-otabs [data-o]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.o===t));$$('.cp-dlg [data-op]').forEach(p=>p.hidden=p.dataset.op!==t);$('#cpOpenMsg').textContent='';
+ if(t==='gh'&&!REPOS)fetch('/api/code/repos').then(async x=>{const o=await x.json();if(!x.ok)throw new Error(o.error);REPOS=o.repos;cpRenderRepos()}).catch(e=>$('#cpRepos').innerHTML=`<p class="hint">${esc(e.message)}</p>`)}
+function cpRenderRepos(){const q=$('#cpRepoQ').value.trim().toLowerCase();const list=(REPOS||[]).filter(r=>!q||r.full_name.toLowerCase().includes(q)||(r.description||'').toLowerCase().includes(q));
+ $('#cpRepos').innerHTML=list.length?list.slice(0,200).map(r=>`<button data-r="${esc(r.full_name)}">${r.private?'🔒 ':''}${esc(r.full_name)}<small>${esc([r.language,r.description].filter(Boolean).join(' · ')||'')}</small></button>`).join(''):'<p class="hint">No repositories match.</p>';
+ $('#cpRepos').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>cpOpenProject('/api/code/open',{repo:b.dataset.r},'Downloading '+b.dataset.r+'…'))}
+$('#cpRepoQ').oninput=cpRenderRepos;
+$('#cpLocalGo').onclick=()=>cpOpenProject('/api/code/open-local',{path:$('#cpLocal').value.trim()},'Opening the folder…');
+$('#cpNewGo').onclick=()=>cpOpenProject('/api/code/new',{name:$('#cpNew').value.trim()},'Creating the project…');
+async function cpOpenProject(url,body,msg){$('#cpOpenMsg').textContent=msg;$('#cpFilter').value='';
+ try{const w=await jpost(url,body);CP.ws=w.id;localStorage.setItem('oracle.code.ws',CP.ws);$('#cpOpen').hidden=true;cpTab('files');await cpLoadWs();toast('Opened '+w.name)}
+ catch(e){$('#cpOpenMsg').textContent=e.message}}
+if(localStorage.getItem('oracle.code'))codeMode(true);
 
 /* =========================================================== conversations */
 const CKEY='oracle.conversations';

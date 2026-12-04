@@ -191,6 +191,8 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/clipboard":  # right-click Paste in the desktop window
                 from . import clipboard
                 return self._send(200, json.dumps({"text": clipboard.read_text()[:1_000_000]}).encode(), "application/json")
+            if self.path.startswith("/api/code/"):
+                return self._code_get()
             if self.path == "/api/logos":
                 from . import logos
                 return self._send(200, json.dumps({"logos": logos.listing()}).encode(), "application/json")
@@ -280,6 +282,8 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/cancel":
                 n = jobs.cancel()
                 return self._send(200, json.dumps({"stopped": n}).encode(), "application/json")
+            if self.path.startswith("/api/code/"):
+                return self._code_post()
             if self.path in DETACHED:  # long jobs from buttons: keep running if the page looks away
                 return self._detached()
             jobs.begin()
@@ -1125,6 +1129,53 @@ def make_handler(oracle, remote=False, lock=None):
                     return self._send(404, b"not found", "text/plain")
             except ValueError as e:
                 return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+            return self._send(200, json.dumps(out).encode(), "application/json")
+
+        def _code_get(self):
+            from urllib.parse import parse_qs, urlsplit
+            from . import codespace as cs
+            u = urlsplit(self.path)
+            qs = {k: v[0] for k, v in parse_qs(u.query).items()}
+            try:
+                if u.path == "/api/code/workspaces":
+                    out = {"workspaces": cs.workspaces(), "git": bool(cs.git())}
+                elif u.path == "/api/code/repos":
+                    out = {"repos": cs.github_repos()}
+                elif u.path == "/api/code/tree":
+                    out = cs.tree(qs.get("ws", ""))
+                elif u.path == "/api/code/file":
+                    out = cs.read(qs.get("ws", ""), qs.get("path", ""))
+                else:
+                    return self._send(404, b"not found", "text/plain")
+            except cs.CodeError as e:
+                return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+            except Exception as e:
+                return self._send(502, json.dumps({"error": str(e)[:300]}).encode(), "application/json")
+            return self._send(200, json.dumps(out).encode(), "application/json")
+
+        def _code_post(self):
+            from . import codespace as cs
+            if not self._same_origin():
+                return self._send(403, b'{"error":"refused"}', "application/json")
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(min(n, 100_000)) or b"{}")
+                if self.path == "/api/code/open":
+                    with lock:
+                        out = cs.open_github(str(body.get("repo", "")), body.get("branch") or None)
+                elif self.path == "/api/code/open-local":
+                    out = cs.open_local(str(body.get("path", "")))
+                elif self.path == "/api/code/new":
+                    out = cs.new_project(str(body.get("name", "")))
+                elif self.path == "/api/code/close":
+                    cs.close(str(body.get("id", "")), bool(body.get("delete")))
+                    out = {"ok": True}
+                else:
+                    return self._send(404, b"not found", "text/plain")
+            except cs.CodeError as e:
+                return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+            except Exception as e:
+                return self._send(502, json.dumps({"error": str(e)[:300]}).encode(), "application/json")
             return self._send(200, json.dumps(out).encode(), "application/json")
 
         def _detached(self):
