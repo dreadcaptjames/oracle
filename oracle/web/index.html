@@ -511,6 +511,14 @@ body.code .main{order:1}
 .cp-code{flex:1;margin:0;overflow:auto;background:var(--code-bg);border:1px solid var(--line);border-radius:.6rem;padding:.6rem 0;font:.8rem/1.5 var(--mono,monospace);counter-reset:ln}
 .cp-code .ln{display:block;padding:0 .8rem 0 3.6rem;position:relative;white-space:pre}
 .cp-code .ln::before{counter-increment:ln;content:counter(ln);position:absolute;left:0;width:2.8rem;text-align:right;color:var(--faint);user-select:none}
+#cpIssues{position:absolute;inset:0;z-index:5;background:color-mix(in srgb,var(--bg) 70%,transparent);display:flex;align-items:flex-start;justify-content:center;padding:3.6rem .8rem 1rem}
+#cpIssues[hidden]{display:none}
+#cpShip .ship{border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);border-radius:.7rem;padding:.7rem;margin-bottom:.7rem;display:grid;gap:.45rem;font:.8rem var(--sans)}
+#cpShip .ship input[type=text],#cpShip .ship textarea{background:var(--code-bg);color:var(--fg);border:1px solid var(--line);border-radius:.45rem;padding:.35rem .5rem;font:.8rem var(--sans);width:100%}
+#cpShip .ship textarea{min-height:3.6rem;resize:vertical}
+#cpShip .ship .files{max-height:7rem;overflow:auto;font:.74rem var(--mono,monospace);color:var(--dim)}
+#cpShip .ship .row{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center}
+#cpShip .ok{color:#3fb950}
 #cpOpen{position:absolute;inset:0;z-index:5;background:color-mix(in srgb,var(--bg) 70%,transparent);display:flex;align-items:flex-start;justify-content:center;padding:3.6rem .8rem 1rem}
 #cpOpen[hidden]{display:none}
 .cp-dlg{width:100%;max-width:40rem;max-height:100%;display:flex;flex-direction:column;gap:.6rem;background:var(--card-solid,var(--bg2));border:1px solid var(--line);border-radius:.9rem;padding:.8rem;box-shadow:0 1rem 3rem rgba(0,0,0,.4)}
@@ -633,14 +641,15 @@ body.code #q::placeholder{color:var(--accent2)}
 <div class="app">
  <section id="codepane" aria-label="Code workspace">
   <div class="cp-head"><span class="cp-title">&lt;/&gt; Code</span><select id="cpWs" aria-label="Project"></select>
-   <button class="btn" id="cpOpenBtn">+ Open</button><button class="iconbtn" id="cpClose" aria-label="Close the code column" title="Close">✕</button></div>
+   <button class="btn" id="cpIssuesBtn" hidden title="Start a task from one of this repository's GitHub issues">Issues</button><button class="btn" id="cpOpenBtn">+ Open</button><button class="iconbtn" id="cpClose" aria-label="Close the code column" title="Close">✕</button></div>
   <div class="seg cp-tabs" role="tablist"><button data-t="files" aria-pressed="true">Files</button><button data-t="viewer">Viewer</button><button data-t="changes">Changes</button><button data-t="run">Run</button></div>
   <div class="cp-body">
    <div class="cp-pane" data-p="files"><input id="cpFilter" placeholder="Filter files…" aria-label="Filter files"><div id="cpTree"><p class="hint">Open a project to start: one of your GitHub repositories, a folder on this computer, or a new project.</p></div></div>
    <div class="cp-pane" data-p="viewer" hidden><div class="cp-path" id="cpPath"></div><pre id="cpView" class="cp-code"></pre></div>
-   <div class="cp-pane" data-p="changes" hidden><div id="cpChanges"><p class="hint">Files the coding agent changes appear here, to keep or undo.</p></div></div>
+   <div class="cp-pane" data-p="changes" hidden><div id="cpShip"></div><div id="cpChanges"><p class="hint">Files the coding agent changes appear here, to keep or undo.</p></div></div>
    <div class="cp-pane" data-p="run" hidden><label class="mrow" style="gap:.5rem;font:.8rem var(--sans)"><input type="checkbox" id="cpAuto"> <span>Let the agent run commands in this project without asking</span></label><div id="cpRuns"><p class="hint">Commands the agent runs (tests, builds) and their output appear here.</p></div></div>
   </div>
+  <div id="cpIssues" hidden><div class="cp-dlg"><div style="flex-direction:row;align-items:center"><b style="flex:1;font:600 .85rem var(--sans)">Open issues</b><button class="iconbtn" id="cpIssuesX" aria-label="Close">✕</button></div><div id="cpIssueList" class="cp-list"><p class="hint">Loading…</p></div></div></div>
   <div id="cpOpen" hidden><div class="cp-dlg">
    <div class="seg cp-otabs"><button data-o="gh" aria-pressed="true">GitHub</button><button data-o="local" class="localonly">Folder</button><button data-o="new">New project</button><button class="iconbtn" id="cpOpenX" aria-label="Close">✕</button></div>
    <div data-op="gh"><input id="cpRepoQ" placeholder="Search your repositories…"><div id="cpRepos" class="cp-list"><p class="hint">Loading…</p></div></div>
@@ -2068,7 +2077,7 @@ async function codeTask(task,opts){
   if(final.kind!=='stopped')save(final)}
  cpRefreshChanges();cpLoadRuns();if(CP.file)cpOpenFile(CP.file);cpLoadTree();
  document.body.classList.remove('thinking');setBusy(false);toBottom();q.focus()}
-async function cpRefreshChanges(){if(!CP.ws)return;const box=$('#cpChanges');let o;
+async function cpRefreshChanges(){if(!CP.ws)return;cpRefreshShip();const box=$('#cpChanges');let o;
  try{o=await fetch('/api/code/changes?ws='+encodeURIComponent(CP.ws)).then(x=>x.json())}catch(e){return}
  const list=(o.changes||[]).filter(c=>c.status!=='unchanged');
  const tab=$('.cp-tabs [data-t=changes]');tab.textContent=list.length?`Changes (${list.length})`:'Changes';
@@ -2087,6 +2096,46 @@ async function cpLoadRuns(){if(!CP.ws)return;let o;try{o=await fetch('/api/code/
  const r=(o.runs||[]).slice().reverse();
  $('#cpRuns').innerHTML=r.length?r.map(x=>`<details class="cp-run"><summary><span class="${x.code===0?'ok':'bad'}">${x.code===0?'✓':'✗ '+x.code}</span><span>${esc(x.command)}</span><span class="hint" style="margin-left:auto">${x.seconds}s</span></summary><pre>${esc(x.output||'(no output)')}</pre></details>`).join(''):'<p class="hint">Commands the agent runs (tests, builds) and their output appear here.</p>'}
 $('#cpAuto').onchange=e=>jpost('/api/code/settings',{ws:CP.ws,auto_run:e.target.checked}).then(()=>toast(e.target.checked?'The agent can run commands here without asking':'The agent will ask before running commands')).catch(err=>toast(err.message));
+
+/* step 3: shipping changes to GitHub, and issues as tasks */
+CP.issue=null;
+async function cpRefreshShip(){const box=$('#cpShip');if(!box||!CP.ws)return;let st;
+ try{const r=await fetch('/api/code/git?ws='+encodeURIComponent(CP.ws));st=await r.json();if(!r.ok)throw new Error(st.error)}catch(e){box.innerHTML='';return}
+ $('#cpIssuesBtn').hidden=st.kind!=='github';
+ if(!st.files.length){box.innerHTML=(CP.shipResult||'')+(st.kind==='github'&&!CP.shipResult?`<p class="hint">Nothing to commit: the project matches <b>${esc(st.branch||st.default_branch)}</b>.</p>`:'');return}
+ CP.shipResult='';
+ const gh=st.kind==='github',canCommit=gh||st.mode==='git';
+ if(!canCommit){box.innerHTML=`<p class="hint">${st.files.length} file(s) changed. This folder isn't a git repository, so there's nothing to commit to.</p>`;return}
+ box.innerHTML=`<div class="ship"><div class="row"><b>${st.files.length} file${st.files.length>1?'s':''} to commit</b>${gh?`<span class="hint">to <b>${esc(st.repo)}</b></span>`:`<span class="hint">on ${esc(st.branch||'')}</span>`}<button class="btn" id="shDraft" style="margin-left:auto">✨ Write it for me</button></div>
+  <div class="files">${st.files.map(f=>`${f.status==='added'?'+':f.status==='deleted'?'−':'~'} ${esc(f.path)}`).join('<br>')}</div>
+  ${gh?`<label>Branch<input type="text" id="shBranch" value="${esc(CP.shipBranch||'')}" placeholder="oracle/my-change"></label>`:''}
+  <label>Commit message<textarea id="shMsg" placeholder="What changed">${esc(CP.shipMsg||'')}</textarea></label>
+  ${gh?`<label class="row"><input type="checkbox" id="shPR" checked> Open a pull request</label>
+  <label>Pull request title<input type="text" id="shTitle" value="${esc(CP.shipTitle||'')}"></label>
+  <label>Description<textarea id="shBody">${esc(CP.shipBody||'')}</textarea></label>`:''}
+  <div class="row"><button class="btn" id="shGo">${gh?'Commit & push':'Commit'}</button><span class="hint" id="shMsgOut">${gh?'Goes to its own branch, never straight to '+esc(st.default_branch||'main')+'.':''}</span></div></div>`;
+ const v=id=>{const e=$('#'+id);return e?e.value:''};
+ ['shBranch','shMsg','shTitle','shBody'].forEach(id=>{const e=$('#'+id);if(e)e.oninput=()=>{CP[{shBranch:'shipBranch',shMsg:'shipMsg',shTitle:'shipTitle',shBody:'shipBody'}[id]]=e.value}});
+ $('#shDraft').onclick=async()=>{const b=$('#shDraft');b.disabled=true;b.textContent='Writing…';
+  try{const d=await jpost('/api/code/draft',{ws:CP.ws,issue:CP.issue});Object.assign(CP,{shipBranch:CP.shipBranch||d.branch,shipMsg:d.message,shipTitle:d.title,shipBody:d.body});cpRefreshShip()}
+  catch(e){toast(e.message);b.disabled=false;b.textContent='✨ Write it for me'}};
+ $('#shGo').onclick=async()=>{const b=$('#shGo'),out=$('#shMsgOut');if(!v('shMsg').trim()){out.textContent='Write a commit message (or ✨ Write it for me).';return}
+  if(gh&&!v('shBranch').trim()){out.textContent='Choose a branch name.';return}
+  b.disabled=true;out.textContent=gh?'Committing and pushing…':'Committing…';
+  try{const r=await jpost('/api/code/publish',{ws:CP.ws,branch:v('shBranch').trim(),message:v('shMsg'),pr:gh&&$('#shPR').checked,title:v('shTitle'),body:v('shBody')});
+   Object.assign(CP,{shipMsg:'',shipTitle:'',shipBody:'',issue:null});
+   box.innerHTML=CP.shipResult=`<div class="ship"><span class="ok">✓ Committed ${r.files} file${r.files>1?'s':''}${r.commit?' ('+esc(r.commit)+')':''}${r.branch?' to <b>'+esc(r.branch)+'</b>':''}.</span>
+    ${r.pr_url?`<a href="${esc(r.pr_url)}" target="_blank" rel="noopener">Pull request #${r.pr_number}${r.pr_note?' ('+esc(r.pr_note)+')':''} ↗</a>`:r.branch_url?`<a href="${esc(r.branch_url)}" target="_blank" rel="noopener">See the branch on GitHub ↗</a>`:''}
+    ${r.pr_error?`<span class="hint">The pull request couldn't be opened: ${esc(r.pr_error)}</span>`:''}</div>`;
+   cpRefreshChanges()}
+  catch(e){out.textContent=e.message;b.disabled=false}}}
+$('#cpIssuesBtn').onclick=async()=>{$('#cpIssues').hidden=false;const box=$('#cpIssueList');box.innerHTML='<p class="hint">Loading…</p>';
+ try{const r=await fetch('/api/code/issues?ws='+encodeURIComponent(CP.ws));const o=await r.json();if(!r.ok)throw new Error(o.error);
+  box.innerHTML=o.issues.length?o.issues.map((i,k)=>`<button data-k="${k}">#${i.number} ${esc(i.title)}<small>${esc((i.labels||[]).join(', ')||(i.body||'').slice(0,120))}</small></button>`).join(''):'<p class="hint">No open issues.</p>';
+  box.querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>{const i=o.issues[+b.dataset.k];CP.issue={number:i.number,title:i.title};$('#cpIssues').hidden=true;
+   q.value=`Fix issue #${i.number}: ${i.title}\n\n${i.body||''}`.trim();grow();setGo();q.focus();toast('Issue #'+i.number+' is ready: press Enter to start')})}
+ catch(e){box.innerHTML=`<p class="hint">${esc(e.message)}</p>`}};
+$('#cpIssuesX').onclick=()=>$('#cpIssues').hidden=true;
 if(localStorage.getItem('oracle.code'))codeMode(true);
 
 /* =========================================================== conversations */

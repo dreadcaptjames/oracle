@@ -1148,6 +1148,12 @@ def make_handler(oracle, remote=False, lock=None):
                 elif u.path == "/api/code/changes":
                     from . import codeagent
                     out = {"changes": codeagent.changes(qs.get("ws", ""))}
+                elif u.path == "/api/code/git":
+                    from . import codegit
+                    out = codegit.status(qs.get("ws", ""))
+                elif u.path == "/api/code/issues":
+                    from . import codegit
+                    out = {"issues": codegit.issues(qs.get("ws", ""))}
                 elif u.path == "/api/code/runs":
                     from . import codeagent
                     out = {"runs": codeagent.runs(qs.get("ws", "")), "settings": codeagent.settings(qs.get("ws", ""))}
@@ -1180,6 +1186,19 @@ def make_handler(oracle, remote=False, lock=None):
                 elif self.path == "/api/code/settings":
                     cs.get(str(body.get("ws", "")))
                     out = codeagent.set_settings(str(body.get("ws", "")), auto_run=bool(body.get("auto_run")))
+                elif self.path == "/api/code/draft":
+                    from . import codegit
+                    issue = body.get("issue") if isinstance(body.get("issue"), dict) else None
+                    with lock:
+                        llm = oracle.llm if oracle.llm is not None and oracle.llm.available() else None
+                        model = oracle.coding_model() if llm else None
+                        out = codegit.draft(str(body.get("ws", "")), llm, model, issue)
+                elif self.path == "/api/code/publish":
+                    from . import codegit
+                    with lock:
+                        out = codegit.publish(str(body.get("ws", "")), str(body.get("branch", "")),
+                                              str(body.get("message", "")), bool(body.get("pr", True)),
+                                              str(body.get("title", "")), str(body.get("body", "")))
                 elif self.path == "/api/code/open":
                     with lock:
                         out = cs.open_github(str(body.get("repo", "")), body.get("branch") or None)

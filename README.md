@@ -647,3 +647,12 @@ and the **Run** tab shows every command and its output. It can't read, write or 
 project or inside git's own files. Stop works at any step, and like every job it keeps running if a phone looks
 away. It uses the strongest coding model your computer can run (Qwen2.5-Coder: 32B on 24 GB graphics cards,
 14B on 12 GB, 7B otherwise).
+
+**Shipping to GitHub:** the top of the Changes tab lists the files to commit (build output and caches such as
+`__pycache__`, `node_modules` and `.pyc` are always left out). **✨ Write it for me** drafts the branch name,
+commit message and pull request from the diff; **Commit & push** commits to its own branch (never straight to
+the main branch) and can open a pull request. With git installed it's a normal commit and push (your token is
+sent only for that command, never stored); without git, the commit is built through GitHub's API. Folders on
+this computer get a local commit. **Issues** lists a repository's open issues: pick one to start a task from it,
+and the pull request says "Closes #n". Your GitHub token needs read and write access to the repository's
+contents and pull requests (and read access to issues).

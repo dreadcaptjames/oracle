@@ -171,8 +171,12 @@ def open_github(full_name: str, branch: str | None = None, progress=None) -> dic
                 t.write_bytes(z.read(m))
         (dest / ".oracle-base").write_text(json.dumps({"sha": base, "branch": branch}))
         mode = "api"
-    return _register(wid, kind="github", repo=full_name, branch=branch, path=str(dest), mode=mode, base=base,
-                     private=bool(info.get("private")), name=full_name)
+    w = _register(wid, kind="github", repo=full_name, branch=branch, path=str(dest), mode=mode, base=base,
+                  private=bool(info.get("private")), name=full_name)
+    if mode == "api":  # remember exactly what was downloaded, to spot changes later
+        from . import codegit
+        codegit.save_manifest(w, base, branch)
+    return w
 
 
 def open_local(path: str) -> dict:
