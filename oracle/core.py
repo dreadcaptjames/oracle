@@ -134,7 +134,21 @@ class Oracle:
     COMMANDS = ("image", "studio", "video", "slideshow", "animate", "edit", "song", "music", "thumbnail", "poster",
                 "cover", "design", "game", "code", "search", "noweb", "write", "lyrics", "research", "library")
 
-    def _graphic_from(self, question, images, on_status, fmt=None):
+    def _thumb(self, question, paths, on_status, fmt=None):
+        """A thumbnail/poster from attached pictures: a photo of the user (when they say "me") is cut out and put
+        in the middle; the other pictures become the background (combined into one shot if several)."""
+        from .solvers.graphic import GraphicSolver
+        from . import cutout
+        paths = [str(p) for p in paths]
+        subject = None
+        if cutout.wants_me(question) and paths:
+            subject = paths.pop(min(max(0, cutout.pick_subject(paths, on_status)), len(paths) - 1))
+        if len(paths) >= 2:
+            return self._graphic_from(question, paths, on_status, fmt, subject=subject)
+        return GraphicSolver(self.llm).solve(question, on_status=on_status, background=paths[0] if paths else None,
+                                             fmt=fmt, subject=subject)
+
+    def _graphic_from(self, question, images, on_status, fmt=None, subject=None):
         """Several screenshots/photos -> one new picture (combined for a thumbnail) -> lettering on top."""
         from pathlib import Path as _P
         from . import graphics, imagegen
@@ -149,7 +163,7 @@ class Oracle:
             return combined  # the combining step explained what went wrong
         bg = imagegen.images_dir() / _P(files[0]["file"]).name
         say("adding the lettering")
-        a = GraphicSolver(self.llm).solve(question, on_status=on_status, background=str(bg), fmt=fmt)
+        a = GraphicSolver(self.llm).solve(question, on_status=on_status, background=str(bg), fmt=fmt, subject=subject)
         a.reasoning = ["Step 1: combined your pictures into one new shot."] + list(combined.reasoning) + \
             ["Step 2: lettering."] + [r for r in a.reasoning if r != "Background: your picture"]
         a.meta["combined_from"] = [_P(str(p)).name for p in images]
@@ -279,8 +293,8 @@ class Oracle:
         if cmd in ("thumbnail", "poster", "cover"):
             from .solvers.graphic import GraphicSolver
             fmt = {"thumbnail": "youtube", "poster": "poster", "cover": "cover"}[cmd]
-            if len(images) >= 2:
-                return self._graphic_from(q, images, on_status, fmt)
+            if images:
+                return self._thumb(q, images, on_status, fmt)
             return GraphicSolver(self.llm).solve(q, on_status=on_status, background=images[0] if images else None, fmt=fmt)
         if self.llm is None:
             return None
@@ -446,8 +460,9 @@ class Oracle:
                                    "it in the top-left corner; you can also pick it under **Aa edit text**.", "logos", 0.95,
                                    [], format="markdown", meta={"kind": "likely"}))
         from .graphics import wants_graphic
-        if len(images) >= 2 and wants_graphic(q):  # several screenshots -> one combined shot -> lettering
-            return done(self._graphic_from(q, [str(i["path"]) for i in images], on_status))
+        if images and wants_graphic(q) and (len(images) >= 2 or __import__("oracle.cutout", fromlist=["x"]).wants_me(q)):
+            # several screenshots -> one combined shot; a photo of "me" -> cut out into the middle; then lettering
+            return done(self._thumb(q, [str(i["path"]) for i in images], on_status))
         if images and wants_graphic(q):  # "make a thumbnail from this photo"
             from .solvers.graphic import GraphicSolver
             return done(GraphicSolver(self.llm).solve(q, on_status=on_status, background=str(images[0]["path"])))

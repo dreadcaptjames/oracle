@@ -369,6 +369,11 @@ def render(background: Path, spec: dict, out: Path) -> dict:
     title_y = stripe_y - stripe_h - glyph_bottom + round(tsize * 0.06)
     img = cover_fit(Image.open(background).convert("RGB"), W, H)
     img = _finish(img, title_y + round(tsize * 0.3)).convert("RGBA")
+    if spec.get("subject"):  # the cut-out person, big in the middle, lit by the scene; the title goes over them
+        from . import cutout, imagegen
+        sp = imagegen.images_dir() / Path(str(spec["subject"])).name
+        if sp.is_file():
+            img = cutout.place(img, sp, spec.get("subject_side", "center"))
     # title + stripe + subtitle, centred at the bottom
     sw = min(W - round(W * 0.06), round(title.width * 0.92))
     stripe = _stripe(sw, stripe_h, stripe_c)

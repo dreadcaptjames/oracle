@@ -42,7 +42,7 @@ def test_screenshots_become_a_lettered_thumbnail(tmp_path, monkeypatch):
 def test_attachments_route_to_combined_thumbnail(tmp_path, monkeypatch):
     o = Oracle(use_llm=False, web=False)
     got = {}
-    monkeypatch.setattr(Oracle, "_graphic_from", lambda self, q, imgs, st, fmt=None: got.update(n=len(imgs)) or
+    monkeypatch.setattr(Oracle, "_graphic_from", lambda self, q, imgs, st, fmt=None, **k: got.update(n=len(imgs)) or
                         __import__("oracle.core", fromlist=["Answer"]).Answer("x", "graphic", .9, [], meta={}))
     items = [{"kind": "image", "path": Path(p), "name": Path(p).name, "id": str(i), "url": "u", "size": 1}
              for i, p in enumerate(shots(tmp_path, 2))]

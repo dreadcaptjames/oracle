@@ -14,10 +14,33 @@ class GraphicSolver:
     def __init__(self, llm=None):
         self.llm = llm
 
-    def solve(self, question, on_status=None, background=None, fmt=None, model_id=None) -> Answer:
+    def solve(self, question, on_status=None, background=None, fmt=None, model_id=None, subject=None) -> Answer:
+        """subject: a photo of the person to put in the thumbnail (cut out, optionally dressed in game gear)."""
         say = on_status or (lambda m: None)
         say("planning the layout and the words")
         spec = graphics.plan(question, self.llm, fmt)
+        subject_note = None
+        if subject:
+            from .. import cutout
+            photo = Path(subject)
+            gear = cutout.gear_of(question)
+            if gear:
+                try:
+                    say(f"dressing you in {gear}")
+                    photo = cutout.dress(photo, gear, (spec.get("theme") or {}).get("name", ""), on_status)
+                    subject_note = f"Dressed you in {gear} with the photo editor (same face), then cut you out."
+                except Exception as e:
+                    subject_note = f"Couldn't change the outfit ({e}); used your photo as it is."
+            try:
+                cut = cutout.cut(photo, on_status)
+                spec["subject"] = cut.name
+                spec["subject_side"] = "center"
+                spec["layout"] = "pro" if spec.get("format") == "youtube" else spec.get("layout")
+                spec["image_prompt"] = (spec.get("image_prompt", "") + ", epic wide background scene with no people in "
+                                        "the centre, room for a person in the middle")
+                subject_note = subject_note or "Cut you out of your photo and placed you in the middle."
+            except Exception as e:
+                subject_note = f"Couldn't cut you out of the photo ({e}); made the thumbnail without you."
         w, h, label, paint = graphics.FORMATS[spec["format"]]
         trace = [f"Format: {label}, {w}×{h}",
                  ("Planned by the language model" if spec["expanded"] else "Planned from your request")
@@ -44,6 +67,8 @@ class GraphicSolver:
             used = graphics.render(bg, spec, out)
         except Exception as e:
             return Answer(f"I couldn't make that graphic: {e}", "graphic", 0.0, trace, meta={"kind": "unknown"})
+        if subject_note:
+            trace.append(subject_note)
         trace.append(f"Text placed {used['position']} (the calmer side of the picture"
                      + (", clear of YouTube's timestamp corner" if used["format"] in ("youtube", "channel") else "") + ").")
         return self.answer(out, bg, used, trace)

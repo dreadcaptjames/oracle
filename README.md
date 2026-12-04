@@ -618,3 +618,10 @@ Say it naturally: `Helldivers 2 live thumbnail, title "THE FINAL PUSH", subtitle
 **Logos:** attach a PNG (transparent background works best) and say "save this as the Helldivers 2 logo"; any
 thumbnail that mentions Helldivers 2 then uses it. **Aa edit text** changes the title, accent words, subtitle,
 corner tags and logo without repainting. Posters and covers keep the classic layout.
+
+**You in the thumbnail:** attach a photo of yourself (plus screenshots for the background, if you like) and say
+"me", e.g. `Helldivers 2 live thumbnail of me in Helldiver armour, title "THE FINAL PUSH"`. ORACLE picks the
+photo with the biggest face as you, optionally dresses you in the gear with the photo editor (same face, beard,
+glasses and expression), cuts you out (rembg; ~170 MB model, downloaded once, runs on the processor), and places
+you big in the middle with a rim light in the scene's colours, a shadow and a colour match. The other pictures
+become the background (combined into one shot if there are several); with none, the background is painted.
