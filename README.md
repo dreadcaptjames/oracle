@@ -625,3 +625,10 @@ photo with the biggest face as you, optionally dresses you in the gear with the 
 glasses and expression), cuts you out (rembg; ~170 MB model, downloaded once, runs on the processor), and places
 you big in the middle with a rim light in the scene's colours, a shadow and a colour match. The other pictures
 become the background (combined into one shot if there are several); with none, the background is painted.
+
+**Epic backgrounds:** a thumbnail's background is game key art made of two contrasting scenes, e.g.
+`… a burning jungle battle on the left and an Illuminate invasion on the right` (or the planner picks two from
+the game's world). Each side is painted as its own scene, in warm fire light on the left and cold purple light on
+the right, then the two are blended through the middle (your cut-out covers the seam; without one, a light
+repaint pass joins them). The best installed picture model is used (FLUX dev, then Qwen-Image, then FLUX
+schnell, then the default); nothing is downloaded by surprise.

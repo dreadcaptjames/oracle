@@ -533,6 +533,9 @@ Rules for great thumbnails/graphics:
 - emphasis: the one most important word of the headline (it gets the accent colour), or "".
 - subtext: optional short second line (0-6 words) or "" (on YouTube thumbnails it sits in a pill under the title:
   a place, level, episode or mission name works well). badge: optional tiny label like "NEW", "PART 2", "FREE" or "".
+- scene_left / scene_right: for YouTube thumbnails, two contrasting halves of one epic background, each a vivid
+  concrete scene from the topic's world (e.g. "a burning jungle battlefield, soldiers firing, red smoke" /
+  "an alien invasion, a huge UFO with a tractor beam, purple lightning, zombie hordes"); "" for a single scene.
 - badges: for YouTube thumbnails, 0-2 corner tags as a list, e.g. ["LIVE", "MAJOR ORDER"]: include "LIVE" only for a
   stream; the other tag names the event/mode/episode. emphasis may be several words (they get the accent colour).
 - style: one of bold, punch, boxed, clean, comic, gaming, horror, elegant, script, marker — pick what suits the topic.
@@ -542,7 +545,7 @@ Rules for great thumbnails/graphics:
 - subject_side: "right" (text goes left) or "left" (text goes right), or "center" for posters/covers with text on top/bottom.
 Reply with JSON only:
 {"headline": "...", "emphasis": "...", "subtext": "...", "badge": "...", "badges": [], "style": "...",
- "image_prompt": "...", "subject_side": "right|left|center"}"""
+ "image_prompt": "...", "scene_left": "...", "scene_right": "...", "subject_side": "right|left|center"}"""
 
 
 def plan(question: str, llm=None, fmt: str | None = None) -> dict:
@@ -561,6 +564,9 @@ def plan(question: str, llm=None, fmt: str | None = None) -> dict:
                     spec[k] = data[k].strip()
             if data.get("style") in STYLES:
                 spec["style"] = data["style"]
+            for k in ("scene_left", "scene_right"):
+                if isinstance(data.get(k), str) and data[k].strip():
+                    spec[k] = data[k].strip()[:300]
             if isinstance(data.get("badges"), list):
                 spec["badges"] = [{"text": str(b)[:24]} for b in data["badges"] if str(b).strip()][:2]
             side = data.get("subject_side")
@@ -572,6 +578,10 @@ def plan(question: str, llm=None, fmt: str | None = None) -> dict:
     if exact:
         spec["headline"] = exact  # the user's words, exactly
     spec.update(labelled(question))  # title "…", subtitle "…", tag "…", LIVE: the user's words win
+    from . import thumbbg
+    split = thumbbg.split_of(question)
+    if split:  # "fire on the left and the Illuminate on the right": the user's scenes win
+        spec["scene_left"], spec["scene_right"] = split
     if fmt == "youtube":
         spec["layout"] = "pro"
         from . import logos

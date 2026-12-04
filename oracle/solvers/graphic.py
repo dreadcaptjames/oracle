@@ -54,6 +54,10 @@ class GraphicSolver:
                 from PIL import Image
                 Image.open(background).convert("RGB").save(bg)
                 trace.append("Background: your picture")
+            elif spec.get("layout") == "pro":  # YouTube: epic key-art background (two scenes, best model)
+                from .. import thumbbg
+                bg, more = thumbbg.paint(spec, paint, on_status, model_id)
+                trace += more
             else:
                 comp = graphics.composition(spec)
                 prompt = spec["image_prompt"] + (f", {comp}" if comp else "")
