@@ -1854,17 +1854,31 @@ async function ask(text,opts){opts=opts||{};
  const status=d.querySelector('.answer-text'),stream=d.querySelector('.stream');let thought='',final=null,rawSt='';
  status.textContent=quip('');const spin=setInterval(()=>{if(status.isConnected&&!/\d+\s*%|download|install/i.test(status.textContent))status.textContent=quip(rawSt)},4000);
  try{
-  const res=await fetch('/api/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
+  let jobId=null,got=0;
+  const handle=blk=>{const ev=(blk.match(/^event: (.*)$/m)||[])[1];if(!ev)return;const data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
+   if(ev==='job'){jobId=data;sessionStorage.setItem('oracle.job',JSON.stringify({id:jobId,q:question}));return}
+   got++;
+   if(ev==='token'){thought+=data;stream.classList.add('on');stream.innerHTML=esc(thought)+'<span class="cur"></span>';stream.scrollTop=stream.scrollHeight;toBottom()}
+   else if(ev==='status'){rawSt=data;status.textContent=quip(data)}
+   else if(ev==='answer'){final=data}
+   else if(ev==='error'){final={question,answer:'That did not work: '+data,kind:'unknown',confidence:0,solver:'error',reasoning:[]}}
+   else if(ev==='stopped'){final=stoppedCard(question,thought,attMeta)}};
+  const pump=async res=>{const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
+   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
+    let i;while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);handle(blk)}}};
+  try{await pump(await fetch('/api/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
    body:JSON.stringify({question:sl?sl.rest:question,web:force==='noweb'?false:force==='search'?true:S.web!=='off',effort:opts.effort||S.effort,direction:opts.direction||null,force,attachments:attMeta.map(a=>a.id),
-    history:conv.turns.map(slim),reply_to:replying,conv_id:conv.id,private:!!conv.private,image_mode:S.imageStudio==='on'?'plan':null})});
-  const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
-  for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
-   let i;while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
-    const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
-    if(ev==='token'){thought+=data;stream.classList.add('on');stream.innerHTML=esc(thought)+'<span class="cur"></span>';stream.scrollTop=stream.scrollHeight;toBottom()}
-    else if(ev==='status'){rawSt=data;status.textContent=quip(data)}
-    else if(ev==='answer'){final=data}
-    else if(ev==='stopped'){final=stoppedCard(question,thought,attMeta)}}}
+    history:conv.turns.map(slim),reply_to:replying,conv_id:conv.id,private:!!conv.private,image_mode:S.imageStudio==='on'?'plan':null})}))}
+  catch(e){if(e.name==='AbortError'||!jobId)throw e}
+  /* the connection dropped (phone switched apps, screen locked, signal blip): the question is still running on
+     the computer, so reconnect when the page is back and carry on from the last update */
+  for(let tries=0;!final&&jobId&&!ctrl.signal.aborted&&tries<400;tries++){
+   if(document.visibilityState!=='visible')await new Promise(r=>document.addEventListener('visibilitychange',r,{once:true}));
+   else if(tries)await new Promise(r=>setTimeout(r,Math.min(5000,500*tries)));
+   if(ctrl.signal.aborted)break;
+   try{const res=await fetch(`/api/stream/${jobId}?from=${got}`,{signal:ctrl.signal});
+    if(res.status===404)break;await pump(res)}catch(e){if(e.name==='AbortError')throw e}}
+  sessionStorage.removeItem('oracle.job');
   if(!final)throw new Error('no answer');if(sl)final.question=question;
   if(thought&&final.kind==='likely'&&!final.reasoning.length)final.reasoning=[thought];
   if(final.format==='design'&&final.meta&&final.meta.kind==='draft'){
@@ -1874,6 +1888,27 @@ async function ask(text,opts){opts=opts||{};
  catch(e){fill(d,e.name==='AbortError'?stoppedCard(question,thought,attMeta):
   {question,answer:'The oracle could not be reached. Is ORACLE still running?',kind:'unknown',confidence:0,solver:'connection',reasoning:[]})}
  clearInterval(spin);document.body.classList.remove('thinking');setBusy(false);toBottom();q.focus();q.dispatchEvent(new Event('input'))}
+
+/* a question that was still running when the page reloaded (phones sometimes reload a background tab) */
+setTimeout(async()=>{let j=null;try{j=JSON.parse(sessionStorage.getItem('oracle.job')||'null')}catch(e){}
+ if(!j||!j.id||busy)return;
+ let res;try{res=await fetch(`/api/stream/${j.id}?from=0`)}catch(e){return}
+ if(!res.ok){sessionStorage.removeItem('oracle.job');return}
+ setBusy(true);document.body.classList.add('asked','thinking');
+ const d=newCard(j.q||'(question)');if(conv.turns.length)d.classList.add('followup');feed.append(d);toBottom(true);
+ const status=d.querySelector('.answer-text'),stream=d.querySelector('.stream');let thought='',final=null;status.textContent=quip('');
+ const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
+ try{for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
+  while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);const ev=(blk.match(/^event: (.*)$/m)||[])[1];if(!ev)continue;
+   const data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
+   if(ev==='token'){thought+=data;stream.classList.add('on');stream.innerHTML=esc(thought)+'<span class="cur"></span>'}
+   else if(ev==='status')status.textContent=quip(data);else if(ev==='answer')final=data;
+   else if(ev==='stopped')final=stoppedCard(j.q,thought,[]);
+   else if(ev==='error')final={question:j.q,answer:'That did not work: '+data,kind:'unknown',confidence:0,solver:'error',reasoning:[]}}}}catch(e){}
+ sessionStorage.removeItem('oracle.job');
+ if(final){if(thought&&final.kind==='likely'&&!(final.reasoning||[]).length)final.reasoning=[thought];fill(d,final);if(final.kind!=='stopped')save(final)}
+ else d.remove();
+ document.body.classList.remove('thinking');setBusy(false);toBottom()},1500);
 
 /* =========================================================== conversations */
 const CKEY='oracle.conversations';

@@ -129,6 +129,18 @@ def make_handler(oracle, remote=False, lock=None):
             self.end_headers()
 
         def _get(self):
+            if self.path.startswith("/api/stream/"):  # reconnect to a question that's still running (or just finished)
+                from urllib.parse import parse_qs, urlsplit
+                from . import streams
+                u = urlsplit(self.path)
+                job = streams.get(u.path.rsplit("/", 1)[-1])
+                if job is None:
+                    return self._send(404, b'{"error":"that question is no longer available"}', "application/json")
+                try:
+                    frm = max(0, int((parse_qs(u.query).get("from") or ["0"])[0]))
+                except ValueError:
+                    frm = 0
+                return self._pipe(job, frm)
             if self.path == "/vendor/qrcode.js":
                 from .projects import vendor_dir
                 return self._send(200, (vendor_dir() / "qrcode" / "qrcode.js").read_bytes(), "text/javascript")
@@ -1111,21 +1123,44 @@ def make_handler(oracle, remote=False, lock=None):
 
         def _stream(self, q, web=None, attach=None, history=None, reply_to=None, image_mode=None, effort=None,
                     direction=None, force=None):
+            """The question runs as its own job (streams.py): a dropped connection doesn't stop it, and the page
+            can reconnect to /api/stream/<id>?from=N. Only Stop (/api/cancel) stops it."""
+            from . import streams
+            conv = dict(getattr(oracle, "_conv", None) or {})
+
+            def work(emit):
+                oracle._conv = conv
+                a = oracle.ask(q, on_token=lambda t: emit("token", t), on_status=lambda m: emit("status", m), web=web,
+                               attachments=attach, history=history, reply_to=reply_to, image_mode=image_mode,
+                               effort=effort, direction=direction, force=force)
+                emit("answer", result(q, a))
+            job = streams.start(work, lock)
+            return self._pipe(job, 0, announce=True)
+
+        def _pipe(self, job, start=0, announce=False):
+            """Send a job's events from `start` on, live, until it finishes or the browser goes away."""
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
+            self.send_header("X-Accel-Buffering", "no")
             self.end_headers()
+            n = start
             try:
-                with lock:
-                    a = oracle.ask(q, on_token=lambda t: self._event("token", t),
-                                   on_status=lambda m: self._event("status", m), web=web, attachments=attach,
-                                   history=history, reply_to=reply_to, image_mode=image_mode, effort=effort,
-                                   direction=direction, force=force)
-                self._event("answer", result(q, a))
-            except jobs.Cancelled:
-                self._stopped()
-            except (BrokenPipeError, ConnectionResetError):
-                pass  # the browser went away
+                if announce:
+                    self.wfile.write(f"event: job\ndata: {json.dumps(job.id)}\n\n".encode())
+                    self.wfile.flush()
+                while True:
+                    evs, done = job.read(n)
+                    for kind, data in evs:
+                        self.wfile.write(f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode())
+                    n += len(evs)
+                    if not evs and not done:
+                        self.wfile.write(b": keep-alive\n\n")  # keeps phones' and proxies' connections open
+                    self.wfile.flush()
+                    if done and n >= len(job.events):
+                        return
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return  # the page went away; the question keeps running and the page can reconnect
 
     H.lock = lock
     return H
