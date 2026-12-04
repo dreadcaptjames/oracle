@@ -332,7 +332,17 @@ def recommended_vision_model() -> str:
 
 
 def recommended_code_model() -> str:
-    """Coding-specialised model sized to this machine's memory."""
+    """Coding-specialised model sized to this machine: the graphics card's memory first (a 32B coder on 24 GB
+    cards is far stronger for the coding agent), then system memory."""
+    try:
+        from .imagegen import gpu
+        vram = gpu().get("vram_mb") or 0
+    except Exception:
+        vram = 0
+    if vram >= 22000:
+        return "qwen2.5-coder:32b"
+    if vram >= 11000:
+        return "qwen2.5-coder:14b"
     ram = total_ram_gb()
     if ram >= 30:
         return "qwen2.5-coder:14b"

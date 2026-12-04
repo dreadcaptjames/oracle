@@ -632,3 +632,18 @@ the game's world). Each side is painted as its own scene, in warm fire light on 
 the right, then the two are blended through the middle (your cut-out covers the seam; without one, a light
 repaint pass joins them). The best installed picture model is used (FLUX dev, then Qwen-Image, then FLUX
 schnell, then the default); nothing is downloaded by surprise.
+
+## ORACLE Code (the coding agent)
+
+The **</>** button opens a second column for coding, like Claude Code or Codex. Open one of your GitHub
+repositories (Settings → Connections → GitHub), a folder on this computer, or a new project, then tell the agent
+what to do in the question box ("add a dark mode toggle", "why does login fail?", "write tests for utils.py").
+
+It works step by step, shown live: listing folders, reading files, searching the code, editing files (exact
+replacements) and writing new ones, and running commands such as tests and builds. Commands ask first
+(**Allow / Deny / Always allow in this project**; change it under the Run tab). Before the agent first changes a
+file, the original is kept: the **Changes** tab shows each file's diff with **Keep** and **Undo** (or all at once),
+and the **Run** tab shows every command and its output. It can't read, write or run anything outside the
+project or inside git's own files. Stop works at any step, and like every job it keeps running if a phone looks
+away. It uses the strongest coding model your computer can run (Qwen2.5-Coder: 32B on 24 GB graphics cards,
+14B on 12 GB, 7B otherwise).

@@ -13,7 +13,7 @@ from pathlib import Path
 
 from . import jobs, setup
 from .imagegen import ImageError
-from .core import Oracle
+from .core import Answer, Oracle
 from .pretty import kind, pretty
 
 SETUP = {"busy": False, "message": "", "ok": None}
@@ -1145,6 +1145,12 @@ def make_handler(oracle, remote=False, lock=None):
                     out = cs.tree(qs.get("ws", ""))
                 elif u.path == "/api/code/file":
                     out = cs.read(qs.get("ws", ""), qs.get("path", ""))
+                elif u.path == "/api/code/changes":
+                    from . import codeagent
+                    out = {"changes": codeagent.changes(qs.get("ws", ""))}
+                elif u.path == "/api/code/runs":
+                    from . import codeagent
+                    out = {"runs": codeagent.runs(qs.get("ws", "")), "settings": codeagent.settings(qs.get("ws", ""))}
                 else:
                     return self._send(404, b"not found", "text/plain")
             except cs.CodeError as e:
@@ -1154,13 +1160,27 @@ def make_handler(oracle, remote=False, lock=None):
             return self._send(200, json.dumps(out).encode(), "application/json")
 
         def _code_post(self):
-            from . import codespace as cs
+            from . import codeagent, codespace as cs
             if not self._same_origin():
                 return self._send(403, b'{"error":"refused"}', "application/json")
             try:
                 n = int(self.headers.get("Content-Length", 0))
-                body = json.loads(self.rfile.read(min(n, 100_000)) or b"{}")
-                if self.path == "/api/code/open":
+                body = json.loads(self.rfile.read(min(n, 4_000_000)) or b"{}")
+                if self.path == "/api/code/agent":
+                    return self._code_agent(body)
+                if self.path == "/api/code/approve":
+                    ok = codeagent.answer_approval(str(body.get("id", "")), bool(body.get("allow")), bool(body.get("always")))
+                    out = {"ok": ok}
+                elif self.path == "/api/code/keep":
+                    codeagent.keep(str(body.get("ws", "")), body.get("path") or None)
+                    out = {"changes": codeagent.changes(str(body.get("ws", "")))}
+                elif self.path == "/api/code/undo":
+                    codeagent.undo(str(body.get("ws", "")), body.get("path") or None)
+                    out = {"changes": codeagent.changes(str(body.get("ws", "")))}
+                elif self.path == "/api/code/settings":
+                    cs.get(str(body.get("ws", "")))
+                    out = codeagent.set_settings(str(body.get("ws", "")), auto_run=bool(body.get("auto_run")))
+                elif self.path == "/api/code/open":
                     with lock:
                         out = cs.open_github(str(body.get("repo", "")), body.get("branch") or None)
                 elif self.path == "/api/code/open-local":
@@ -1177,6 +1197,39 @@ def make_handler(oracle, remote=False, lock=None):
             except Exception as e:
                 return self._send(502, json.dumps({"error": str(e)[:300]}).encode(), "application/json")
             return self._send(200, json.dumps(out).encode(), "application/json")
+
+        def _code_agent(self, body):
+            """The coding agent works on a task in a project: a reconnectable job (like questions)."""
+            from . import codeagent, codespace as cs, streams
+            ws, task = str(body.get("ws", "")), str(body.get("task", "")).strip()[:20000]
+            effort = str(body.get("effort") or "think")
+            history = clean_history(body.get("history"))
+            try:
+                w = cs.get(ws)
+            except cs.CodeError as e:
+                return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+            if not task:
+                return self._send(400, b'{"error":"say what to do"}', "application/json")
+
+            def work(emit):
+                if oracle.llm is None:
+                    raise RuntimeError("the coding agent needs the local language model, which is turned off")
+                emit("status", "loading the coding model")
+                model = oracle.coding_model(lambda m: emit("status", m))
+                if not model:
+                    raise RuntimeError("no language model is available to code with")
+                emit("status", f"working in {w['name']} with {model}")
+                res = codeagent.run(ws, task, oracle.llm, model, emit, history,
+                                    {"instant": "instant", "deep": "deep"}.get(effort, "think"))
+                changed = res["changed"]
+                body_md = res["summary"] + (("\n\n**Files changed:** " + ", ".join(f"`{c}`" for c in changed) +
+                                             "\n\nReview them in the **Changes** tab to keep or undo.") if changed else "")
+                a = Answer(body_md, f"code-agent:{model}", 0.8, [f"{res['steps']} steps in {w['name']}"],
+                           format="markdown", meta={"kind": "likely", "code": {"ws": ws, "changed": changed,
+                                                                              "steps": res["steps"]}})
+                emit("answer", result(task, a))
+            job = streams.start(work, lock)
+            return self._pipe(job, 0, announce=True)
 
         def _detached(self):
             """Run this POST's normal handling on its own thread (as a stoppable job), catching what it writes.
