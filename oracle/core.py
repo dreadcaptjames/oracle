@@ -132,7 +132,20 @@ class Oracle:
         return CodeSolver(self.llm, model, rounds=rounds).solve(question, on_token=on_token, on_status=on_status)
 
     COMMANDS = ("image", "studio", "video", "slideshow", "animate", "edit", "song", "music", "thumbnail", "poster",
-                "cover", "design", "game", "code", "search", "noweb", "write", "lyrics", "research", "library")
+                "cover", "design", "game", "code", "search", "noweb", "write", "lyrics", "research", "library", "browse")
+
+    def _browse(self, q, on_status):
+        """Go to a website and find what was asked (browse.py), with direct links."""
+        from .browse import BrowseSolver, site_of
+        if not site_of(q)[0]:  # "/browse civitai.com comic models": the site comes first
+            q = "go to " + q
+        llm = self.llm if self.llm is not None and self.llm.available() else None
+        if llm is None and self.llm is not None and self.auto_setup:
+            from . import setup
+            if setup.ensure_llm(self.llm.model, on_status):
+                llm = self.llm
+        model = self._model_for_effort(on_status) if llm is not None else None
+        return BrowseSolver(llm, model).solve(q, on_status)
 
     def _thumb(self, question, paths, on_status, fmt=None):
         """A thumbnail/poster from attached pictures: a photo of the user (when they say "me") is cut out and put
@@ -257,6 +270,8 @@ class Oracle:
             return need("you'd like")
         if cmd in ("write", "lyrics", "research"):
             return self._creative(cmd, q, on_token, on_status)
+        if cmd == "browse":
+            return self._browse(q, on_status)
         if cmd == "library":
             if on_status:
                 on_status("searching your library and conversations")
@@ -607,6 +622,9 @@ class Oracle:
         from .solvers.video import wants_video
         if wants_video(question) and getattr(self, "images", True):
             return self._video(question, on_status)
+        from .browse import wants_browse
+        if wants_browse(question):  # "go to Civitai and find …"
+            return self._browse(question, on_status)
         if self.llm is not None:
             from .research import wants_research
             from .writing import wants_lyrics, wants_writing

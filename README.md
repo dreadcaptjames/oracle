@@ -660,3 +660,14 @@ contents and pull requests (and read access to issues).
 **Temporary conversations:** the ⏳ button in the top bar starts a conversation that isn't saved to your history,
 isn't copied to the computer's memory, and doesn't draw on your library or other conversations. It's gone when
 you start a new conversation, open another one, or close ORACLE; press ⏳ again to leave it.
+
+## Browse a website
+
+Ask ORACLE to go to a site and find something: `go to Civitai and find a good model for comic book characters`,
+`on Hugging Face, find a small speech-to-text model`, or `/browse store.steampowered.com co-op horror games under
+$20`. Civitai, Hugging Face, GitHub, Reddit and Steam are searched through their public search services (with
+several phrasings), which returns real listings with their numbers (downloads, ratings, base model, stars, price);
+Civitai searches have safe-search on. Any other site is browsed like a person would: its search page and the
+web's results for that site are read and the most promising links followed, never leaving the site; pages that
+only appear after scripts run are opened in a hidden browser (installed the first time, ~150 MB). The answer gives
+the best picks with direct links (only links that were really found), why they fit, and their numbers.
