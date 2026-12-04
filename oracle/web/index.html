@@ -4,7 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <link rel="icon" href="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%20100%20100%22%3E%3Crect%20width%3D%22100%22%20height%3D%22100%22%20rx%3D%2222%22%20fill%3D%22%23130f24%22/%3E%3Cpath%20d%3D%22M20%2080%20H38%20V72%20A30%2030%200%201%201%2062%2072%20V80%20H80%22%20fill%3D%22none%22%20stroke%3D%22%23a98bff%22%20stroke-width%3D%229%22%20stroke-linejoin%3D%22round%22%20stroke-linecap%3D%22round%22/%3E%3Ccircle%20cx%3D%2250%22%20cy%3D%2244.5%22%20r%3D%2212%22%20fill%3D%22%23f2c46d%22/%3E%3C/svg%3E">
-<meta name="theme-color" content="#07060d"><link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png">
+<meta name="theme-color" content="#07060d"><meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="manifest" href="/manifest.webmanifest"><link rel="apple-touch-icon" href="/icon.png">
 <title>ORACLE</title>
 <script>
 /* Apply saved appearance before first paint (no flash of the wrong theme/size). */
@@ -82,7 +84,9 @@ textarea:focus-visible{outline:none}
  .composer textarea{font-size:max(16px,1.15rem)!important}
  html,body{overscroll-behavior:none}}
 .main{flex:1;min-width:0;display:flex;flex-direction:column}
-.bar{display:flex;align-items:center;gap:.6rem;padding:.7rem 1rem;min-height:3.4rem;flex-shrink:0}
+.bar{display:flex;align-items:center;gap:.6rem;padding:.7rem 1rem;min-height:3.4rem;flex-shrink:0;
+ padding-top:max(.7rem,env(safe-area-inset-top));padding-left:max(1rem,env(safe-area-inset-left));padding-right:max(1rem,env(safe-area-inset-right))}
+
 .bar .brand{display:flex;align-items:center;gap:.55rem;opacity:0;transform:translateY(-.3rem);transition:.35s;pointer-events:none}
 body.asked .bar .brand{opacity:1;transform:none;pointer-events:auto}
 .brand b{font:400 .95rem/1 var(--display);letter-spacing:.42em;color:var(--accent)}
@@ -555,6 +559,8 @@ body.code #q::placeholder{color:var(--accent2)}
 @media (max-width:820px){
  body.code #codepane{position:fixed;inset:0;z-index:30;width:100%;min-width:0;border-left:none}
 }
+/* phones: panels clear the status bar / notch when ORACLE runs from the home screen */
+#settings,#side,#codepane .cp-head{padding-top:max(1.1rem,env(safe-area-inset-top))}
 </style>
 </head>
 <body>
@@ -725,6 +731,9 @@ const THEMES=[['nebula','Nebula','#07060d','#9d7bff','#f2c46d'],['obsidian','Obs
 function resolvedTheme(){return S.theme==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'daylight':'nebula'):S.theme}
 function apply(){
  root.dataset.theme=resolvedTheme();root.style.setProperty('--scale',S.scale);
+ /* the phone's status bar and browser chrome take the theme's own background colour */
+ requestAnimationFrame(()=>{const bg=getComputedStyle(root).getPropertyValue('--bg').trim()||getComputedStyle(document.body).backgroundColor;
+  document.querySelectorAll('meta[name=theme-color]').forEach(m=>m.setAttribute('content',bg))});
  for(const k of ['width','font','density','motion'])root.dataset[k]=S[k];
  $('#scale').value=S.scale;$('#scalev').textContent=Math.round(S.scale*100)+'%';
  $$('.theme').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.theme));
