@@ -31,6 +31,10 @@ def start_setup(oracle):
     threading.Thread(target=run, daemon=True).start()
 
 
+DETACHED = {"/api/image/paint", "/api/image/generate", "/api/image/enhance", "/api/image/edit", "/api/image/mask",
+            "/api/video/render", "/api/video/animate", "/api/video/retake", "/api/video/export", "/api/audio/rerender"}
+
+
 def make_handler(oracle, remote=False, lock=None):
     """remote: the handler for other devices (sign-in required, some actions refused). Pass the same `lock` to
     every handler so jobs from all devices share one queue."""
@@ -276,6 +280,8 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/cancel":
                 n = jobs.cancel()
                 return self._send(200, json.dumps({"stopped": n}).encode(), "application/json")
+            if self.path in DETACHED:  # long jobs from buttons: keep running if the page looks away
+                return self._detached()
             jobs.begin()
             try:
                 return self._post()
@@ -1121,6 +1127,78 @@ def make_handler(oracle, remote=False, lock=None):
                 return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
             return self._send(200, json.dumps(out).encode(), "application/json")
 
+        def _detached(self):
+            """Run this POST's normal handling on its own thread (as a stoppable job), catching what it writes.
+            A progress stream becomes a reconnectable job (/api/stream/<id>?from=N), like questions; a plain
+            reply (an error, a quick answer) is passed through as it is."""
+            import io
+            from . import streams
+            real = self.wfile
+            n = int(self.headers.get("Content-Length", 0) or 0)
+            self.rfile = io.BytesIO(self.rfile.read(min(n, 50_000_000)))
+            meta = {"code": 200, "headers": [], "ready": threading.Event()}
+
+            class Capture:
+                closed = False
+
+                def __init__(self):
+                    self.buf, self.raw, self.emit = b"", [], None
+
+                def close(self):
+                    pass
+
+                def write(self, b):
+                    if "event-stream" not in dict(meta["headers"]).get("Content-Type", ""):
+                        self.raw.append(bytes(b))
+                        return len(b)
+                    self.buf += bytes(b)
+                    while b"\n\n" in self.buf:
+                        blk, self.buf = self.buf.split(b"\n\n", 1)
+                        lines = blk.decode("utf-8", "replace").splitlines()
+                        ev = next((l[7:] for l in lines if l.startswith("event: ")), None)
+                        data = next((l[6:] for l in lines if l.startswith("data: ")), "null")
+                        if ev:
+                            try:
+                                self.emit(ev, json.loads(data))
+                            except ValueError:
+                                self.emit(ev, data)
+                    return len(b)
+
+                def flush(self):
+                    pass
+            cap = Capture()
+
+            def work(emit):
+                cap.emit = emit
+                self.wfile = cap
+                self.send_response = lambda code, message=None: meta.update(code=code)
+                self.send_header = lambda k, v: meta["headers"].append((k, str(v)))
+                self.end_headers = lambda: meta["ready"].set()
+                try:
+                    self._post()
+                finally:
+                    meta["ready"].set()
+            job = streams.start(work)
+            meta["ready"].wait()
+            for name in ("send_response", "send_header", "end_headers"):
+                self.__dict__.pop(name, None)  # this thread answers the browser with the real methods
+            self.close_connection = True
+            heads = dict(meta["headers"])
+            if "event-stream" in heads.get("Content-Type", ""):
+                return self._pipe(job, 0, announce=True, out=real)
+            while not job.done:  # a plain reply: wait for all of it
+                job.read(len(job.events), 1.0)
+            try:
+                body = b"".join(cap.raw)
+                real.write(f"HTTP/1.1 {meta['code']} OK\r\n".encode())
+                for k, v in meta["headers"]:
+                    if k.lower() not in ("content-length", "connection"):
+                        real.write(f"{k}: {v}\r\n".encode())
+                real.write(f"Content-Length: {len(body)}\r\nConnection: close\r\n\r\n".encode() + body)
+                real.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                pass
+
         def _stream(self, q, web=None, attach=None, history=None, reply_to=None, image_mode=None, effort=None,
                     direction=None, force=None):
             """The question runs as its own job (streams.py): a dropped connection doesn't stop it, and the page
@@ -1137,26 +1215,32 @@ def make_handler(oracle, remote=False, lock=None):
             job = streams.start(work, lock)
             return self._pipe(job, 0, announce=True)
 
-        def _pipe(self, job, start=0, announce=False):
-            """Send a job's events from `start` on, live, until it finishes or the browser goes away."""
-            self.send_response(200)
-            self.send_header("Content-Type", "text/event-stream")
-            self.send_header("Cache-Control", "no-cache")
-            self.send_header("X-Accel-Buffering", "no")
-            self.end_headers()
+        def _pipe(self, job, start=0, announce=False, out=None):
+            """Send a job's events from `start` on, live, until it finishes or the browser goes away.
+            out: the browser's connection, when this handler's own wfile belongs to a detached job."""
+            w = out or self.wfile
             n = start
             try:
+                if out is None:
+                    self.send_response(200)
+                    self.send_header("Content-Type", "text/event-stream")
+                    self.send_header("Cache-Control", "no-cache")
+                    self.send_header("X-Accel-Buffering", "no")
+                    self.end_headers()
+                else:
+                    w.write(b"HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\n"
+                            b"X-Accel-Buffering: no\r\nConnection: close\r\n\r\n")
                 if announce:
-                    self.wfile.write(f"event: job\ndata: {json.dumps(job.id)}\n\n".encode())
-                    self.wfile.flush()
+                    w.write(f"event: job\ndata: {json.dumps(job.id)}\n\n".encode())
+                    w.flush()
                 while True:
                     evs, done = job.read(n)
                     for kind, data in evs:
-                        self.wfile.write(f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode())
+                        w.write(f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode())
                     n += len(evs)
                     if not evs and not done:
-                        self.wfile.write(b": keep-alive\n\n")  # keeps phones' and proxies' connections open
-                    self.wfile.flush()
+                        w.write(b": keep-alive\n\n")  # keeps phones' and proxies' connections open
+                    w.flush()
                     if done and n >= len(job.events):
                         return
             except (BrokenPipeError, ConnectionResetError, OSError):

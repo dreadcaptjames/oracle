@@ -1233,31 +1233,42 @@ function textPanel(d,r){
    if(font!==((g.theme&&g.theme.font)||''))delete base.prefer;spec.theme=base}
   try{const o=await jpost('/api/graphic/render',{graphic:spec});r.meta.graphic=o.graphic;r.meta.images.push({file:o.file,seed:null,seconds:0});
    r.answer=o.graphic.headline;fillImage(d,r);updateHist(r);textPanel(d,r)}catch(e){toast('Couldn\'t set the text: '+e.message)}}}
+/* A long job's progress stream that survives the page looking away: the job runs on the computer; if the
+   connection drops (phone switched apps, screen lock, signal blip) the stream reconnects when the page is back and
+   carries on from the last update. onEvent(name, data) gets every update; returns when the job has finished. */
+async function sseRun(url,body,onEvent,signal){
+ let jobId=null,got=0,finished=false;
+ const handle=blk=>{const ev=(blk.match(/^event: (.*)$/m)||[])[1];if(!ev)return;const data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
+  if(ev==='job'){jobId=data;return}got++;if(['answer','image','done','error','stopped','mask'].includes(ev))finished=true;onEvent(ev,data)};
+ const pump=async res=>{if(!res.ok&&!(res.headers.get('Content-Type')||'').includes('event-stream')){
+   const o=await res.json().catch(()=>({}));onEvent('error',o.error||res.statusText);finished=true;return}
+  const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
+  for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});
+   let i;while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);handle(blk)}}};
+ try{await pump(await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body||{}),signal}))}
+ catch(e){if(e.name==='AbortError'||!jobId)throw e}
+ for(let tries=0;!finished&&jobId&&!(signal&&signal.aborted)&&tries<400;tries++){
+  if(document.visibilityState!=='visible')await new Promise(r=>document.addEventListener('visibilitychange',r,{once:true}));
+  else if(tries)await new Promise(r=>setTimeout(r,Math.min(5000,500*tries)));
+  if(signal&&signal.aborted)break;
+  try{const res=await fetch(`/api/stream/${jobId}?from=${got}`,{signal});if(res.status===404)break;await pump(res)}
+  catch(e){if(e.name==='AbortError')throw e}}}
 async function enhanceImg(d,r,op,file,seed){
  if(busy)return;setBusy(true);document.body.classList.add('thinking');d._pending=1;d._painting=op==='upscale'?'upscaling…':'fixing faces…';fillImage(d,r);
  let got=null,err=null;
- try{const res=await fetch('/api/image/enhance',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
-   body:JSON.stringify({op,file,scale:2,seed,prompt:r.meta.prompt,negative:r.meta.negative,settings:Object.assign({},r.meta.settings||{},{seed})})});
-  const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
-  for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
-   while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
-    const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
-    if(ev==='status'){d._painting=quip(data);const sp=d.querySelector('.painting span');if(sp)sp.textContent=d._painting}
-    else if(ev==='image')got=data;else if(ev==='error')err=data}}}catch(e){}
+ try{await sseRun('/api/image/enhance',{op,file,scale:2,seed,prompt:r.meta.prompt,negative:r.meta.negative,settings:Object.assign({},r.meta.settings||{},{seed})},
+   (ev,data)=>{if(ev==='status'){d._painting=quip(data);const sp=d.querySelector('.painting span');if(sp)sp.textContent=d._painting}
+    else if(ev==='image')got=data;else if(ev==='error')err=data},ctrl.signal)}catch(e){}
  if(got)r.meta.images.push(got);else if(!ctrl.signal.aborted)toast((op==='upscale'?'Upscale':'Face fix')+' failed: '+(err||'unknown error'));
  d._painting=null;d._pending=0;fillImage(d,r);updateHist(r);setBusy(false);document.body.classList.remove('thinking')}
 async function vary(d,r,n){
  if(busy)return;setBusy(true);document.body.classList.add('thinking');d._pending=n;
  for(let k=0;k<n;k++){d._painting='painting…';d._pending=n-k;fillImage(d,r);
   if(ctrl.signal.aborted)break;
-  let res;try{res=await fetch('/api/image/generate',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
-   body:JSON.stringify({prompt:r.meta.prompt,negative:r.meta.negative,width:r.meta.width,height:r.meta.height,settings:r.meta.settings||null})})}catch(e){break}
-  const rd=res.body.getReader(),dec=new TextDecoder();let buf='',got=null,err=null;
-  for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
-   while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
-    const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
-    if(ev==='status'){d._painting=data;const sp=d.querySelector('.painting span');if(sp)sp.textContent=data}
-    else if(ev==='image')got=data;else if(ev==='error')err=data}}
+  let got=null,err=null;
+  try{await sseRun('/api/image/generate',{prompt:r.meta.prompt,negative:r.meta.negative,width:r.meta.width,height:r.meta.height,settings:r.meta.settings||null},
+   (ev,data)=>{if(ev==='status'){d._painting=quip(data);const sp=d.querySelector('.painting span');if(sp)sp.textContent=d._painting}
+    else if(ev==='image')got=data;else if(ev==='error')err=data},ctrl.signal)}catch(e){break}
   if(got)r.meta.images.push(got);else{if(!ctrl.signal.aborted)toast('Variation failed: '+(err||'unknown error'));break}}
  d._painting=null;d._pending=0;fillImage(d,r);updateHist(r);setBusy(false);document.body.classList.remove('thinking')}
 function fillAudio(d,r){
@@ -1666,12 +1677,8 @@ async function openEditor(ref,src){
  const painted=()=>{const a=g.getImageData(0,0,cv.width,cv.height).data;for(let i=3;i<a.length;i+=16)if(a[i])return true;return false};
  // automatic selection
  const auto=async target=>{const s=o.querySelector('.selstat');s.textContent='selecting…';
-  try{const res=await fetch('/api/image/mask',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({image:ref,target})});
-   const rd=res.body.getReader(),dec=new TextDecoder();let buf='',got=null,err=null;
-   for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
-    while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
-     const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
-     if(ev==='status')s.textContent=data;else if(ev==='mask')got=data;else if(ev==='error')err=data}}
+  try{let got=null,err=null;
+   await sseRun('/api/image/mask',{image:ref,target},(ev,data)=>{if(ev==='status')s.textContent=data;else if(ev==='mask')got=data;else if(ev==='error')err=data});
    if(err||!got)throw new Error(err||'nothing found');
    const mi=new Image();mi.src=got.url;await new Promise(r=>mi.onload=r);
    const t=document.createElement('canvas');t.width=cv.width;t.height=cv.height;const tg=t.getContext('2d');tg.drawImage(mi,0,0,cv.width,cv.height);
@@ -1750,13 +1757,9 @@ async function streamCard(url,body,label){
  if(busy)return toast('ORACLE is still working on the last request');
  setBusy(true);document.body.classList.add('asked','thinking');
  const d=newCard(label);feed.append(d);toBottom(true);const st=d.querySelector('.answer-text');let final=null;
- try{const res=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body),signal:ctrl.signal});
-  const rd=res.body.getReader(),dec=new TextDecoder();let buf='';
-  for(;;){const {value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
-   while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);
-    const ev=(blk.match(/^event: (.*)$/m)||[])[1],data=JSON.parse((blk.match(/^data: (.*)$/m)||[])[1]||'null');
+ try{await sseRun(url,body,(ev,data)=>{
     if(ev==='status')st.textContent=quip(data);else if(ev==='answer')final=data;else if(ev==='stopped')final=stoppedCard(label);
-    else if(ev==='error')final={question:label,answer:'That did not work: '+data,kind:'unknown',confidence:0,solver:'error',reasoning:[]}}}
+    else if(ev==='error')final={question:label,answer:'That did not work: '+data,kind:'unknown',confidence:0,solver:'error',reasoning:[]}},ctrl.signal);
   if(!final)throw new Error('no answer');fill(d,final);if(final.kind!=='stopped')save(final)}
  catch(e){fill(d,e.name==='AbortError'?stoppedCard(label):{question:label,answer:'That did not work: '+e.message,kind:'unknown',confidence:0,solver:'error',reasoning:[]})}
  document.body.classList.remove('thinking');setBusy(false);toBottom();q.dispatchEvent(new Event('input'))}
