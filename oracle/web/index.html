@@ -556,8 +556,13 @@ body.code .main{order:1}
 .cp-run pre{margin:0;max-height:22rem;overflow:auto;padding:.5rem .6rem;font:.72rem/1.4 var(--mono,monospace);white-space:pre-wrap;background:var(--code-bg)}
 body.code #q::placeholder{color:var(--accent2)}
 
+.mobonly{display:none}
 @media (max-width:820px){
  body.code #codepane{position:fixed;inset:0;z-index:30;width:100%;min-width:0;border-left:none}
+ body.code.cp-chat #codepane{display:none}
+ .mobonly{display:inline-flex}
+ .cp-head{flex-wrap:wrap}
+ #cpWs{flex:1 1 9rem}
 }
 /* phones: panels clear the status bar / notch when ORACLE runs from the home screen */
 #settings,#side,#codepane .cp-head{padding-top:max(1.1rem,env(safe-area-inset-top))}
@@ -651,7 +656,7 @@ body.code #q::placeholder{color:var(--accent2)}
 <div class="app">
  <section id="codepane" aria-label="Code workspace">
   <div class="cp-head"><span class="cp-title">&lt;/&gt; Code</span><select id="cpWs" aria-label="Project"></select>
-   <button class="btn" id="cpIssuesBtn" hidden title="Start a task from one of this repository's GitHub issues">Issues</button><button class="btn" id="cpOpenBtn">+ Open</button><button class="iconbtn" id="cpClose" aria-label="Close the code column" title="Close">✕</button></div>
+   <button class="btn" id="cpIssuesBtn" hidden title="Start a task from one of this repository's GitHub issues">Issues</button><button class="btn" id="cpOpenBtn">+ Open</button><button class="btn mobonly" id="cpChatBtn" title="Back to the conversation and the question box">💬 Chat</button><button class="iconbtn" id="cpClose" aria-label="Close the code column" title="Close">✕</button></div>
   <div class="seg cp-tabs" role="tablist"><button data-t="files" aria-pressed="true">Files</button><button data-t="viewer">Viewer</button><button data-t="changes">Changes</button><button data-t="run">Run</button><button data-t="preview">Preview</button></div>
   <div class="cp-body">
    <div class="cp-pane" data-p="files"><input id="cpFilter" placeholder="Filter files…" aria-label="Filter files"><div id="cpTree"><p class="hint">Open a project to start: one of your GitHub repositories, a folder on this computer, or a new project.</p></div></div>
@@ -2039,10 +2044,15 @@ setTimeout(async()=>{let j=null;try{j=JSON.parse(sessionStorage.getItem('oracle.
 
 /* =========================================================== ORACLE Code: the second column */
 const CP={ws:localStorage.getItem('oracle.code.ws')||'',tree:null,file:null};
-function codeMode(on){document.body.classList.toggle('code',on);$('#codeBtn').setAttribute('aria-pressed',on);localStorage.setItem('oracle.code',on?'1':'');if(on)cpLoadWs();setTimeout(placeholder,300)}
-$('#codeBtn').onclick=()=>codeMode(!document.body.classList.contains('code'));$('#cpClose').onclick=()=>codeMode(false);
+function codeMode(on){document.body.classList.toggle('code',on);document.body.classList.remove('cp-chat');$('#codeBtn').setAttribute('aria-pressed',on);localStorage.setItem('oracle.code',on?'1':'');if(on)cpLoadWs();setTimeout(placeholder,300)}
+$('#codeBtn').onclick=()=>{const on=document.body.classList.contains('code');
+ if(on&&narrow()&&document.body.classList.contains('cp-chat'))return cpView(false);  /* phones: back to the project */
+ codeMode(!on)};$('#cpClose').onclick=()=>codeMode(false);
 $$('.cp-tabs button').forEach(b=>b.onclick=()=>cpTab(b.dataset.t));
-function cpTab(t){$$('.cp-tabs button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.t===t));$$('.cp-pane').forEach(p=>p.hidden=p.dataset.p!==t);if(t==='preview')cpPreview()}
+const narrow=()=>matchMedia('(max-width:820px)').matches;
+function cpView(chat){document.body.classList.toggle('cp-chat',!!chat);if(chat){toBottom(true);setTimeout(()=>q.focus(),50)}}
+$('#cpChatBtn').onclick=()=>cpView(true);
+function cpTab(t){cpView(false);$$('.cp-tabs button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.t===t));$$('.cp-pane').forEach(p=>p.hidden=p.dataset.p!==t);if(t==='preview')cpPreview()}
 function cpPrevBlank(){$('#cpPrev').src='about:blank'}
 async function cpPreview(){const f=$('#cpPrev'),path=$('#cpPrevPath');if(!CP.ws){path.textContent='Open or create a project first.';cpPrevBlank();return}
  let o;try{o=await fetch('/api/code/preview?ws='+encodeURIComponent(CP.ws)).then(x=>x.json())}catch(e){return}
@@ -2054,7 +2064,7 @@ async function cpLoadWs(){let o;try{o=await fetch('/api/code/workspaces').then(x
  const sel=$('#cpWs');const list=o.workspaces||[];
  sel.innerHTML='<option value="">＋ New project (describe it below)</option>'+list.map(w=>`<option value="${esc(w.id)}"${w.id===CP.ws?' selected':''}>${esc(w.name)}${w.kind==='github'?' · '+esc(w.branch||''):w.kind==='local'?' · folder':' · new'}${w.exists?'':' (missing)'}</option>`).join('');
  if(CP.ws&&!list.some(w=>w.id===CP.ws))CP.ws='';
- sel.value=CP.ws;placeholder();if(CP.ws)cpLoadTree();else{$('#cpTree').innerHTML='<p class="hint"><b>Describe what to build</b> in the question box (e.g. “a browser snake game” or “a Python script that renames my photos by date”) and ORACLE starts a new project and builds it. Or <b>+ Open</b> one of your GitHub repositories or a folder on this computer.</p>';
+ sel.value=CP.ws;placeholder();if(CP.ws)cpLoadTree();else{$('#cpTree').innerHTML='<p class="hint"><b>Describe what to build</b> in the question box (e.g. “a browser snake game” or “a Python script that renames my photos by date”) and ORACLE starts a new project and builds it. Or <b>+ Open</b> one of your GitHub repositories or a folder on this computer.</p><p class="mobonly"><button class="btn" onclick="cpView(true)">✏️ Describe what to build</button></p>';
   $('#cpChanges').innerHTML='';$('#cpShip').innerHTML='';$('#cpRuns').innerHTML=''}}
 $('#cpWs').onchange=e=>{setTimeout(placeholder,0);$('#cpFilter').value='';CP.ws=e.target.value;localStorage.setItem('oracle.code.ws',CP.ws);CP.file=null;$('#cpView').innerHTML='';$('#cpPath').textContent='';cpLoadTree()};
 async function cpLoadTree(){cpRefreshChanges();cpLoadRuns();const box=$('#cpTree');box.innerHTML='<p class="hint">Loading files…</p>';
@@ -2093,6 +2103,7 @@ async function cpOpenProject(url,body,msg){$('#cpOpenMsg').textContent=msg;$('#c
 
 /* the coding agent: tasks typed while the Code column is open go to the project */
 async function codeTask(task,opts){
+ if(narrow())cpView(true);
  setBusy(true);document.body.classList.add('asked','thinking');
  const d=newCard(task,[]);curCard=d;if(conv.turns.length)d.classList.add('followup');feed.append(d);toBottom(true);
  const st=d.querySelector('.answer-text');st.textContent='starting the coding agent…';
