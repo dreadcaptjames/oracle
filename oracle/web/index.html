@@ -827,7 +827,7 @@ function md(text){
 document.addEventListener('click',e=>{const b=e.target.closest('.cp');if(!b)return;
  const box=b.closest('.code'),shell=/^(bash|sh|shell|zsh|fish|console|terminal|powershell|ps1|cmd)$/.test(box.dataset.lang||'');
  let t=box.querySelector('pre').innerText.replace(/\n$/,'');if(shell)t=t.split('\n').map(l=>l.replace(/^\s*(\$|PS [^>]*>)\s+/,'')).join('\n');
- navigator.clipboard.writeText(t);b.textContent='copied';setTimeout(()=>b.textContent='copy',1200)});
+ copyFlash(b,t,'copy')});
 const TONE={plan:'k-good',proven:'k-good',probable:'k-good',tested:'k-good',checked:'k-good',likely:'k-warn',untested:'k-warn',draft:'k-warn',issues:'k-warn',failing:'k-bad',unknown:'k-bad'};
 Object.assign(LABEL,{stopped:'STOPPED',vision:'SEEN',read:'FROM YOUR FILES',song:'SONG',composed:'COMPOSED',checked:'DESIGN CHECKED',issues:'NEEDS REVIEW',draft:'CHECKING',sourced:'SOURCED',image:'IMAGE',video:'VIDEO'});
 TONE.video='k-good';TONE.stopped='k-warn';TONE.vision='k-warn';TONE.read='k-warn';TONE.song='k-good';TONE.composed='k-good';
@@ -988,7 +988,7 @@ function fill(d,r){
   <div class="trace"><div><ol>${steps}</ol></div></div>`;
  const w=d.querySelector('.why');if(w)w.onclick=()=>{const t=d.querySelector('.trace'),o=t.classList.toggle('open');
   w.textContent=o?'hide reasoning ▴':'show reasoning ▾';w.setAttribute('aria-expanded',o)};
- d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(r.raw||r.answer);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy',1200)};
+ d.querySelector('.copy').onclick=e=>{copyFlash(e.target,r.raw||r.answer,'copy')};
  d.querySelector('.again').onclick=()=>ask(r.question);
  const gdoc=d.querySelector('.gdoc');if(gdoc)gdoc.onclick=()=>toDrive({kind:'answer',text:`# ${r.question}\n\n${r.raw||r.answer}`,title:r.question.slice(0,90)},'the answer');
  const gist=d.querySelector('.gist');if(gist)gist.onclick=()=>{const m=(r.raw||r.answer).match(/```(\w*)\n([\s\S]*?)```/);
@@ -1017,7 +1017,7 @@ function fill(d,r){
  if(isImage){fillImage(d,r);d.querySelector('.copy').textContent='copy prompt'}
  if(isAudio){fillAudio(d,r)}
  if(isVideo){fillVideo(d,r);d.querySelector('.copy').textContent='copy prompt'}
- if(isDesign){fillDesign(d,r);d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(r.meta.html);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy',1200)}}}
+ if(isDesign){fillDesign(d,r);d.querySelector('.copy').onclick=e=>{copyFlash(e.target,r.meta.html,'copy')}}}
 
 /* =========================================================== design engine (preview + checks + repair) */
 const DEVICES={phone:[390,780],tablet:[820,1000],desktop:[1280,800]};
@@ -1294,7 +1294,7 @@ function fillImage(d,r){
   if(b.dataset.act==='animate')return streamCard('/api/video/animate',{image:b.dataset.f,question:'animate: '+m.prompt},'animate: '+m.prompt);
   const o=await fetch('/api/image/'+b.dataset.act,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:b.dataset.f})}).then(x=>x.json());
   if(b.dataset.act==='save'){b.textContent='saved ✓';toast('Saved to '+o.path)}});
- d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(m.prompt);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy prompt',1200)};
+ d.querySelector('.copy').onclick=e=>{copyFlash(e.target,m.prompt,'copy prompt')};
  const vb=slot.querySelector('.vary');if(vb)vb.onclick=()=>vary(d,r,2);
  const gt=slot.querySelector('.gtext');if(gt)gt.onclick=()=>textPanel(d,r)}
 const GSTYLES=[['bold','Bold (classic thumbnail)'],['punch','Punchy yellow'],['boxed','Boxed highlight'],['clean','Clean & modern'],
@@ -1402,8 +1402,7 @@ function fillAudio(d,r){
  const rr=slot.querySelector('.rerender');if(rr)rr.onclick=()=>streamCard('/api/audio/rerender',{question:r.question,mode:'song',
   tags:m.tags,lyrics:slot.querySelector('.lyrics textarea').value,duration:m.duration_asked,title:m.title},r.question+' (edited lyrics)');
  const fs=slot.querySelector('.fullsong');if(fs)fs.onclick=()=>streamCard('/api/audio/rerender',{question:r.question+' — '+m.tags,mode:'song'},r.question+' (full song)');
- d.querySelector('.copy').textContent='copy lyrics';d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(m.lyrics||m.tags);
-  e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy lyrics',1200)};
+ d.querySelector('.copy').textContent='copy lyrics';d.querySelector('.copy').onclick=e=>copyFlash(e.target,m.lyrics||m.tags,'copy lyrics');
  if(!sung&&m.kind!=='song')d.querySelector('.copy').hidden=true}
 function fillVideo(d,r){
  const v=r.meta.video,slot=d.querySelector('.vid-slot'),src='/api/video/file/'+encodeURIComponent(v.file);
@@ -1426,7 +1425,7 @@ function fillVideo(d,r){
   try{const o=await jpost('/api/video/export',{file:v.file,format:fmt});toast('Saved to '+o.path)}catch(err){toast('Export failed: '+err.message)}
   e.target.value='';e.target.disabled=false};
  const rt=slot.querySelector('.retake');if(rt)rt.onclick=()=>streamCard('/api/video/retake',{question:r.question},r.question);
- d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(r.meta.prompt);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy prompt',1200)}}
+ d.querySelector('.copy').onclick=e=>{copyFlash(e.target,r.meta.prompt,'copy prompt')}}
 /* =========================================================== image studio + models */
 let MODELS=null;
 const jpost=(u,b)=>fetch(u,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b||{})}).then(async x=>{const o=await x.json().catch(()=>({}));if(!x.ok)throw new Error(o.error||x.statusText);return o});
@@ -1502,7 +1501,7 @@ async function fillStudio(d,r){
    fix_faces:{auto:null,on:true,off:false}[f('fix_faces').value],upscale:+f('upscale').value});
   if(!out.prompt.trim()){f('prompt').focus();return toast('Write a prompt first')}
   streamCard('/api/image/paint',{settings:out,question:r.question},r.question)};
- d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(f('prompt').value);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy prompt',1200)}}
+ d.querySelector('.copy').onclick=e=>{copyFlash(e.target,f('prompt').value,'copy prompt')}}
 /* =========================================================== video studio + video models */
 let VMODELS=null;
 async function loadVModels(){try{VMODELS=await fetch('/api/video/models').then(x=>x.json())}catch(e){VMODELS=null}renderVModels();return VMODELS}
@@ -1548,7 +1547,7 @@ async function fillVideoStudio(d,r){
    flow_shift:num('flow_shift'),width:num('width'),height:num('height'),shape,seed:f('seed').value===''?null:+f('seed').value,
    prompt:f('prompt').value,negative:f('negative').value});
   streamCard('/api/video/render',{settings:out,question:r.question},r.question)};
- d.querySelector('.copy').onclick=e=>{navigator.clipboard.writeText(f('prompt').value);e.target.textContent='copied';setTimeout(()=>e.target.textContent='copy prompt',1200)}}
+ d.querySelector('.copy').onclick=e=>{copyFlash(e.target,f('prompt').value,'copy prompt')}}
 
 /* =========================================================== updates */
 let UPD=null;
@@ -1803,9 +1802,26 @@ window.openEditor=openEditor;
 const MAC=/Mac/.test(navigator.platform),MOD=MAC?'⌘':'Ctrl+';
 async function readClip(){try{if(navigator.clipboard&&navigator.clipboard.readText)return await navigator.clipboard.readText()}catch(e){}
  try{return (await fetch('/api/clipboard').then(x=>x.json())).text||''}catch(e){return ''}}
-async function writeClip(t){try{await navigator.clipboard.writeText(t);return}catch(e){}
- const ta=document.createElement('textarea');ta.value=t;ta.style.cssText='position:fixed;opacity:0';document.body.append(ta);ta.select();
- document.execCommand('copy');ta.remove()}
+/* Copy text, everywhere: the Clipboard API on secure pages (this computer, HTTPS); on plain http:// (other devices
+   on Wi-Fi/Tailscale) that API doesn't exist, so the classic copy command is used, set up so iPhones accept it too.
+   Returns true when the text was copied. */
+async function writeClip(t){t=String(t??'');
+ if(navigator.clipboard&&window.isSecureContext){try{await navigator.clipboard.writeText(t);return true}catch(e){}}
+ const ta=document.createElement('textarea');ta.value=t;ta.setAttribute('readonly','');
+ ta.style.cssText='position:fixed;top:0;left:0;width:1px;height:1px;padding:0;border:0;opacity:0;font-size:16px';
+ document.body.append(ta);ta.focus({preventScroll:true});ta.select();try{ta.setSelectionRange(0,t.length)}catch(e){}
+ let ok=false;try{ok=document.execCommand('copy')}catch(e){}ta.remove();return ok}
+/* the last resort: show the text selected, to copy by hand */
+function copyByHand(t){const o=document.createElement('div');o.className='sharedlg';
+ o.innerHTML=`<div class="cp-dlg" style="max-width:40rem;width:92vw"><b style="font:600 .85rem var(--sans)">Copy this</b>
+  <textarea readonly style="width:100%;min-height:12rem;font:.8rem var(--mono,monospace);background:var(--code-bg);color:var(--fg);border:1px solid var(--line);border-radius:.5rem;padding:.5rem"></textarea>
+  <p class="hint">This browser wouldn't let ORACLE copy it. It's selected: press Ctrl+C (⌘C), or long-press and choose Copy.</p>
+  <div class="addrow"><button class="btn">Done</button></div></div>`;
+ const ta=o.querySelector('textarea');ta.value=t;document.body.append(o);ta.focus();ta.select();
+ o.querySelector('button').onclick=()=>o.remove();o.onclick=e=>{if(e.target===o)o.remove()}}
+/* a copy button: copy, then flash "copied" on it */
+async function copyFlash(btn,t,label){const ok=await writeClip(t);if(!ok){copyByHand(t);return}
+ if(btn){const was=label||btn.textContent;btn.textContent='copied';setTimeout(()=>btn.textContent=was,1200)}}
 function insertText(el,t){el.focus();if(el.isContentEditable){document.execCommand('insertText',false,t);return}
  const a=el.selectionStart??el.value.length,b=el.selectionEnd??a;el.setRangeText(t,a,b,'end');el.dispatchEvent(new Event('input',{bubbles:true}))}
 function closeCtx(){const m=document.querySelector('.ctxmenu');if(m)m.remove()}
