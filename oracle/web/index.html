@@ -509,6 +509,9 @@ body.code .main{order:1}
 #cpWs{flex:1;min-width:0;background:var(--code-bg);color:var(--fg);border:1px solid var(--line);border-radius:.45rem;padding:.3rem .45rem;font:.82rem var(--sans)}
 .cp-tabs{margin:.5rem .8rem 0;flex-shrink:0}
 .cp-body{flex:1;min-height:0;display:flex;flex-direction:column;padding:.5rem .8rem .8rem}
+.cp-ask{display:flex;gap:.5rem;align-items:flex-end;padding:.6rem .8rem calc(.7rem + env(safe-area-inset-bottom));border-top:1px solid var(--line)}
+.cp-ask textarea{flex:1;min-width:0;resize:none;max-height:11rem;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:.7rem;padding:.6rem .75rem;font:1rem/1.4 var(--sans)}
+.cp-ask textarea:focus{outline:none;border-color:var(--accent2)}
 .cp-pane{flex:1;min-height:0;overflow:auto;display:flex;flex-direction:column;gap:.4rem}
 .cp-pane[hidden]{display:none}
 #cpFilter,#cpRepoQ,#cpLocal,#cpNew{background:var(--code-bg);color:var(--fg);border:1px solid var(--line);border-radius:.45rem;padding:.4rem .55rem;font:.82rem var(--sans);width:100%}
@@ -672,6 +675,7 @@ body.code #q::placeholder{color:var(--accent2)}
     <iframe id="cpPrev" title="Project preview" sandbox="allow-scripts allow-forms allow-modals allow-popups" style="flex:1;width:100%;min-height:20rem;border:1px solid var(--line);border-radius:.6rem;background:#fff"></iframe></div>
    <div class="cp-pane" data-p="run" hidden><label class="mrow" style="gap:.5rem;font:.8rem var(--sans)"><input type="checkbox" id="cpAuto"> <span>Let the agent run commands in this project without asking</span></label><div id="cpRuns"><p class="hint">Commands the agent runs (tests, builds) and their output appear here.</p></div></div>
   </div>
+  <form id="cpAsk" class="cp-ask" autocomplete="off"><textarea id="cpQ" rows="1" aria-label="Tell the coding agent what to do" placeholder="Describe what to build…"></textarea><button class="btn" id="cpGo" type="submit" title="Send (Enter)">✦ Send</button></form>
   <div id="cpIssues" hidden><div class="cp-dlg"><div style="flex-direction:row;align-items:center"><b style="flex:1;font:600 .85rem var(--sans)">Open issues</b><button class="iconbtn" id="cpIssuesX" aria-label="Close">✕</button></div><div id="cpIssueList" class="cp-list"><p class="hint">Loading…</p></div></div></div>
   <div id="cpOpen" hidden><div class="cp-dlg">
    <div class="seg cp-otabs"><button data-o="gh" aria-pressed="true">GitHub</button><button data-o="local" class="localonly">Folder</button><button data-o="new">New project</button><button class="iconbtn" id="cpOpenX" aria-label="Close">✕</button></div>
@@ -2058,6 +2062,14 @@ $$('.cp-tabs button').forEach(b=>b.onclick=()=>cpTab(b.dataset.t));
 const narrow=()=>matchMedia('(max-width:820px)').matches;
 function cpView(chat){document.body.classList.toggle('cp-chat',!!chat);if(chat){toBottom(true);setTimeout(()=>q.focus(),50)}}
 $('#cpChatBtn').onclick=()=>cpView(true);
+const cpQ=$('#cpQ');
+function cpGrow(){cpQ.style.height='auto';cpQ.style.height=Math.min(cpQ.scrollHeight,176)+'px'}
+function cpPh(){cpQ.placeholder=narrow()?(CP.ws?'What should I change?':'What should I build?'):CP.ws?'Tell the coding agent what to do in this project…':'Describe what to build: ORACLE starts a new project…';$('#cpGo').textContent=busy?'■ Stop':'✦ Send'}
+cpQ.addEventListener('input',cpGrow);
+cpQ.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!narrow()){e.preventDefault();$('#cpAsk').requestSubmit()}});
+$('#cpAsk').onsubmit=e=>{e.preventDefault();if(busy)return stop();const t=cpQ.value.trim();if(!t)return cpQ.focus();
+ cpQ.value='';cpGrow();ask(t)};
+setInterval(()=>{if(document.body.classList.contains('code'))cpPh()},700);
 function cpTab(t){cpView(false);$$('.cp-tabs button').forEach(x=>x.setAttribute('aria-pressed',x.dataset.t===t));$$('.cp-pane').forEach(p=>p.hidden=p.dataset.p!==t);if(t==='preview')cpPreview()}
 function cpPrevBlank(){$('#cpPrev').src='about:blank'}
 async function cpPreview(){const f=$('#cpPrev'),path=$('#cpPrevPath');if(!CP.ws){path.textContent='Open or create a project first.';cpPrevBlank();return}
@@ -2070,7 +2082,7 @@ async function cpLoadWs(){let o;try{o=await fetch('/api/code/workspaces').then(x
  const sel=$('#cpWs');const list=o.workspaces||[];
  sel.innerHTML='<option value="">＋ New project (describe it below)</option>'+list.map(w=>`<option value="${esc(w.id)}"${w.id===CP.ws?' selected':''}>${esc(w.name)}${w.kind==='github'?' · '+esc(w.branch||''):w.kind==='local'?' · folder':' · new'}${w.exists?'':' (missing)'}</option>`).join('');
  if(CP.ws&&!list.some(w=>w.id===CP.ws))CP.ws='';
- sel.value=CP.ws;placeholder();if(CP.ws)cpLoadTree();else{$('#cpTree').innerHTML='<p class="hint"><b>Describe what to build</b> in the question box (e.g. “a browser snake game” or “a Python script that renames my photos by date”) and ORACLE starts a new project and builds it. Or <b>+ Open</b> one of your GitHub repositories or a folder on this computer.</p><p class="mobonly"><button class="btn" onclick="cpView(true)">✏️ Describe what to build</button></p>';
+ sel.value=CP.ws;placeholder();if(CP.ws)cpLoadTree();else{$('#cpTree').innerHTML='<p class="hint"><b>Describe what to build</b> in the question box (e.g. “a browser snake game” or “a Python script that renames my photos by date”) and ORACLE starts a new project and builds it. Or <b>+ Open</b> one of your GitHub repositories or a folder on this computer.</p><p class="mobonly"><button class="btn" onclick="cpQ.focus()">✏️ Describe what to build</button></p>';
   $('#cpChanges').innerHTML='';$('#cpShip').innerHTML='';$('#cpRuns').innerHTML=''}}
 $('#cpWs').onchange=e=>{setTimeout(placeholder,0);$('#cpFilter').value='';CP.ws=e.target.value;localStorage.setItem('oracle.code.ws',CP.ws);CP.file=null;$('#cpView').innerHTML='';$('#cpPath').textContent='';cpLoadTree()};
 async function cpLoadTree(){cpRefreshChanges();cpLoadRuns();const box=$('#cpTree');box.innerHTML='<p class="hint">Loading files…</p>';
