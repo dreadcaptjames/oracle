@@ -90,11 +90,21 @@ def conversation_text(title: str, turns: list, when: float | None = None) -> str
     return "\n\n".join(out)
 
 
-def save_conversation(cid: str, title: str, turns: list, private: bool = False, updated: float | None = None):
+DEVICES = ("phone", "tablet", "pc", "computer")
+
+
+def save_conversation(cid: str, title: str, turns: list, private: bool = False, updated: float | None = None,
+                      device: str | None = None, created: float | None = None):
     cid = _safe_id(cid)
     d = conv_dir()
+    try:  # where a conversation was started never changes, whoever continues it
+        old = json.loads((d / f"{cid}.json").read_text())
+    except Exception:
+        old = {}
+    dev = old.get("device") or (device if device in DEVICES else None) or "pc"
     (d / f"{cid}.json").write_text(json.dumps({"id": cid, "title": title, "private": bool(private),
-                                               "updated": updated or time.time(), "turns": turns}))
+                                               "updated": updated or time.time(), "turns": turns, "device": dev,
+                                               "created": old.get("created") or created or updated or time.time()}))
     txt = d / f"{cid}.txt"
     if private or not turns:
         txt.unlink(missing_ok=True)
@@ -102,6 +112,31 @@ def save_conversation(cid: str, title: str, turns: list, private: bool = False, 
         when = updated / 1000 if updated and updated > 1e11 else updated  # the window sends milliseconds
         txt.write_text(conversation_text(title, turns, when), encoding="utf-8")
         index_soon()
+
+
+def list_conversations() -> list:
+    """Every saved conversation, newest first, without the turns."""
+    out = []
+    for f in conv_dir().glob("*.json"):
+        try:
+            c = json.loads(f.read_text())
+        except Exception:
+            continue
+        turns = c.get("turns") or []
+        out.append({"id": c.get("id") or f.stem, "title": c.get("title") or "", "private": bool(c.get("private")),
+                    "updated": c.get("updated") or 0, "created": c.get("created") or c.get("updated") or 0,
+                    "device": c.get("device") or "pc", "count": len(turns)})
+    out.sort(key=lambda c: c["updated"], reverse=True)
+    return out
+
+
+def get_conversation(cid: str) -> dict | None:
+    try:
+        c = json.loads((conv_dir() / f"{_safe_id(cid)}.json").read_text())
+    except Exception:
+        return None
+    c.setdefault("device", "pc")
+    return c
 
 
 def delete_conversation(cid: str | None = None, everything: bool = False):

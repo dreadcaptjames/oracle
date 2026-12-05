@@ -427,6 +427,11 @@ aside.on{transform:none}
  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #hist li:hover{background:color-mix(in srgb,var(--accent2) 12%,transparent);color:var(--ink)}
 #hist .empty{cursor:default;font-style:italic}
+.devtabs{display:flex;flex-wrap:wrap;gap:.3rem;margin:.1rem 0 .2rem}
+.devtabs button{background:none;border:1px solid var(--line);color:var(--dim);border-radius:999px;padding:.2rem .6rem;font:.78rem var(--sans);cursor:pointer}
+.devtabs button[aria-pressed=true]{background:color-mix(in srgb,var(--accent2) 18%,transparent);color:var(--ink);border-color:var(--accent2)}
+#hist .grp{cursor:default;padding:.6rem .65rem .15rem;font:600 .7rem var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);background:none}
+#hist .grp:hover{background:none;color:var(--faint)}
 #hist li{position:relative;padding-right:2rem}
 #hist .del{position:absolute;right:.35rem;top:50%;transform:translateY(-50%);background:none;border:0;color:var(--faint);cursor:pointer;font-size:.95rem;padding:.25rem .4rem;border-radius:.4rem;opacity:0}
 #hist li:hover .del,#hist .del:focus{opacity:1}
@@ -576,6 +581,7 @@ body.code #q::placeholder{color:var(--accent2)}
 <aside id="side" aria-label="Past questions">
   <div class="panel-head"><h2>Conversations</h2><button class="iconbtn" data-close aria-label="Close">✕</button></div>
   <button class="btn" id="newchat">✧ New conversation</button>
+  <div class="devtabs" id="devtabs" role="group" aria-label="Show conversations started on"></div>
   <ul id="hist"></ul>
   <button class="btn" id="clear">Delete all conversations</button>
 </aside>
@@ -2199,7 +2205,12 @@ if(localStorage.getItem('oracle.code'))codeMode(true);
 
 /* =========================================================== conversations */
 const CKEY='oracle.conversations';
-const newConv=()=>({id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:'',created:Date.now(),updated:Date.now(),turns:[]});
+const MYDEV=(()=>{const u=navigator.userAgent;
+ if(/iPad|Tablet/i.test(u)||(/Android/i.test(u)&&!/Mobile/i.test(u))||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1))return'tablet';
+ if(/Mobi|iPhone|Android/i.test(u))return'phone';
+ return /^(localhost|127\.|\[?::1)/.test(location.hostname)||window.pywebview?'pc':'computer'})();
+const DEVNAME={phone:'📱 Phone',tablet:'📱 Tablet',pc:'🖥️ This PC',computer:'💻 Other computer'};
+const newConv=()=>({device:MYDEV,id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:'',created:Date.now(),updated:Date.now(),turns:[]});
 let conv=newConv(),replyTo=null;
 const loadConvs=()=>{try{return JSON.parse(localStorage.getItem(CKEY)||'[]')}catch(e){return[]}};
 function storeConvs(list){ // keep within browser storage limits by dropping the oldest conversations
@@ -2213,12 +2224,32 @@ const slim=t=>({question:t.question,answer:t.answer,raw:t.raw,format:t.format,so
 function persistConv(){if(!conv.turns.length)return;conv.updated=Date.now();
  if(conv.temp){fullness();return}  /* temporary: never saved, never sent to the computer's memory */
  conv.title=conv.title||conv.turns[0].question||'Conversation';
- const list=loadConvs().filter(c=>c.id!==conv.id);list.unshift(conv);storeConvs(list.slice(0,150));renderConvs();syncConv(conv);fullness()}
+ const list=loadConvs().filter(c=>c.id!==conv.id);list.unshift(conv);storeConvs(list.slice(0,300));renderConvs();syncConv(conv);fullness()}
 const syncTimers={};
+const convBody=c=>({id:c.id,title:c.title,private:!!c.private,updated:c.updated,created:c.created,device:c.device||MYDEV,turns:c.turns.map(slim)});
+function markSynced(id){const l=loadConvs();const x=l.find(c=>c.id===id);if(x&&!x.synced){x.synced=true;storeConvs(l)}if(conv.id===id)conv.synced=true}
 function syncConv(c){clearTimeout(syncTimers[c.id]);syncTimers[c.id]=setTimeout(()=>{
- jpost('/api/convs/save',{id:c.id,title:c.title,private:!!c.private,updated:c.updated,turns:c.turns.map(slim)}).catch(()=>{})},800)}
+ jpost('/api/convs/save',convBody(c)).then(()=>markSynced(c.id)).catch(()=>{})},800)}
+/* every device sees every conversation: ORACLE's computer keeps the master copy */
+let pulling=false;
+async function pullConvs(){if(pulling)return;pulling=true;try{
+ const remote=await fetch('/api/convs').then(x=>{if(!x.ok)throw 0;return x.json()});const ids=new Set(remote.map(c=>c.id));
+ let local=loadConvs();const byId=Object.fromEntries(local.map(c=>[c.id,c]));
+ for(const c of local)if(!ids.has(c.id)&&!c.synced)jpost('/api/convs/save',convBody(c)).then(()=>markSynced(c.id)).catch(()=>{});  /* not uploaded yet */
+ local=local.filter(c=>ids.has(c.id)||!c.synced);  /* deleted on another device */
+ for(const r of remote){const l=byId[r.id];
+  if(l&&l.updated>=r.updated){l.device=r.device;l.synced=true;continue}
+  if(l&&conv.id===r.id&&busy)continue;
+  const full=await fetch('/api/convs/get?id='+encodeURIComponent(r.id)).then(x=>x.ok?x.json():null).catch(()=>null);if(!full)continue;
+  const c={id:full.id,title:full.title,private:!!full.private,updated:full.updated,created:full.created||full.updated,device:full.device,turns:full.turns||[],synced:true};
+  local=local.filter(x=>x.id!==c.id);local.push(c);
+  if(conv.id===c.id&&!busy){conv=c;openConv(c)}}
+ local.sort((a,b)=>b.updated-a.updated);storeConvs(local.slice(0,300));
+ if(!local.some(c=>c.id===conv.id)&&conv.synced)startNew();renderConvs()}catch(e){}finally{pulling=false}}
+setTimeout(pullConvs,1200);setInterval(()=>{if(!document.hidden)pullConvs()},30000);
+addEventListener('focus',()=>pullConvs());document.addEventListener('visibilitychange',()=>{if(!document.hidden)pullConvs()});
 setTimeout(()=>{if(localStorage.getItem('oracle.convsynced'))return; /* first run: give ORACLE the conversations it doesn't have yet */
- const list=loadConvs();let k=0;(async()=>{for(const c of list){try{await jpost('/api/convs/save',{id:c.id,title:c.title,private:!!c.private,updated:c.updated,turns:c.turns.map(slim)});k++}catch(e){return}}
+ const list=loadConvs();let k=0;(async()=>{for(const c of list){try{await jpost('/api/convs/save',convBody(c));markSynced(c.id);k++}catch(e){return}}
   localStorage.setItem('oracle.convsynced','1')})()},3000);
 let CTX=32768;
 fetch('/api/devices').then(x=>x.json()).then(o=>{if(o&&o.context)CTX=o.context;fullness()}).catch(()=>{});
@@ -2246,10 +2277,21 @@ function placeholder(){q.placeholder=document.body.classList.contains('code')&&t
 function updateHist(){persistConv()}
 const ago=t=>{const s=(Date.now()-t)/1000;return s<60?'just now':s<3600?Math.floor(s/60)+' min ago':s<86400?Math.floor(s/3600)+' h ago':
  s<7*86400?Math.floor(s/86400)+' d ago':new Date(t).toLocaleDateString()};
-function renderConvs(){const ul=$('#hist');ul.innerHTML='';const list=loadConvs();
+let devFilter=localStorage.getItem('oracle.devfilter')||'all';
+function renderConvs(){const ul=$('#hist');ul.innerHTML='';const all=loadConvs();
+ const devs=['phone','tablet','pc','computer'].filter(d=>all.some(c=>(c.device||'pc')===d));
+ if(devFilter!=='all'&&!devs.includes(devFilter))devFilter='all';
+ const tabs=$('#devtabs');tabs.hidden=devs.length<2;
+ tabs.innerHTML=['all',...devs].map(d=>`<button type="button" data-d="${d}" aria-pressed="${d===devFilter}">${d==='all'?'All':DEVNAME[d]}</button>`).join('');
+ tabs.querySelectorAll('button').forEach(b=>b.onclick=()=>{devFilter=b.dataset.d;localStorage.setItem('oracle.devfilter',devFilter);renderConvs()});
+ const list=all.filter(c=>devFilter==='all'||(c.device||'pc')===devFilter);
  if(!list.length){ul.innerHTML='<li class="empty">No conversations yet.</li>';return}
- for(const c of list){const li=document.createElement('li');if(c.id===conv.id)li.classList.add('current');
-  li.innerHTML=`<b>${esc(c.title||'Conversation')}</b><span class="meta-line">${c.turns.length} ${c.turns.length===1?'question':'questions'} · ${ago(c.updated)}</span>`;
+ const day=t=>{const d=new Date(t),n=new Date();const k=Math.floor((new Date(n.toDateString())-new Date(d.toDateString()))/864e5);
+  return k<=0?'Today':k===1?'Yesterday':k<7?'This week':k<30?'This month':d.toLocaleDateString(undefined,{month:'long',year:'numeric'})};
+ let last='';
+ for(const c of list){const g=day(c.updated);if(g!==last){last=g;const h=document.createElement('li');h.className='grp';h.textContent=g;ul.append(h)}
+  const li=document.createElement('li');if(c.id===conv.id)li.classList.add('current');
+  li.innerHTML=`<b>${esc(c.title||'Conversation')}</b><span class="meta-line">${devs.length>1&&devFilter==='all'?DEVNAME[c.device||'pc']+' · ':''}${c.turns.length} ${c.turns.length===1?'question':'questions'} · ${ago(c.updated)}</span>`;
   li.title=c.title;li.onclick=()=>{openConv(c);closePanels()};
   const x=document.createElement('button');x.className='del';x.type='button';x.textContent='🗑';x.title='Delete this conversation';
   x.setAttribute('aria-label','Delete conversation: '+(c.title||'Conversation'));x.onclick=e=>{e.stopPropagation();deleteConv(c)};

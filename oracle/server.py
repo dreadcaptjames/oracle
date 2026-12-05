@@ -207,6 +207,16 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/devices":
                 from . import devices
                 return self._send(200, json.dumps(devices.info()).encode(), "application/json")
+            if self.path == "/api/convs" or self.path.startswith("/api/convs/get?"):
+                from . import library
+                if self.path == "/api/convs":
+                    return self._send(200, json.dumps(library.list_conversations()).encode(), "application/json")
+                from urllib.parse import parse_qs, urlsplit
+                cid = (parse_qs(urlsplit(self.path).query).get("id") or [""])[0]
+                c = library.get_conversation(cid) if cid else None
+                if c is None:
+                    return self._send(404, b'{"error":"no such conversation"}', "application/json")
+                return self._send(200, json.dumps(c).encode(), "application/json")
             if self.path == "/api/storage":
                 from . import storage
                 return self._send(200, json.dumps(storage.usage()).encode(), "application/json")
@@ -1103,7 +1113,8 @@ def make_handler(oracle, remote=False, lock=None):
                 if self.path == "/api/convs/save":
                     turns = body.get("turns") if isinstance(body.get("turns"), list) else []
                     library.save_conversation(str(body.get("id")), str(body.get("title") or "")[:300], turns[:500],
-                                              bool(body.get("private")), body.get("updated"))
+                                              bool(body.get("private")), body.get("updated"),
+                                              str(body.get("device") or ""), body.get("created"))
                     out = {"ok": True}
                 elif self.path == "/api/convs/delete":
                     library.delete_conversation(body.get("id"), everything=bool(body.get("all")))
