@@ -1132,9 +1132,23 @@ def make_handler(oracle, remote=False, lock=None):
             return self._send(200, json.dumps(out).encode(), "application/json")
 
         def _code_get(self):
-            from urllib.parse import parse_qs, urlsplit
+            from urllib.parse import parse_qs, unquote, urlsplit
             from . import codespace as cs
             u = urlsplit(self.path)
+            if u.path.startswith("/api/code/raw/"):  # the Preview tab: the project's own files, sandboxed
+                parts = u.path.split("/", 5)  # '', api, code, raw, <ws>, <path>
+                try:
+                    data, ctype = cs.raw(unquote(parts[4]), unquote(parts[5]) if len(parts) > 5 else "")
+                except (cs.CodeError, IndexError) as e:
+                    return self._send(404, str(e).encode(), "text/plain")
+                self.send_response(200)
+                self.send_header("Content-Type", ctype + ("; charset=utf-8" if ctype.startswith("text/") else ""))
+                self.send_header("Content-Security-Policy", "sandbox allow-scripts allow-forms allow-modals allow-popups")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+                return
             qs = {k: v[0] for k, v in parse_qs(u.query).items()}
             try:
                 if u.path == "/api/code/workspaces":
@@ -1145,6 +1159,8 @@ def make_handler(oracle, remote=False, lock=None):
                     out = cs.tree(qs.get("ws", ""))
                 elif u.path == "/api/code/file":
                     out = cs.read(qs.get("ws", ""), qs.get("path", ""))
+                elif u.path == "/api/code/preview":
+                    out = {"entry": cs.preview_entry(qs.get("ws", ""))}
                 elif u.path == "/api/code/changes":
                     from . import codeagent
                     out = {"changes": codeagent.changes(qs.get("ws", ""))}
@@ -1205,7 +1221,7 @@ def make_handler(oracle, remote=False, lock=None):
                 elif self.path == "/api/code/open-local":
                     out = cs.open_local(str(body.get("path", "")))
                 elif self.path == "/api/code/new":
-                    out = cs.new_project(str(body.get("name", "")))
+                    out = cs.new_project(str(body.get("name") or cs.name_for(str(body.get("task", "")))))
                 elif self.path == "/api/code/close":
                     cs.close(str(body.get("id", "")), bool(body.get("delete")))
                     out = {"ok": True}

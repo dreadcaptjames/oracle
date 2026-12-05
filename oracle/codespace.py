@@ -190,10 +190,23 @@ def open_local(path: str) -> dict:
                      name=p.name)
 
 
+def name_for(task: str) -> str:
+    """A short project name from a request ('build a browser snake game' -> 'snake-game')."""
+    words = re.sub(r"\b(?:please|can you|could you|i want|i need|make|build|create|write|code|develop|me|a|an|the|"
+                   r"simple|small|basic|little|new|app|application|program|project|that|which|in|using|with|for|to|"
+                   r"of|and|my|some)\b", " ", task.lower())
+    words = [w for w in re.findall(r"[a-z0-9]+", words) if len(w) > 1][:3]
+    return "-".join(words) or "new-project"
+
+
 def new_project(name: str) -> dict:
     slug = re.sub(r"[^\w-]+", "-", str(name).strip()).strip("-")[:60]
     if not slug:
         raise CodeError("give the project a name")
+    base, n = slug, 2
+    while (root() / "new" / slug).exists() and any((root() / "new" / slug).iterdir()):
+        slug = f"{base}-{n}"  # never reuse a project that already has files
+        n += 1
     dest = root() / "new" / slug
     dest.mkdir(parents=True, exist_ok=True)
     mode = "files"
@@ -257,6 +270,32 @@ def tree(wid: str) -> dict:
         if truncated:
             break
     return {"workspace": dict(w), "files": files, "dirs": dirs, "truncated": truncated}
+
+
+MIME = {".html": "text/html", ".htm": "text/html", ".js": "text/javascript", ".mjs": "text/javascript",
+        ".css": "text/css", ".json": "application/json", ".svg": "image/svg+xml", ".png": "image/png",
+        ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp", ".ico": "image/x-icon",
+        ".wasm": "application/wasm", ".mp3": "audio/mpeg", ".wav": "audio/wav", ".ogg": "audio/ogg",
+        ".woff2": "font/woff2", ".woff": "font/woff", ".ttf": "font/ttf", ".txt": "text/plain", ".md": "text/plain"}
+
+
+def raw(wid: str, rel: str) -> tuple:
+    """(bytes, content type) of a project file, for the Preview tab."""
+    p = safe_path(get(wid), rel)
+    if p.is_dir():
+        p = p / "index.html"
+    if not p.is_file():
+        raise CodeError("no such file")
+    return p.read_bytes(), MIME.get(p.suffix.lower(), "application/octet-stream")
+
+
+def preview_entry(wid: str) -> str | None:
+    """The page to preview: index.html at the top (or in a usual web folder), else the first .html file."""
+    files = [f["path"] for f in tree(wid)["files"]]
+    for c in ("index.html", "public/index.html", "web/index.html", "src/index.html", "docs/index.html", "dist/index.html"):
+        if c in files:
+            return c
+    return next((f for f in files if f.endswith(".html")), None)
 
 
 def read(wid: str, rel: str) -> dict:

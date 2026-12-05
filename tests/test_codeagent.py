@@ -114,3 +114,33 @@ def test_gives_up_on_unparseable_replies(ws):
     llm = ScriptedLLM(["blah", "still prose", "no tools"])
     res = ca.run(ws, "do it", llm, "m", lambda *a: None)
     assert "tool format" in res["summary"] and res["steps"] == 0
+
+
+def test_new_projects_from_a_prompt(tmp_path, monkeypatch):
+    monkeypatch.setattr(setup, "data_dir", lambda: tmp_path / "data")
+    (tmp_path / "data").mkdir()
+    assert cs.name_for("Can you make me a browser snake game?") == "browser-snake-game"
+    assert cs.name_for("build a Python script that renames photos by date") == "python-script-renames"
+    a = cs.new_project("snake")
+    (cs.safe_path(a, "") / "x.txt").write_text("1")
+    b = cs.new_project("snake")
+    assert b["name"] == "snake-2" and a["path"] != b["path"]  # never reuses a project that has files
+    assert ca.is_empty(b["id"])
+    llm = ScriptedLLM([{"tool": "write", "path": "index.html", "content": "<h1>hi</h1>"},
+                       {"tool": "done", "summary": "built"}])
+    systems = []
+    orig = llm.chat
+    llm.chat = lambda msgs, system="", **k: systems.append(system) or orig(msgs, system, **k)
+    res = ca.run(b["id"], "make a page", llm, "m", lambda *x: None)
+    assert "NEW (OR EMPTY) PROJECT" in systems[0] and res["changed"] == ["index.html"]
+    llm2 = ScriptedLLM([{"tool": "done", "summary": "ok"}])
+    systems.clear()
+    orig2 = llm2.chat
+    llm2.chat = lambda msgs, system="", **k: systems.append(system) or orig2(msgs, system, **k)
+    ca.run(b["id"], "tweak it", llm2, "m", lambda *x: None)
+    assert "NEW (OR EMPTY) PROJECT" not in systems[0]  # an existing project gets the careful-edit instructions
+    assert cs.preview_entry(b["id"]) == "index.html"
+    data, ctype = cs.raw(b["id"], "index.html")
+    assert data == b"<h1>hi</h1>" and ctype == "text/html"
+    with pytest.raises(cs.CodeError):
+        cs.raw(b["id"], "../../secret")

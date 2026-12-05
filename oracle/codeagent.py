@@ -57,6 +57,26 @@ Work like a careful senior engineer:
 - Finish with "done" as soon as the task is complete."""
 
 
+BUILD = """
+THIS IS A NEW (OR EMPTY) PROJECT: you're building it from the user's description. Work like a senior engineer starting
+from scratch:
+1. Your first message is a "list" of the project with your PLAN in "thought": the language and libraries (prefer the
+   standard library and well-known packages), the files you'll create and what each does, and how it will be run.
+2. Create the files one at a time with "write": complete, working code (no placeholders or "TODO: implement"), clear
+   names, comments where they help. Keep files focused; split big programs into modules.
+3. Always add a README.md (what it is, how to install and run it, how to use it) and the dependency list the language
+   uses (requirements.txt, package.json, Cargo.toml…). For a web page or browser game, an index.html that works when
+   opened directly (inline or relative CSS/JS, no build step) unless the user asked for a framework.
+4. Check your work: run it, its tests, or a quick syntax check (e.g. python -m py_compile, node --check), and fix what
+   fails. Add a small test file for logic that's easy to test.
+5. Finish with "done": what you built, the file layout, how to run it, and what could come next."""
+
+
+def is_empty(wid: str) -> bool:
+    t = cs.tree(wid)
+    return not [f for f in t["files"] if not f["path"].startswith(".")]
+
+
 # ---------------------------------------------------------------- change tracking
 
 def _state_dir(wid: str) -> Path:
@@ -358,8 +378,10 @@ def run(wid: str, task: str, llm, model: str, emit, history: list | None = None,
     from .solvers.llm import CHARS_PER_TOKEN, memory_cap
     w = cs.get(wid)
     tools = Tools(wid, emit, effort)
-    max_steps = {"instant": 12, "think": 30, "deep": 50}.get(effort, 30)
-    sysmsg = (SYSTEM + f"\n\nProject: {w['name']} ({w['kind']}{', branch ' + w.get('branch', '') if w.get('branch') else ''})"
+    building = is_empty(wid)
+    max_steps = ({"instant": 25, "think": 60, "deep": 90} if building else
+                 {"instant": 12, "think": 30, "deep": 50}).get(effort, 30)
+    sysmsg = (SYSTEM + (BUILD if building else "") + f"\n\nProject: {w['name']} ({w['kind']}{', branch ' + w.get('branch', '') if w.get('branch') else ''})"
               f"\nFiles:\n{_overview(wid)}\n\nThe user's task:\n{task}")
     msgs = []
     for h in (history or [])[-6:]:  # recent conversation about this project, briefly

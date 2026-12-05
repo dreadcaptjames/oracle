@@ -671,3 +671,10 @@ Civitai searches have safe-search on. Any other site is browsed like a person wo
 web's results for that site are read and the most promising links followed, never leaving the site; pages that
 only appear after scripts run are opened in a hidden browser (installed the first time, ~150 MB). The answer gives
 the best picks with direct links (only links that were really found), why they fit, and their numbers.
+
+**Building from a prompt:** with the Code column open and **＋ New project** selected (or nothing open), just
+describe what you want ("a browser snake game", "a Discord bot that posts Helldivers major orders", "a Python script
+that renames my photos by date"). ORACLE creates a project named after it and builds it like a developer starting
+from scratch: a plan, complete files one at a time, a README and dependency list, a check that it runs (fixing what
+fails), and a summary of how it fits together. Web projects (an index.html) run live in the **Preview** tab, in a
+sealed-off frame that can't reach ORACLE. Ask follow-ups in the same project to change or extend it.
