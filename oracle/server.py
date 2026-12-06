@@ -540,7 +540,14 @@ def make_handler(oracle, remote=False, lock=None):
                 self.end_headers()
                 try:
                     with lock:
-                        a = MusicSolver(oracle.llm).solve(
+                        if body.get("from_lyrics"):
+                            a = MusicSolver(oracle.llm).from_lyrics(
+                                str(body.get("lyrics", ""))[:8000], style=str(body.get("style") or "")[:300],
+                                vocal=str(body.get("vocal") or "")[:40], length=body.get("length"),
+                                quality=str(body.get("quality") or "standard"),
+                                title=str(body.get("title") or "")[:80], on_status=lambda m: self._event("status", m))
+                        else:
+                          a = MusicSolver(oracle.llm).solve(
                             q, on_status=lambda m: self._event("status", m), mode=body.get("mode") or None,
                             tags=(str(body["tags"])[:1000] if body.get("tags") else None),
                             lyrics=(str(body["lyrics"])[:6000] if body.get("lyrics") else None),

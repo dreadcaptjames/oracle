@@ -35,6 +35,36 @@ Tags: 8-14 short comma-separated descriptors. Lyrics: original, singable, vivid,
 If the request is instrumental, set "lyrics" to "[instrumental]" and put "instrumental" in the tags."""
 
 
+PRODUCER_SYSTEM = """You are a record producer. Read these lyrics closely: their story, mood, rhythm of the lines,
+the section structure and any genre or style the writer gave. Plan the studio recording as JSON only:
+{"title": "...", "genre": "main genre, sub-genre", "bpm": 60-180, "key": "e.g. A minor",
+ "vocal": "e.g. warm male lead vocal with harmonies",
+ "instruments": "4-7 specific instruments, e.g. fingerpicked acoustic guitar, upright bass, brushed drums, pedal steel",
+ "mood": "3-5 words", "production": "e.g. intimate, warm analog tape, wide stereo, punchy modern mix"}
+Fit the music to the words: a sad slow ballad is not upbeat pop. Respect the requested style if one is given."""
+
+STUDIO = "studio recording, professionally mixed and mastered, clear upfront vocals, rich full arrangement, high fidelity"
+VOCALS = {"female": "female lead vocal", "male": "male lead vocal", "duet": "male and female duet vocals",
+          "choir": "lead vocal with choir backing", "rap": "rap vocals, rhythmic flow"}
+
+
+def produce(llm, lyrics: str, style: str = "", vocal: str = "", title: str = "") -> dict:
+    """Read the lyrics and plan the recording: tags for the song model, tempo, title."""
+    plan = _json(llm, PRODUCER_SYSTEM, (f"Requested style: {style}\n" if style else "") +
+                 (f"Requested vocals: {VOCALS.get(vocal, vocal)}\n" if vocal and vocal != "auto" else "") +
+                 f"Lyrics:\n{lyrics[:5000]}")
+    parts = [style or plan.get("genre"), plan.get("mood"), plan.get("instruments"),
+             VOCALS.get(vocal, vocal) if vocal and vocal != "auto" else plan.get("vocal"),
+             f"{int(plan['bpm'])} bpm" if str(plan.get("bpm", "")).isdigit() else None,
+             plan.get("key"), plan.get("production"), STUDIO]
+    tags = ", ".join(str(x).strip() for x in parts if x and str(x).strip())
+    try:
+        bpm = max(60, min(int(plan.get("bpm") or 100), 180))
+    except (TypeError, ValueError):
+        bpm = 100
+    return {"tags": tags[:900], "bpm": bpm, "title": title or str(plan.get("title") or "")[:80], "plan": plan}
+
+
 def wants_music(question: str) -> bool:
     from ..intent import wants_text_about
     return bool(_INTENT.search(question)) and not _NOT_MUSIC.search(question) and not wants_text_about(question)
@@ -64,6 +94,42 @@ class MusicSolver:
     def __init__(self, llm=None):
         self.llm = llm
 
+    def from_lyrics(self, lyrics: str, style: str = "", vocal: str = "", length=None, quality: str = "standard",
+                    title: str = "", on_status=None) -> Answer:
+        """Lyrics ORACLE (or you) wrote -> a full produced song with vocals. Never falls back to MIDI."""
+        from ..writing import singable, song_sections, sung_seconds
+        say = on_status or (lambda m: None)
+        sections = song_sections(lyrics)
+        if not sections:
+            return Answer("I couldn't find any lyrics to sing in that.", "music", 0.0, [], meta={"kind": "unknown"})
+        sung = singable(lyrics)
+        say("reading the lyrics and planning the recording")
+        brief = produce(self.llm, lyrics, style, vocal, title)
+        need = sung_seconds(lyrics, brief["bpm"])
+        dur = float(length) if str(length or "").replace(".", "").isdigit() else need
+        dur = max(30.0, min(dur, 240.0))
+        steps = {"draft": 30, "standard": 60, "studio": 100}.get(quality, 60)
+        try:
+            r = songgen.generate(brief["tags"], sung, dur, progress=on_status, steps=steps)
+        except Exception as e:
+            return Answer(f"I couldn't record that song: {e}", "music", 0.0,
+                          ["The song engine (ACE-Step) is what sings lyrics; ORACLE won't swap in a MIDI version for "
+                           "a song with words."], meta={"kind": "unknown"})
+        kinds = [k.strip("[]") for k, _ in sections]
+        name = brief["title"] or (sections[0][1][0][:60] if sections[0][1] else "Untitled")
+        trace = [f"Read {len(sections)} sections: " + " → ".join(kinds),
+                 "Production plan: " + "; ".join(f"{k}: {v}" for k, v in brief["plan"].items() if v) if brief["plan"]
+                 else "No language model was available, so the style comes from your settings only.",
+                 "Style tags: " + brief["tags"],
+                 f"Length {int(dur // 60)}:{int(dur % 60):02d} (the lyrics need about {int(need // 60)}:{int(need % 60):02d}"
+                 + (", so it was capped at 4:00, the song engine's limit" if need > 240 else "") + ")",
+                 "Lyrics as sung:\n" + sung,
+                 f"{r['duration']} s of audio, recorded in {r['render_seconds']} s · {steps} steps · seed {r['seed']}"]
+        meta = {"kind": "song", "title": name, "tags": brief["tags"], "lyrics": sung, "duration_asked": dur,
+                "files": ["mp3", "wav"], "audio": {"base": r["base"], "duration": r["duration"], "peaks": r["peaks"]},
+                "mode": "song", "quality": quality}
+        return Answer(name, f"music:{songgen.engine()['name']}", 0.9, trace, format="audio", meta=meta)
+
     def solve(self, question, on_status=None, mode=None, tags=None, lyrics=None, duration=None, title=None) -> Answer:
         say = on_status or (lambda m: None)
         mode = mode or mode_of(question)
@@ -92,6 +158,8 @@ class MusicSolver:
                 try:
                     r = songgen.generate(tags, lyrics, dur, progress=on_status)
                 except Exception as err:
+                    if lyrics and lyrics != "[instrumental]":
+                        raise  # words need a singer: a MIDI instrumental isn't what was asked for
                     # the song engine couldn't run here: compose an instrumental instead of giving up
                     say("the song engine failed, so composing an instrumental instead")
                     a = self.solve(question, on_status=on_status, mode="compose")

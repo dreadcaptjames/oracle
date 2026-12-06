@@ -424,6 +424,10 @@ body.asked .newconv{display:grid}
 .ttime{flex-shrink:0;font:.78rem var(--mono);color:var(--dim);min-width:6.5em;text-align:right}
 .song-title{font:1.35rem/1.3 var(--display);color:var(--answer);margin:.1rem 0 .1rem}
 .lyrics{margin-top:.6rem}
+.songmaker{margin:.8rem 0 .2rem}.songmaker>summary{list-style:none;display:inline-block}.songmaker>summary::-webkit-details-marker{display:none}
+.songmaker .sm-body{margin-top:.6rem;padding:.8rem;border:1px solid var(--line);border-radius:var(--radius);display:grid;gap:.6rem;font:.85rem var(--sans)}
+.songmaker label{display:grid;gap:.2rem;color:var(--dim)}.songmaker input,.songmaker select{background:var(--code-bg);border:1px solid var(--line);border-radius:.5rem;padding:.4rem .5rem;color:var(--ink)}
+.songmaker .sm-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(9rem,1fr));gap:.6rem}
 .lyrics summary{cursor:pointer;color:var(--dim);font:.82rem var(--sans)}
 .lyrics textarea{width:100%;min-height:12rem;margin-top:.5rem;background:var(--code-bg);border:1px solid var(--line);border-radius:.7rem;
  color:var(--ink);font:.85rem/1.55 var(--mono);padding:.7rem .9rem;resize:vertical}
@@ -1173,9 +1177,7 @@ function fill(d,r){
   if(body)body.innerHTML=body.innerHTML.replace(/\[(\d+)\](?![^<]*>)/g,(m,n)=>{const x=srcs.find(y=>y.n==n);
    return x?`<a class="cite" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" title="${esc(x.title)}">${n}</a>`:m})}
  const song=r.meta&&r.meta.song;
- if(song&&song.lyrics){const b=document.createElement('button');b.className='btn sing';b.textContent='🎤 Sing it';b.title='Have ORACLE sing these lyrics';
-  b.onclick=()=>streamCard('/api/audio/rerender',{question:r.question,mode:'song',tags:song.tags||'',lyrics:song.lyrics,title:song.title||''},(song.title||r.question)+' (sung)');
-  d.querySelector('.meta').before(b)}
+ if((song&&song.lyrics)||(isMd&&!isDesign&&looksLyrics(r.answer)))d.querySelector('.meta').before(songPanel(r,song||{}));
  if(isVPlan){fillVideoStudio(d,r);d.querySelector('.copy').textContent='copy prompt'}
  if(isPlan){fillStudio(d,r);d.querySelector('.copy').textContent='copy prompt'}
  if(isImage){fillImage(d,r);d.querySelector('.copy').textContent='copy prompt'}
@@ -2138,6 +2140,21 @@ addEventListener('keydown',e=>{const m=document.querySelector('.ctxmenu');if(!m)
  if(e.key==='ArrowDown'||e.key==='ArrowUp'){e.preventDefault();const bs=[...m.querySelectorAll('button:not(:disabled)')],i=bs.indexOf(document.activeElement);
   bs[(i+(e.key==='ArrowDown'?1:-1)+bs.length)%bs.length].focus()}},true);
 /* A new answer card fed by a streaming endpoint (animate, another take). */
+// lyrics -> a produced song: headings like [Verse], Verse 1:, bold Chorus or (Chorus x2), with at least a verse and a chorus
+function looksLyrics(t){t=String(t||'');const h=t.match(/^\s*(?:\*\*|#{1,4}\s*)?[\[(]?\s*(intro|verse|pre-?chorus|chorus|hook|refrain|bridge|outro)\b[^\n]{0,24}$/gim)||[];
+ return h.length>=2&&/chorus|hook|refrain/i.test(h.join(' '))&&t.split('\n').filter(x=>x.trim()).length>=10}
+function songPanel(r,song){const box=document.createElement('details');box.className='songmaker';
+ box.innerHTML=`<summary class="btn sing">🎤 Turn into a song</summary><div class="sm-body">
+  <p class="hint">ORACLE reads the lyrics and their sections (verses, chorus, bridge), plans the production to fit the words, and records a full song with vocals, not MIDI. Choruses marked “(Chorus x2)” are sung twice.</p>
+  <label>Style <input class="sm-style" placeholder="leave empty to let ORACLE decide from the lyrics" value="${esc(song.tags||'')}"></label>
+  <div class="sm-row"><label>Vocals <select class="sm-vocal"><option value="auto">Fit the song</option><option value="female">Female</option><option value="male">Male</option><option value="duet">Duet</option><option value="choir">With choir</option><option value="rap">Rap</option></select></label>
+  <label>Length <select class="sm-len"><option value="">Fit the lyrics</option><option value="90">1:30</option><option value="150">2:30</option><option value="210">3:30</option><option value="240">4:00</option></select></label>
+  <label>Quality <select class="sm-q"><option value="draft">Quick draft</option><option value="standard" selected>Standard</option><option value="studio">Studio (slower)</option></select></label></div>
+  <button class="btn sm-go">♪ Record the song</button></div>`;
+ box.querySelector('.sm-go').onclick=()=>{const v=c=>box.querySelector(c).value;
+  streamCard('/api/audio/rerender',{question:r.question,from_lyrics:true,lyrics:r.answer||song.lyrics,style:v('.sm-style'),vocal:v('.sm-vocal'),
+   length:v('.sm-len')||null,quality:v('.sm-q'),title:song.title||''},(song.title||r.question)+' (recorded)')};
+ return box}
 async function streamCard(url,body,label){
  if(busy)return toast('ORACLE is still working on the last request');
  setBusy(true);document.body.classList.add('asked','thinking');

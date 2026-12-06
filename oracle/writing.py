@@ -245,24 +245,90 @@ def lyric_checks(text: str) -> list:
     return issues
 
 
+_SECTION = re.compile(
+    r"^\s*(?:\*\*|__|#{1,4}\s*)?[\[(]?\s*(intro|verse|pre[- ]?chorus|chorus|post[- ]?chorus|hook|refrain|bridge|"
+    r"breakdown|interlude|instrumental|solo|drop|rap|outro|coda|tag)\b\s*(\d+|[ivx]+)?\s*"
+    r"(?:\(([^)]*)\))?\s*(x\s*\d+|\d+\s*x)?\s*[\])]?\s*:?\s*(?:\*\*|__)?\s*(x\s*\d+|\d+\s*x)?\s*$", re.I)
+_CHORD = r"[A-G][#b]?(?:maj|min|m|dim|aug|sus|add)?\d*(?:/[A-G][#b]?)?"
+_CHORD_LINE = re.compile(rf"^\s*(?:{_CHORD}[\s|/\-–—]*)+$")
+_ACE = {"intro": "[intro]", "verse": "[verse]", "pre": "[pre-chorus]", "chorus": "[chorus]", "post": "[chorus]",
+        "hook": "[chorus]", "refrain": "[chorus]", "bridge": "[bridge]", "breakdown": "[bridge]",
+        "interlude": "[inst]", "instrumental": "[inst]", "solo": "[inst]", "drop": "[inst]", "rap": "[verse]",
+        "outro": "[outro]", "coda": "[outro]", "tag": "[outro]"}
+
+
+def song_sections(text: str) -> list:
+    """Read lyrics written any common way ([Verse 1], Verse 1:, **Chorus**, (Chorus x2), ## Bridge) into
+    [(kind, lines)]. Chord lines, inline [Am] chords, the title and the chords appendix are dropped; a chorus
+    marked but left empty ("Chorus", "(Chorus x2)") repeats the first chorus's words."""
+    body = re.split(r"(?im)^\s*#{1,4}\s*chords?\b", text or "")[0]
+    out, cur, first = [], None, {}
+    for raw in body.splitlines():
+        line = raw.rstrip()
+        m = _SECTION.match(line)
+        if m:
+            word = m.group(1).lower().replace(" ", "-")
+            kind = _ACE["pre" if word.startswith("pre") else "post" if word.startswith("post") else word]
+            reps = int(re.sub(r"\D", "", m.group(4) or m.group(5) or "1") or 1)
+            cur = [kind, [], max(1, min(reps, 3))]
+            out.append(cur)
+            continue
+        if re.match(r"^\s*#", line) or _CHORD_LINE.match(line) and line.strip():
+            continue  # title / headings / chord-only lines
+        line = re.sub(rf"\[{_CHORD}\]", "", line).strip()  # inline chords: [Am]walking down
+        line = re.sub(r"^\*\*(.+)\*\*$|^_(.+)_$", lambda x: x.group(1) or x.group(2), line).strip()
+        if not line:
+            if cur and cur[1] and cur[1][-1] != "":
+                cur[1].append("")
+            continue
+        if cur is None:
+            cur = ["[verse]", [], 1]
+            out.append(cur)
+        cur[1].append(line)
+    sections = []
+    for kind, lines, reps in out:
+        while lines and lines[-1] == "":
+            lines.pop()
+        if kind == "[chorus]":
+            if lines:
+                first.setdefault("c", lines)
+            lines = lines or first.get("c", [])
+        if not lines and kind not in ("[inst]", "[intro]", "[outro]"):
+            continue
+        for _ in range(reps):
+            sections.append((kind, list(lines)))
+    if len(sections) == 1 and sections[0][0] == "[verse]":  # no labels at all: stanzas, repeated ones are the chorus
+        stanzas, cur = [], []
+        for ln in sections[0][1] + [""]:
+            if ln:
+                cur.append(ln)
+            elif cur:
+                stanzas.append(cur); cur = []
+        seen = {}
+        for st in stanzas:
+            seen[tuple(st)] = seen.get(tuple(st), 0) + 1
+        sections = [("[chorus]" if seen[tuple(st)] > 1 else "[verse]", st) for st in stanzas]
+    return sections
+
+
+def looks_like_lyrics(text: str) -> bool:
+    secs = song_sections(text)
+    return len(secs) >= 2 and sum(len([x for x in l if x]) for _, l in secs) >= 8 and \
+        any(k in ("[chorus]", "[verse]") for k, _ in secs)
+
+
 def singable(text: str) -> str:
-    """The lyrics without headings/chords, with repeated choruses written out (for the song engine)."""
-    body = re.split(r"(?im)^##\s*chords", text)[0]
-    body = re.sub(r"(?m)^#.*$", "", body)
-    out, choruses = [], {}
-    sections = re.split(r"(?m)^\s*(\[[^\]]+\])\s*$", body)
-    for i in range(1, len(sections), 2):
-        tag, content = sections[i], sections[i + 1].strip()
-        name = tag.strip("[]").lower()
-        if name.startswith("chorus"):
-            if content:
-                choruses.setdefault("c", content)
-            content = content or choruses.get("c", "")
-        mapped = ("[chorus]" if name.startswith("chorus") else "[verse]" if name.startswith("verse") else
-                  "[bridge]" if name.startswith("bridge") else "[outro]" if name.startswith("outro") else
-                  "[pre-chorus]" if name.startswith("pre") else "[verse]")
-        out.append(f"{mapped}\n{content}")
-    return "\n\n".join(out).strip()
+    """The lyrics in the song engine's format: [verse]/[chorus]/... blocks, choruses written out every time."""
+    return "\n\n".join(f"{k}\n" + "\n".join(l) for k, l in song_sections(text)).strip()
+
+
+def sung_seconds(lyrics: str, bpm: float = 100) -> float:
+    """How long these lyrics take to sing: about two bars a line, plus intro, outro and space between sections."""
+    secs = song_sections(lyrics)
+    lines = sum(len([x for x in l if x]) for _, l in secs)
+    bar = 4 * 60.0 / max(60.0, min(float(bpm or 100), 180.0))
+    inst = sum(1 for k, _ in secs if k == "[inst]")
+    return round(lines * 2 * bar + (8 + 8 + 2 * max(0, len(secs) - 1) + 8 * inst) * bar)
 
 
 class LyricsSolver(WritingSolver):

@@ -185,7 +185,8 @@ def status() -> dict:
             "engine": engine()["name"], "gpu": imagegen.gpu()}
 
 
-def generate(tags: str, lyrics: str, duration: float = 90, seed: int | None = None, progress=None) -> dict:
+def generate(tags: str, lyrics: str, duration: float = 90, seed: int | None = None, progress=None,
+             steps: int | None = None) -> dict:
     """Render a song. lyrics may be '[instrumental]'. Returns music.compose-like info."""
     py = ensure_packages(progress)
     from . import devices
@@ -197,7 +198,7 @@ def generate(tags: str, lyrics: str, duration: float = 90, seed: int | None = No
     work.mkdir()
     (work / "worker.py").write_text(WORKER, encoding="utf-8")
     job = {"tags": tags, "lyrics": lyrics or "[instrumental]", "duration": max(10, min(float(duration), 240)),
-           "seed": seed, "steps": e["steps"], "out": str(work),
+           "seed": seed, "steps": int(steps or e["steps"]), "out": str(work),
            "gpu": None if devices.cpu("music") else imagegen.gpu()["vendor"],
            "vram_mb": imagegen.gpu().get("vram_mb", 0),
            "checkpoints": str(env_dir() / "checkpoints")}

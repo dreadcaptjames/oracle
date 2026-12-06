@@ -148,3 +148,58 @@ def test_capitalised_instrument_names_are_understood():
     p = music.normalise({"instruments": {"chords": "Electric Piano", "bass": "Fingered  Bass", "lead": "Banjo"}}, "lofi beat")
     assert (p["chords_inst"], p["bass_inst"]) == ("electric piano", "fingered bass")
     assert p["lead_inst"] in music.GM  # unknown names fall back to the style's own
+
+
+LYRICS = """# Highway Home
+**Verse 1:**
+Am        F
+I left the city lights behind
+A coffee cup and a worried mind
+
+Chorus
+[Am]Take me down the highway home
+Where the tall pines grow
+
+Verse 2:
+Rusty truck and a radio
+Singing songs I used to know
+
+(Chorus x2)
+
+## Chords
+Verse: Am F C G"""
+
+
+def test_lyrics_are_read_into_sections():
+    from oracle.writing import singable, looks_like_lyrics
+    s = singable(LYRICS)
+    assert s.count("[chorus]") == 3 and s.count("[verse]") == 2
+    assert "Am" not in s and "Chords" not in s and "Highway Home" not in s.split("\n")[0]
+    assert looks_like_lyrics(LYRICS)
+
+
+def test_from_lyrics_records_a_song_and_never_falls_back_to_midi(monkeypatch):
+    seen = {}
+
+    class LLM:
+        def available(self): return True
+        def generate(self, prompt, system="", temperature=0.5):
+            seen["prompt"] = prompt
+            return '{"title": "Highway Home", "genre": "americana, folk rock", "bpm": 92, "vocal": "warm male vocal", ' \
+                   '"instruments": "acoustic guitar, pedal steel", "mood": "nostalgic", "production": "warm analog"}'
+
+    def fake(tags, lyrics, dur, progress=None, steps=None):
+        seen.update(tags=tags, lyrics=lyrics, dur=dur, steps=steps)
+        return {"base": "x", "duration": dur, "render_seconds": 1, "peaks": [], "seed": 1}
+    monkeypatch.setattr(music_solver.songgen, "generate", fake)
+    a = music_solver.MusicSolver(LLM()).from_lyrics(LYRICS, vocal="female", quality="studio")
+    assert a.format == "audio" and a.meta["title"] == "Highway Home"
+    assert "female lead vocal" in seen["tags"] and "mastered" in seen["tags"] and "92 bpm" in seen["tags"]
+    assert seen["steps"] == 100 and seen["lyrics"].count("[chorus]") == 3 and 30 <= seen["dur"] <= 240
+    assert "take me down the highway home" in seen["prompt"].lower()
+
+    def boom(*a, **k):
+        raise RuntimeError("no GPU")
+    monkeypatch.setattr(music_solver.songgen, "generate", boom)
+    a = music_solver.MusicSolver(LLM()).from_lyrics(LYRICS)
+    assert a.meta["kind"] == "unknown" and "no GPU" in a.answer
