@@ -471,7 +471,10 @@ def make_handler(oracle, remote=False, lock=None):
                 web = None if web is None else bool(web)
                 attach = [str(x)[:20] for x in body.get("attachments", [])][:12]
                 oracle._conv = {"id": re.sub(r"[^\w-]", "", str(body.get("conv_id") or ""))[:64] or None,
-                                "private": bool(body.get("private")), "temporary": bool(body.get("temporary"))}
+                                "private": bool(body.get("private")), "temporary": bool(body.get("temporary")),
+                                "style_off": body.get("style") is False}
+                from . import taste
+                taste.REQUEST["off"] = oracle._conv["style_off"]
             except Exception:
                 return self._send(400, b'{"error":"bad request"}', "application/json")
             if self.path == "/api/stream":
@@ -1472,6 +1475,8 @@ def make_handler(oracle, remote=False, lock=None):
 
             def work(emit):
                 oracle._conv = conv
+                from . import taste
+                taste.REQUEST["off"] = bool(conv.get("style_off"))
                 a = oracle.ask(q, on_token=lambda t: emit("token", t), on_status=lambda m: emit("status", m), web=web,
                                attachments=attach, history=history, reply_to=reply_to, image_mode=image_mode,
                                effort=effort, direction=direction, force=force)

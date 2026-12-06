@@ -573,3 +573,14 @@ def test_a_failed_run_is_reported(trainer, monkeypatch):
     tt.start(p["id"])
     st = wait(tt, p["id"], ("failed",))
     assert "out of memory" in st["error"]
+
+
+def test_style_switch_off_for_one_request(home):
+    styled(home)
+    assert taste.for_request("a castle")
+    taste.REQUEST["off"] = True
+    try:
+        assert taste.for_request("a castle") is None
+        assert taste.for_request("a castle in my Red gaming style") is None  # off means off
+    finally:
+        taste.REQUEST["off"] = False

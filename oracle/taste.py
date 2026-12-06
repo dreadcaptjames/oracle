@@ -880,11 +880,14 @@ def _match_name(question: str, ps: list) -> dict | None:
     return None
 
 
+REQUEST = {"off": False}  # the question box's "🎨 style off" switch, for the request being answered
+
+
 def for_request(question: str, use: str = "graphics") -> dict | None:
     """The style profile to use for a request: one named in it ("in my Neon posters style"), else the one in use
     for this kind of work (use: graphics, logo or web). None when the engine is off, the user said not to, or the
     style has nothing learned yet."""
-    if not enabled():
+    if not enabled() or REQUEST.get("off"):
         return None
     if re.search(r"\b(no|without|ignore)( my)? (saved |learned )?style\b|\bplain style\b", question or "", re.I):
         return None

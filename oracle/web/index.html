@@ -402,7 +402,9 @@ a.cite{display:inline-block;font:600 .68em/1 var(--sans);color:var(--accent);tex
  padding:.1em .3em;border-radius:.3em;background:color-mix(in srgb,var(--accent) 14%,transparent);margin:0 .05em}
 a.cite:hover{background:color-mix(in srgb,var(--accent) 28%,transparent)}
 #webtoggle{background:none;border:1px solid var(--line);border-radius:2rem;padding:.1rem .6rem;color:var(--dim);font:.74rem var(--sans)}
-#webtoggle,#privtoggle{white-space:nowrap}
+#webtoggle,#privtoggle,#styletoggle{white-space:nowrap}
+#styletoggle{background:none;border:1px solid var(--line);border-radius:2rem;padding:.1rem .6rem;color:var(--dim);font:.74rem var(--sans);margin-left:.35rem}
+#styletoggle[aria-pressed=true]{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
 #privtoggle{background:none;border:1px solid var(--line);border-radius:2rem;padding:.1rem .6rem;color:var(--dim);font:.74rem var(--sans);margin-left:.35rem}
 #privtoggle[aria-pressed=true]{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
 #fullbar{display:flex;gap:.7rem;align-items:center;justify-content:space-between;margin:0 0 .5rem;padding:.55rem .8rem;border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);border-radius:.8rem;background:color-mix(in srgb,var(--accent) 8%,transparent);font:.8rem/1.35 var(--sans);color:var(--ink)}
@@ -521,7 +523,7 @@ aside.on{transform:none}
  .under .left{display:flex;flex-wrap:wrap;gap:.35rem .4rem;align-items:center}
  .under #hint{display:none}
  .under .effort{flex-shrink:0}.under .effort button{padding:.2rem .5rem}
- #webtoggle,#privtoggle{margin-left:0}
+ #webtoggle,#privtoggle,#styletoggle{margin-left:0}
 }
 @media (max-height:520px){.emblem{display:none}}
 [data-motion=reduced] *, [data-motion=off] *{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.001s!important}
@@ -758,7 +760,7 @@ body.code #q::placeholder{color:var(--accent2)}
     </form>
     <div class="under"><span class="left"><span class="effort seg" id="effort" role="radiogroup" aria-label="How hard to think">
       <button type="button" data-e="instant" title="Instant: a quick answer from a small fast model (Alt+1)">⚡ Instant</button><button type="button" data-e="think" title="Think: your main model (Alt+2). Reasoning commands like /tot go deeper at higher effort.">✧ Think</button><button type="button" data-e="deep" title="All in: the biggest model this computer can run; reasoning commands (/sc, /tot, /oracle …) use their largest settings. Slower (Alt+3)">☄ All in</button></span>
-      <button type="button" id="webtoggle" aria-pressed="true">🌐 web search on</button><button type="button" id="privtoggle" aria-pressed="false" title="Private conversations aren't used in your other conversations">🔓 memory</button><span id="hint"></span></span><span class="keys"><kbd>Enter</kbd> ask · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · <kbd>Esc</kbd> stop</span></div>
+      <button type="button" id="webtoggle" aria-pressed="true">🌐 web search on</button><button type="button" id="styletoggle" aria-pressed="true" hidden>🎨 my style</button><button type="button" id="privtoggle" aria-pressed="false" title="Private conversations aren't used in your other conversations">🔓 memory</button><span id="hint"></span></span><span class="keys"><kbd>Enter</kbd> ask · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · <kbd>Esc</kbd> stop</span></div>
   </div></footer>
  </div>
 </div>
@@ -788,7 +790,11 @@ function apply(){
  $$('#effort button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.e===S.effort));
  const wt=document.getElementById('webtoggle');if(wt){const on=S.web!=='off';wt.setAttribute('aria-pressed',on);
   wt.textContent=on?'🌐 web search on':'🌐 web search off';wt.title=on?'Open questions search the web (click to turn off)':'Answers come only from the local model (click to turn on)'}
+ styleUI();
  localStorage.setItem(SKEY,JSON.stringify(S));startBg();}
+function styleUI(){const b=document.getElementById('styletoggle');if(!b)return;const on=S.style!=='off';
+ b.hidden=!(typeof TASTEON!=='undefined'&&TASTEON);b.setAttribute('aria-pressed',on);b.textContent=on?'🎨 my style':'🎨 style off';
+ b.title=on?'New pictures, thumbnails, logos and designs follow what the Taste engine learned (click to make this one without it)':'Your learned styles are off: results come out without your personal style (click to turn back on)'}
 function set(k,v){S[k]=v;apply()}
 for(const [v,name,bg,a2,a1] of THEMES){const b=document.createElement('button');b.className='theme';b.dataset.v=v;
  b.innerHTML=`<div class="sw" style="background:${bg}"><i style="background:${a2}"></i><em style="color:${a1}">✧</em><i style="background:${a1}"></i></div><span>${name}</span>`;
@@ -800,6 +806,7 @@ $('#smaller').onclick=()=>set('scale',clampScale(S.scale-.1));$('#bigger').oncli
 $('#effort').onclick=e=>{const b=e.target.closest('button');if(b)set('effort',b.dataset.e)};
 addEventListener('keydown',e=>{if(e.altKey&&!e.ctrlKey&&!e.metaKey&&['1','2','3'].includes(e.key)){e.preventDefault();set('effort',['instant','think','deep'][+e.key-1])}});
 $('#webtoggle').onclick=()=>set('web',S.web==='off'?'auto':'off');
+$('#styletoggle').onclick=()=>{set('style',S.style==='off'?'on':'off');toast(S.style==='off'?'Your style is off: results come out neutral':'Your style is back on')};
 $('#reset').onclick=()=>{S=Object.assign({},DEFAULTS);apply()};
 matchMedia('(prefers-color-scheme: light)').addEventListener('change',()=>S.theme==='system'&&apply());
 addEventListener('keydown',e=>{
@@ -1689,7 +1696,7 @@ function renderLibrary(){const box=$('#libbox');if(!box||!LIB)return;const ix=LI
  $('#librescan').onclick=()=>jpost('/api/library/rescan').then(o=>{LIB=o;renderLibrary();const t=setInterval(async()=>{await loadLibrary();if(!LIB||!LIB.indexing.busy)clearInterval(t)},2500)}).catch(err=>toast(err.message))}
 $('#openSettings').addEventListener('click',loadLibrary);
 /* ---------- taste engine: learning a design style from examples */
-let TASTEON=null;fetch('/api/taste').then(x=>x.json()).then(o=>{TASTE=o;TASTEON=o.settings.tier!=='off'&&!!o.settings.active}).catch(()=>{});
+var TASTEON=null;fetch('/api/taste').then(x=>x.json()).then(o=>{TASTE=o;TASTEON=o.settings.tier!=='off'&&Object.values(o.settings.active_by_use||{}).some(Boolean);styleUI()}).catch(()=>{});
 function tasteSignal(r,action,body){const sid=(r.meta.style||{}).id;if(!sid&&!TASTEON)return Promise.resolve(null);
  return jpost('/api/taste',Object.assign({action,id:sid||''},body)).then(o=>{TASTE=o;return o}).catch(e=>{if(action!=='download')toast(e.message);return null})}
 function tasteButtons(d,r,slot){const m=r.meta;if(!(m.style||TASTEON))return;
@@ -1742,7 +1749,7 @@ function renderTaste(){const box=$('#tastebox');if(!box||!TASTE)return;const st=
     ${use!=='web'&&st.tier==='full'?trainBox(p):''}
     <textarea class="snotes" placeholder="Your notes on this style (they win over what ORACLE learned), e.g. “always yellow text with a thick black outline”">${esc(p.notes||'')}</textarea></div>`}
   h+=`<p class="hint">Each kind of work has its own style in use: pictures, thumbnails and posters; logos and icons (made by the design engine); and web and app design (the design engine, web projects and Code mode). 👍 👎 ★ under pictures teach the style. Name another in a request to use it instead (“…in my ${esc((TASTE.profiles[0]||{}).name||'Neon posters')} style”), or say “no style” to skip it.</p>`}
- box.innerHTML=h;TASTEON=st.tier!=='off'&&!!st.active;
+ box.innerHTML=h;TASTEON=st.tier!=='off'&&Object.values(st.active_by_use||{}).some(Boolean);styleUI();
  const tv=$('#tvar');if(tv)tv.onchange=()=>tasteDo({action:'options',variants:+tv.value});
  const tc=$('#tcrit');if(tc)tc.onchange=()=>tasteDo({action:'options',critic:tc.checked});
  box.querySelectorAll('input[name=tier]').forEach(r=>r.onchange=()=>tasteDo({action:'tier',tier:r.value}).then(o=>o&&toast(r.value==='off'?'Taste engine off':'Taste engine: '+r.value)));
@@ -2142,7 +2149,7 @@ async function ask(text,opts){opts=opts||{};
     let i;while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);handle(blk)}}};
   try{await pump(await fetch('/api/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
    body:JSON.stringify({question:sl?sl.rest:question,web:force==='noweb'?false:force==='search'?true:S.web!=='off',effort:opts.effort||S.effort,direction:opts.direction||null,force,attachments:attMeta.map(a=>a.id),
-    history:conv.turns.map(slim),reply_to:replying,conv_id:conv.id,private:!!conv.private||!!conv.temp,temporary:!!conv.temp,image_mode:S.imageStudio==='on'?'plan':null})}))}
+    history:conv.turns.map(slim),reply_to:replying,conv_id:conv.id,style:S.style!=='off',private:!!conv.private||!!conv.temp,temporary:!!conv.temp,image_mode:S.imageStudio==='on'?'plan':null})}))}
   catch(e){if(e.name==='AbortError'||!jobId)throw e}
   /* the connection dropped (phone switched apps, screen locked, signal blip): the question is still running on
      the computer, so reconnect when the page is back and carry on from the last update */
