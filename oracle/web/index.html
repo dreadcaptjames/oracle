@@ -53,6 +53,50 @@ html{font-size:calc(var(--fluid) * var(--scale));-webkit-text-size-adjust:100%}
  --line:rgba(57,255,122,.2);--accent:#39ff7a;--accent2:#b6ff3b;--answer:#d9ffdb;--glow:rgba(57,255,122,.35);
  --good:#39ff7a;--warn:#e6ff3b;--bad:#ff5f5f;--code-bg:#010501;--display:var(--mono);--body:var(--mono);--bgfx:scan;color-scheme:dark}
 
+[data-theme=midnight]{--bg:#050a1a;--bg2:#0a1330;--card:rgba(14,24,56,.66);--card-solid:#0d1838;--ink:#e3ebff;--dim:#8d9cc4;--faint:#2a3a66;
+ --line:rgba(120,160,255,.2);--accent:#7aa2ff;--accent2:#c3a6ff;--answer:#f2f6ff;--glow:rgba(122,162,255,.28);
+ --good:#7fd8a0;--warn:#f0c068;--bad:#ff8091;--code-bg:#070e24;--display:var(--sans);--body:var(--sans);--bgfx:stars;color-scheme:dark}
+[data-theme=rose]{--bg:#140a0e;--bg2:#1e1015;--card:rgba(44,22,30,.66);--card-solid:#2a1520;--ink:#f8e8ec;--dim:#c09aa6;--faint:#55303d;
+ --line:rgba(255,150,180,.2);--accent:#ff9fb8;--accent2:#f2c4a0;--answer:#fff3f5;--glow:rgba(255,159,184,.25);
+ --good:#9be0b0;--warn:#f5c27a;--bad:#ff7a85;--code-bg:#12080c;--display:var(--serif);--body:var(--serif);--bgfx:gradient;color-scheme:dark}
+[data-theme=papermono]{--bg:#ffffff;--bg2:#f2f2f2;--card:#ffffff;--card-solid:#ffffff;--ink:#000000;--dim:#555555;--faint:#c4c4c4;
+ --line:rgba(0,0,0,.18);--accent:#000000;--accent2:#444444;--answer:#000000;--glow:transparent;
+ --good:#1a7a3a;--warn:#9a5a00;--bad:#b00020;--code-bg:#f6f6f6;--display:var(--mono);--body:var(--sans);--bgfx:none;color-scheme:light}
+[data-theme=solarized]{--bg:#002b36;--bg2:#073642;--card:rgba(7,54,66,.8);--card-solid:#073642;--ink:#eee8d5;--dim:#93a1a1;--faint:#2a525c;
+ --line:rgba(147,161,161,.22);--accent:#b58900;--accent2:#268bd2;--answer:#fdf6e3;--glow:rgba(181,137,0,.18);
+ --good:#859900;--warn:#cb4b16;--bad:#dc322f;--code-bg:#00212b;--display:var(--sans);--body:var(--sans);--bgfx:grain;color-scheme:dark}
+[data-theme=contrast]{--bg:#000000;--bg2:#000000;--card:#000000;--card-solid:#000000;--ink:#ffffff;--dim:#e0e0e0;--faint:#9a9a9a;
+ --line:rgba(255,255,255,.7);--accent:#ffe600;--accent2:#00e5ff;--answer:#ffffff;--glow:transparent;
+ --good:#5cff8a;--warn:#ffb020;--bad:#ff5c5c;--code-bg:#000000;--display:var(--sans);--body:var(--sans);--bgfx:none;color-scheme:dark}
+[data-theme=papermono] .glow,[data-theme=contrast] .glow,[data-theme=solarized] .glow{display:none}
+
+/* glass: how see-through cards and the question box are */
+[data-glass=solid] :is(.card,.box){background:var(--card-solid);backdrop-filter:none;-webkit-backdrop-filter:none}
+[data-glass=frosted] :is(.card,.box){background:color-mix(in srgb,var(--card-solid) 55%,transparent);backdrop-filter:blur(20px) saturate(1.2);-webkit-backdrop-filter:blur(20px) saturate(1.2)}
+[data-glass=clear] :is(.card,.box){background:color-mix(in srgb,var(--card-solid) 22%,transparent);backdrop-filter:blur(5px);-webkit-backdrop-filter:blur(5px)}
+/* corners */
+[data-corners=sharp]{--radius:.3rem}
+[data-corners=sharp] :is(.btn,.seg,.seg button,.iconbtn,select,input,.theme,.chip,pre,.code,.dtools img,figure img,.box){border-radius:.25rem!important}
+[data-corners=round]{--radius:1.8rem}
+[data-corners=round] :is(.btn,.seg,.seg button,select,.chip){border-radius:999px!important}
+[data-corners=round] :is(.theme,pre,.code,figure img){border-radius:1.2rem!important}
+/* wallpaper */
+#wall{position:fixed;inset:-2rem;z-index:0;pointer-events:none;background:center/cover no-repeat;display:none}
+html.haswall #wall{display:block}
+html.haswall .glow{display:none}
+/* answers appearing */
+.rw{animation:rwin .35s ease-out both}
+@keyframes rwin{from{opacity:0;filter:blur(2px)}}
+.rfade{animation:rfade .8s ease-out both}
+@keyframes rfade{from{opacity:0;transform:translateY(.3rem)}}
+.accents{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center}
+.accents button{width:1.7rem;height:1.7rem;border-radius:50%;border:2px solid var(--line);padding:0}
+.accents button[aria-pressed=true]{border-color:var(--ink);box-shadow:0 0 0 2px var(--accent)}
+.accents input[type=color]{width:2rem;height:1.7rem;border:none;background:none;padding:0}
+.wallrow{display:flex;gap:.5rem;align-items:center;flex-wrap:wrap}
+.wallrow .prev{width:4.5rem;height:2.8rem;border-radius:.4rem;border:1px solid var(--line);background:center/cover var(--bg2)}
+.slider{display:flex;align-items:center;gap:.5rem;font:.8rem var(--sans);color:var(--dim);margin-top:.4rem}.slider input{flex:1}
+
 [data-font=serif]{--body:var(--serif)} [data-font=sans]{--body:var(--sans)} [data-font=mono]{--body:var(--mono)}
 [data-width=comfortable]{--col:46rem} [data-width=wide]{--col:66rem} [data-width=full]{--col:100%}
 
@@ -608,7 +652,7 @@ body.code #q::placeholder{color:var(--accent2)}
 </style>
 </head>
 <body>
-<canvas id="bg" aria-hidden="true"></canvas><div class="glow" aria-hidden="true"></div>
+<div id="wall" aria-hidden="true"></div><canvas id="bg" aria-hidden="true"></canvas><div class="glow" aria-hidden="true"></div>
 <div class="scrim" id="scrim"></div>
 <div id="drop" aria-hidden="true"><div>Drop to attach<small>photos · videos · PDF, Word, text and code files</small></div></div>
 
@@ -623,6 +667,25 @@ body.code #q::placeholder{color:var(--accent2)}
 <section id="settings" role="dialog" aria-label="Appearance">
   <div class="panel-head"><h2>Settings</h2><button class="iconbtn" data-close aria-label="Close">✕</button></div>
   <div class="group"><div class="lbl">Theme</div><div class="themes" id="themes"></div></div>
+  <div class="group"><div class="lbl">Accent colour</div><div class="accents" id="accents"></div>
+    <p class="hint">Keeps the theme, swaps its highlight colour.</p></div>
+  <div class="group"><div class="lbl">Background</div><div class="seg" data-key="bgfx">
+    <button data-v="theme">Theme</button><button data-v="stars">Stars</button><button data-v="aurora">Aurora</button><button data-v="gradient">Gradient</button><button data-v="grain">Grain</button><button data-v="grid">Grid</button><button data-v="none">Plain</button></div>
+    <div class="slider">Strength <input type="range" id="bgint" min="0" max="1" step="0.05" aria-label="Background strength"></div></div>
+  <div class="group"><div class="lbl">Wallpaper</div><div class="wallrow"><div class="prev" id="wallprev"></div>
+    <button class="btn" id="wallpick">Choose a picture…</button><button class="btn" id="walloff" hidden>Remove</button>
+    <input type="file" id="wallfile" accept="image/*" hidden></div>
+    <div id="wallopts" hidden><div class="slider">Blur <input type="range" id="wallblur" min="0" max="30" step="1" aria-label="Wallpaper blur"></div>
+    <div class="slider">Dim <input type="range" id="walldim" min="0" max="0.9" step="0.05" aria-label="Wallpaper dimming"></div></div>
+    <p class="hint">Or press 🖼 wallpaper under any picture ORACLE makes. Kept on this device only.</p></div>
+  <div class="group"><div class="lbl">Glass</div><div class="seg" data-key="glass">
+    <button data-v="theme">Theme</button><button data-v="solid">Solid</button><button data-v="frosted">Frosted</button><button data-v="clear">Clear</button></div>
+    <p class="hint">How see-through the answer cards and the question box are.</p></div>
+  <div class="group"><div class="lbl">Corners</div><div class="seg" data-key="corners">
+    <button data-v="sharp">Sharp</button><button data-v="soft">Soft</button><button data-v="round">Round</button></div></div>
+  <div class="group"><div class="lbl">Answers appear</div><div class="seg" data-key="reveal">
+    <button data-v="instant">At once</button><button data-v="fade">Fade in</button><button data-v="words">Word by word</button></div>
+    <p class="hint">Still motion always shows answers at once.</p></div>
   <div class="group"><label for="scale">Text size <span id="scalev">100%</span></label>
     <div class="size"><button id="smaller" aria-label="Smaller text">A−</button>
       <input type="range" id="scale" min="0.8" max="1.6" step="0.05" value="1" aria-label="Text size">
@@ -771,11 +834,14 @@ const root=document.documentElement, feed=$('#feed'), q=$('#q'), scroller=$('#sc
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 /* =========================================================== settings */
-const SKEY='oracle.settings', DEFAULTS={theme:'nebula',scale:1,width:'comfortable',font:'theme',density:'comfortable',motion:'full',web:'auto',imageStudio:'off',effort:'think'};
+const SKEY='oracle.settings', DEFAULTS={theme:'nebula',scale:1,width:'comfortable',font:'theme',density:'comfortable',motion:'full',accent:'',bgfx:'theme',bgint:1,glass:'theme',corners:'soft',reveal:'fade',wallBlur:8,wallDim:.45,web:'auto',imageStudio:'off',effort:'think'};
 let S=Object.assign({},DEFAULTS,JSON.parse(localStorage.getItem(SKEY)||'{}'));
 const THEMES=[['nebula','Nebula','#07060d','#9d7bff','#f2c46d'],['obsidian','Obsidian','#09090b','#a1a1aa','#e4e4e7'],
  ['aurora','Aurora','#03111a','#a78bfa','#5eead4'],['parchment','Parchment','#efe5cf','#7a5c2e','#8b4a1f'],
  ['daylight','Daylight','#f6f6fa','#c2410c','#5b4bdb'],['phosphor','Phosphor','#020702','#b6ff3b','#39ff7a'],
+ ['midnight','Midnight Blue','#050a1a','#c3a6ff','#7aa2ff'],['rose','Rosé','#140a0e','#f2c4a0','#ff9fb8'],
+ ['papermono','Paper Mono','#ffffff','#444444','#000000'],['solarized','Solarized','#002b36','#268bd2','#b58900'],
+ ['contrast','High Contrast','#000000','#00e5ff','#ffe600'],
  ['system','Match system','linear-gradient(135deg,#07060d 50%,#f6f6fa 50%)','#9d7bff','#5b4bdb']];
 function resolvedTheme(){return S.theme==='system'?(matchMedia('(prefers-color-scheme: light)').matches?'daylight':'nebula'):S.theme}
 function apply(){
@@ -783,7 +849,12 @@ function apply(){
  /* the phone's status bar and browser chrome take the theme's own background colour */
  requestAnimationFrame(()=>{const bg=getComputedStyle(root).getPropertyValue('--bg').trim()||getComputedStyle(document.body).backgroundColor;
   document.querySelectorAll('meta[name=theme-color]').forEach(m=>m.setAttribute('content',bg))});
- for(const k of ['width','font','density','motion'])root.dataset[k]=S[k];
+ for(const k of ['width','font','density','motion','glass','corners'])root.dataset[k]=S[k];
+ if(S.accent){root.style.setProperty('--accent',S.accent);root.style.setProperty('--glow',`color-mix(in srgb,${S.accent} 28%,transparent)`)}
+ else{root.style.removeProperty('--accent');root.style.removeProperty('--glow')}
+ if(S.bgfx&&S.bgfx!=='theme')root.style.setProperty('--bgfx',S.bgfx);else root.style.removeProperty('--bgfx');
+ const bgi=document.getElementById('bgint');if(bgi){bgi.value=S.bgint;$('#bg').style.opacity=S.bgint;document.querySelector('.glow').style.opacity=S.bgint<1?S.bgint:''}
+ accentUI();wallApply();
  $('#scale').value=S.scale;$('#scalev').textContent=Math.round(S.scale*100)+'%';
  $$('.theme').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S.theme));
  $$('.seg').forEach(g=>g.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S[g.dataset.key])));
@@ -796,9 +867,40 @@ function styleUI(){const b=document.getElementById('styletoggle');if(!b)return;c
  b.hidden=!(typeof TASTEON!=='undefined'&&TASTEON);b.setAttribute('aria-pressed',on);b.textContent=on?'🎨 my style':'🎨 style off';
  b.title=on?'New pictures, thumbnails, logos and designs follow what the Taste engine learned (click to make this one without it)':'Your learned styles are off: results come out without your personal style (click to turn back on)'}
 function set(k,v){S[k]=v;apply()}
+var ACCENTS=['','#f2c46d','#ff9fb8','#ff6b6b','#ffa94d','#ffe066','#8ce99a','#5eead4','#66d9ff','#7aa2ff','#b197fc','#ffffff'];
+function accentUI(){const box=document.getElementById('accents');if(!box)return;
+ if(!box.children.length){box.innerHTML=ACCENTS.map(c=>`<button data-c="${c}" title="${c||'Theme colour'}" aria-label="${c||'Theme colour'}" style="background:${c||'conic-gradient(#f2c46d,#9d7bff,#5eead4,#f2c46d)'}"></button>`).join('')+'<input type="color" id="accentc" title="Any colour" aria-label="Pick any accent colour">';
+  box.querySelectorAll('button').forEach(b=>b.onclick=()=>set('accent',b.dataset.c));$('#accentc').oninput=e=>set('accent',e.target.value)}
+ box.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.c===(S.accent||'')));if(S.accent)$('#accentc').value=S.accent}
+var WKEY='oracle.wallpaper';
+function wallApply(){const w=localStorage.getItem(WKEY)||'',el=document.getElementById('wall');if(!el)return;
+ root.classList.toggle('haswall',!!w);el.style.backgroundImage=w?`url(${w})`:'';
+ el.style.filter=`blur(${S.wallBlur}px) brightness(${1-S.wallDim})`;
+ const pv=$('#wallprev');pv.style.backgroundImage=w?`url(${w})`:'';$('#walloff').hidden=!w;$('#wallopts').hidden=!w;
+ $('#wallblur').value=S.wallBlur;$('#walldim').value=S.wallDim}
+async function setWallpaper(src){try{const im=new Image();im.crossOrigin='anonymous';im.src=src;await im.decode();
+ const k=Math.min(1,1920/Math.max(im.naturalWidth,im.naturalHeight)),c=document.createElement('canvas');
+ c.width=Math.round(im.naturalWidth*k);c.height=Math.round(im.naturalHeight*k);c.getContext('2d').drawImage(im,0,0,c.width,c.height);
+ localStorage.setItem(WKEY,c.toDataURL('image/jpeg',.85));wallApply();toast('Wallpaper set')}
+ catch(e){alert('That picture could not be used as wallpaper: '+(e.message||e))}}
+function reveal(d){if(!d||S.reveal==='instant'||S.motion==='off')return;
+ const el=d.querySelector('.md,.answer-text');if(!el)return;
+ if(S.reveal==='fade'||S.motion==='reduced'){el.classList.add('rfade');return}
+ const nodes=[],tw=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n;while((n=tw.nextNode()))if(n.nodeValue.trim()&&!n.parentElement.closest('pre,code,svg'))nodes.push(n);
+ let words=0;for(const t of nodes)words+=t.nodeValue.split(/\s+/).length;if(!words)return;
+ const step=Math.min(35,2200/words);let i=0;
+ for(const t of nodes){const f=document.createDocumentFragment();for(const part of t.nodeValue.split(/(\s+)/)){
+   if(!part.trim()){f.append(part);continue}const sp=document.createElement('span');sp.className='rw';sp.style.animationDelay=(i++*step)+'ms';sp.textContent=part;f.append(sp)}
+  t.replaceWith(f)}
+ el.querySelectorAll('pre,img,figure,table').forEach(x=>{x.classList.add('rfade');x.style.animationDelay=Math.min(i*step,2200)+'ms'})}
 for(const [v,name,bg,a2,a1] of THEMES){const b=document.createElement('button');b.className='theme';b.dataset.v=v;
  b.innerHTML=`<div class="sw" style="background:${bg}"><i style="background:${a2}"></i><em style="color:${a1}">✧</em><i style="background:${a1}"></i></div><span>${name}</span>`;
  b.onclick=()=>set('theme',v);$('#themes').append(b)}
+$('#bgint').oninput=e=>set('bgint',+e.target.value);
+$('#wallpick').onclick=()=>$('#wallfile').click();
+$('#wallfile').onchange=e=>{const f=e.target.files[0];if(!f)return;const u=URL.createObjectURL(f);setWallpaper(u).finally(()=>URL.revokeObjectURL(u));e.target.value=''};
+$('#walloff').onclick=()=>{localStorage.removeItem(WKEY);wallApply()};
+$('#wallblur').oninput=e=>set('wallBlur',+e.target.value);$('#walldim').oninput=e=>set('wallDim',+e.target.value);
 $$('.seg').forEach(g=>g.addEventListener('click',e=>{const b=e.target.closest('button');if(b)set(g.dataset.key,b.dataset.v)}));
 const clampScale=v=>Math.round(Math.min(1.6,Math.max(.8,v))*100)/100;
 $('#scale').oninput=e=>set('scale',+e.target.value);
@@ -839,8 +941,14 @@ function frame(t){
    g.addColorStop(0,'transparent');g.addColorStop(.5,c1);g.addColorStop(1,'transparent');cx.fillStyle=g;cx.globalAlpha=.07;
    cx.beginPath();cx.moveTo(0,h*.2);for(let x=0;x<=w;x+=w/40){cx.lineTo(x,h*(.22+.07*k)+Math.sin(x/w*6+T*(.25+k*.1)+k)*h*.06)}
    cx.lineTo(w,h*(.55+.08*k));for(let x=w;x>=0;x-=w/40){cx.lineTo(x,h*(.5+.07*k)+Math.cos(x/w*5+T*(.2+k*.07))*h*.05)}cx.fill()}}
+ else if(fx==='grain'){cx.globalAlpha=.09;cx.fillStyle=css('--ink');for(const s of parts){cx.fillRect(s.x,s.y,s.r*1.2,s.r*1.2);cx.fillRect((s.x*7)%cv.width,(s.y*3)%cv.height,s.r,s.r)}}
+ else if(fx==='grid'){const g=Math.round(48*devicePixelRatio);cx.globalAlpha=.08;cx.strokeStyle=css('--accent');cx.lineWidth=devicePixelRatio;cx.beginPath();
+  for(let x=0;x<cv.width;x+=g){cx.moveTo(x+.5,0);cx.lineTo(x+.5,cv.height)}for(let y=0;y<cv.height;y+=g){cx.moveTo(0,y+.5);cx.lineTo(cv.width,y+.5)}cx.stroke()}
+ else if(fx==='gradient'){const T=(moving?t:0)/1000,w=cv.width,h=cv.height;cx.globalAlpha=.22;
+  for(const [k,c] of [[0,css('--accent')],[1,css('--accent2')]]){const x=w*(.5+.35*Math.sin(T*.05+k*3)),y=h*(.5+.3*Math.cos(T*.04+k*2));
+   const g=cx.createRadialGradient(x,y,0,x,y,Math.max(w,h)*.6);g.addColorStop(0,c);g.addColorStop(1,'transparent');cx.fillStyle=g;cx.fillRect(0,0,w,h)}}
  else if(fx==='paper'){cx.globalAlpha=.05;cx.fillStyle='#6b4a20';for(const s of parts)cx.fillRect(s.x,s.y,s.r*1.5,s.r*1.5)}
- if(moving&&fx!=='none'&&fx!=='paper')raf=requestAnimationFrame(frame);}
+ if(moving&&!['none','paper','grain','grid'].includes(fx))raf=requestAnimationFrame(frame);}
 function startBg(){cancelAnimationFrame(raf);raf=requestAnimationFrame(frame)}
 addEventListener('resize',()=>{sizeBg();startBg()});sizeBg();
 
@@ -1335,7 +1443,7 @@ function lightbox(src){const o=document.createElement('div');o.className='lightb
 function fillImage(d,r){
  const m=r.meta,slot=d.querySelector('.img-slot'),ar=(m.width/m.height)||1;
  const figs=m.images.map(i=>`<figure><img src="${imgUrl(i.file)}" alt="${esc(m.prompt)}" loading="lazy" style="aspect-ratio:${m.width}/${m.height}">
-  <figcaption><button data-act="animate" data-f="${esc(i.file)}" title="Turn this picture into a short video">▶ animate</button><button data-act="edit" data-f="${esc(i.file)}" title="Change part of this picture">✎ edit</button>${CONN.google.connected?`<button data-act="drive" data-f="${esc(i.file)}" title="Save to Google Drive">⇪ Drive</button>`:''}${m.edit||m.graphic?'':`<button data-act="faces" data-f="${esc(i.file)}" data-seed="${i.seed}" title="Repaint faces up close for sharper, matching eyes">☺ fix faces</button>`}<button data-act="upscale" data-f="${esc(i.file)}" title="Make it bigger and sharper (2×)">⤢ upscale</button>${m.settings?`<button data-act="adjust" data-seed="${i.seed}" title="Open this picture's settings in the studio">⚙ adjust</button>`:''}<button data-act="save" data-f="${esc(i.file)}">save</button><button data-act="open" data-f="${esc(i.file)}">open</button></figcaption></figure>`).join('');
+  <figcaption><button data-act="animate" data-f="${esc(i.file)}" title="Turn this picture into a short video">▶ animate</button><button data-act="edit" data-f="${esc(i.file)}" title="Change part of this picture">✎ edit</button>${CONN.google.connected?`<button data-act="drive" data-f="${esc(i.file)}" title="Save to Google Drive">⇪ Drive</button>`:''}${m.edit||m.graphic?'':`<button data-act="faces" data-f="${esc(i.file)}" data-seed="${i.seed}" title="Repaint faces up close for sharper, matching eyes">☺ fix faces</button>`}<button data-act="upscale" data-f="${esc(i.file)}" title="Make it bigger and sharper (2×)">⤢ upscale</button>${m.settings?`<button data-act="adjust" data-seed="${i.seed}" title="Open this picture's settings in the studio">⚙ adjust</button>`:''}<button data-act="wall" data-f="${esc(i.file)}" title="Use this picture as ORACLE's wallpaper">🖼 wallpaper</button><button data-act="save" data-f="${esc(i.file)}">save</button><button data-act="open" data-f="${esc(i.file)}">open</button></figcaption></figure>`).join('');
  slot.innerHTML=`<div class="gallery ${m.images.length===1&&!d._painting?'one':''}" style="--ar:${ar}">${figs}${d._painting?
    `<div class="painting" style="aspect-ratio:${m.width}/${m.height}"><span>${esc(d._painting)}</span></div>`.repeat(d._pending||1):''}</div>
   <p class="prompt-line"><b>Prompt</b> ${esc(m.prompt)}</p>
@@ -1345,6 +1453,7 @@ function fillImage(d,r){
  slot.querySelectorAll('figcaption button').forEach(b=>b.onclick=async()=>{
   if(b.dataset.act==='adjust')return openStudio(r,{seed:+b.dataset.seed});
   if(b.dataset.act==='faces'||b.dataset.act==='upscale')return enhanceImg(d,r,b.dataset.act,b.dataset.f,+b.dataset.seed||null);
+  if(b.dataset.act==='wall')return setWallpaper(imgUrl(b.dataset.f));
   if(b.dataset.act==='edit')return openEditor(b.dataset.f,imgUrl(b.dataset.f));
   if(b.dataset.act==='drive')return toDrive({kind:'image',file:b.dataset.f},'the picture');
   if(b.dataset.act==='animate')return streamCard('/api/video/animate',{image:b.dataset.f,question:'animate: '+m.prompt},'animate: '+m.prompt);
@@ -2036,7 +2145,7 @@ async function streamCard(url,body,label){
  try{await sseRun(url,body,(ev,data)=>{
     if(ev==='status')st.textContent=quip(data);else if(ev==='answer')final=data;else if(ev==='stopped')final=stoppedCard(label);
     else if(ev==='error')final={question:label,answer:'That did not work: '+data,kind:'unknown',confidence:0,solver:'error',reasoning:[]}},ctrl.signal);
-  if(!final)throw new Error('no answer');fill(d,final);if(final.kind!=='stopped')save(final)}
+  if(!final)throw new Error('no answer');fill(d,final);reveal(d);if(final.kind!=='stopped')save(final)}
  catch(e){fill(d,e.name==='AbortError'?stoppedCard(label):{question:label,answer:'That did not work: '+e.message,kind:'unknown',confidence:0,solver:'error',reasoning:[]})}
  document.body.classList.remove('thinking');setBusy(false);toBottom();q.dispatchEvent(new Event('input'))}
 
@@ -2167,7 +2276,7 @@ async function ask(text,opts){opts=opts||{};
   if(final.format==='design'&&final.meta&&final.meta.kind==='draft'){
    fill(d,final);const st=()=>d.querySelector('.dstatus');
    final=await designFlow(d,final,m=>{const e=st();if(e)e.textContent=m})}
-  fill(d,final);if(final.kind!=='stopped')save(final)}
+  fill(d,final);reveal(d);if(final.kind!=='stopped')save(final)}
  catch(e){fill(d,e.name==='AbortError'?stoppedCard(question,thought,attMeta):
   {question,answer:'The oracle could not be reached. Is ORACLE still running?',kind:'unknown',confidence:0,solver:'connection',reasoning:[]})}
  clearInterval(spin);document.body.classList.remove('thinking');setBusy(false);toBottom();q.focus();q.dispatchEvent(new Event('input'))}
@@ -2189,7 +2298,7 @@ setTimeout(async()=>{let j=null;try{j=JSON.parse(sessionStorage.getItem('oracle.
    else if(ev==='stopped')final=stoppedCard(j.q,thought,[]);
    else if(ev==='error')final={question:j.q,answer:'That did not work: '+data,kind:'unknown',confidence:0,solver:'error',reasoning:[]}}}}catch(e){}
  sessionStorage.removeItem('oracle.job');
- if(final){if(thought&&final.kind==='likely'&&!(final.reasoning||[]).length)final.reasoning=[thought];fill(d,final);if(final.kind!=='stopped')save(final)}
+ if(final){if(thought&&final.kind==='likely'&&!(final.reasoning||[]).length)final.reasoning=[thought];fill(d,final);reveal(d);if(final.kind!=='stopped')save(final)}
  else d.remove();
  document.body.classList.remove('thinking');setBusy(false);toBottom()},1500);
 
