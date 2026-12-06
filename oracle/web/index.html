@@ -2509,9 +2509,18 @@ apply();renderConvs();refreshStatus();pollSetup();
  /* Phones leave the blinking cursor where the box was before the keyboard moved it, until you type. Re-placing the
     selection after the move makes the browser draw it in the right spot. */
  function recaret(){const el=document.activeElement;if(!el||!el.matches||!el.matches('textarea,input')||el.type==='checkbox'||el.type==='radio')return;
-  const fix=()=>{try{if(document.activeElement!==el)return;const a=el.selectionStart,b=el.selectionEnd,v=el.value;if(a==null)return;
-   el.value=v+' ';el.value=v;el.setSelectionRange(a,b)}catch(e){}};  /* changing the text is what makes Safari redraw the cursor */
-  requestAnimationFrame(fix);setTimeout(fix,250);setTimeout(fix,600)}
+  /* Safari only moves its cursor when the selection really changes, and it merges changes made in the same frame:
+     so add a character and move the cursor in one frame, then put everything back in the next. */
+  const fix=()=>{try{if(document.activeElement!==el||el.dataset.recaret)return;const a=el.selectionStart,b=el.selectionEnd,v=el.value;if(a==null)return;
+   el.dataset.recaret='1';el.value=v+' ';el.setSelectionRange(v.length+1,v.length+1);
+   requestAnimationFrame(()=>requestAnimationFrame(()=>{try{if(el.value===v+' ')el.value=v;el.setSelectionRange(a,b)}catch(e){}delete el.dataset.recaret}))}catch(e){delete el.dataset.recaret}};
+  requestAnimationFrame(fix);setTimeout(fix,300);setTimeout(fix,700)}
+ /* The real cause: Safari scrolls the whole page to show the box, we scroll it back, and its cursor stays where the
+    box would have been. Focusing the box ourselves with preventScroll stops that first scroll. */
+ const IOS=/iP(hone|ad|od)/.test(navigator.platform)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
+ if(IOS)document.addEventListener('touchend',e=>{const t=e.target.closest&&e.target.closest('textarea,input[type=text],input[type=search],input:not([type])');
+  if(!t||t===document.activeElement||t.disabled||t.readOnly)return;e.preventDefault();
+  try{t.focus({preventScroll:true})}catch(x){t.focus()}try{const n=t.value.length;t.setSelectionRange(n,n)}catch(x){}},{passive:false});
  const later=()=>{if(!raf)raf=requestAnimationFrame(fit)};
  vv.addEventListener('resize',later);vv.addEventListener('scroll',later);
  document.addEventListener('focusin',e=>{if(e.target.matches('textarea,input,select'))setTimeout(()=>{fit();
