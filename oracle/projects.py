@@ -296,6 +296,11 @@ class ProjectSolver:
         prompt = question + (f"\n\n{creative.brief(d)}" if d else "")
         if d:
             trace.insert(0, f"Creative direction: “{d['chosen']['name']}” — {d['chosen']['idea']}")
+        from . import taste
+        style = taste.for_request(question, "web")
+        if style:
+            prompt += "\n\n" + taste.brief(style, "web") + ("\\n\\nThe saved style above wins over the creative direction's colours, fonts and shapes where they disagree." if d else "")
+            trace.insert(0, f"Followed your learned design style “{style['name']}” (Settings → Taste engine).")
         say(f"building the project with {self.model}")
         reply = self._ask(prompt, libs, on_token)
         files = parse_files(reply)

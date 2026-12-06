@@ -217,10 +217,10 @@ with sync_playwright() as p:
 '''
 
 
-def render_page(url: str, progress=None) -> str:
-    """The page's HTML after its scripts ran, from a hidden Chromium (installed once, ~150 MB)."""
+def _ensure_browser(progress=None):
+    """The hidden Chromium the page renderer uses (installed once, ~150 MB)."""
     import time
-    from . import enhance, imagegen, songgen
+    from . import songgen
     py = songgen.ensure_python(progress)
     stamp = songgen.env_dir() / "browser.json"
     if not stamp.exists():
@@ -229,6 +229,40 @@ def render_page(url: str, progress=None) -> str:
         subprocess.run([str(py), "-m", "playwright", "install", "chromium"], check=True, capture_output=True,
                        timeout=1800)
         stamp.write_text(json.dumps({"when": time.time()}))
+    return py
+
+
+SHOT_WORKER = r'''
+import json, sys
+job = json.load(open(sys.argv[1], encoding="utf-8"))
+from playwright.sync_api import sync_playwright
+with sync_playwright() as p:
+    b = p.chromium.launch()
+    pg = b.new_page(viewport={"width": 1440, "height": 900},
+                    user_agent="Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/124 Safari/537.36")
+    pg.goto(job["url"], wait_until="domcontentloaded", timeout=30000)
+    pg.wait_for_timeout(2500)
+    pg.screenshot(path=job["out"])
+    b.close()
+'''
+
+
+def screenshot(url: str, out, progress=None):
+    """A 1440×900 screenshot of the page's first screen (the taste engine studies websites from these)."""
+    from . import enhance
+    _ensure_browser(progress)
+    enhance._run_worker(SHOT_WORKER, "screenshot", {"url": url, "out": str(out)}, progress, "photographing the page")
+    from pathlib import Path
+    if not Path(out).is_file():
+        raise RuntimeError("the page couldn't be photographed")
+    return out
+
+
+def render_page(url: str, progress=None) -> str:
+    """The page's HTML after its scripts ran, from a hidden Chromium (installed once, ~150 MB)."""
+    import time
+    from . import enhance, imagegen
+    _ensure_browser(progress)
     out = imagegen.images_dir() / "work" / f"page-{time.time_ns()}.html"
     out.parent.mkdir(parents=True, exist_ok=True)
     enhance._run_worker(RENDER_WORKER, "render", {"url": url, "out": str(out)}, progress, "opening the page")

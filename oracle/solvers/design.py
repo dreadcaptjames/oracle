@@ -82,6 +82,8 @@ class DesignSolver:
             d.setdefault("pick", 0)
         else:
             d = creative.direct(question, self.llm, self.model, effort or "think", on_status)
+        from .. import taste
+        style, purpose = taste.for_design(question)
         prompt = question
         if d:
             c = d["chosen"]
@@ -90,6 +92,10 @@ class DesignSolver:
                          + (f" (chosen from {len(d['concepts'])} concepts)" if len(d.get("concepts", [])) > 1 else ""))
             if c.get("palette_notes"):
                 trace.append("Palette made accessible: " + "; ".join(c["palette_notes"]))
+        if style:
+            prompt += "\n\n" + taste.brief(style, purpose) + ("\\n\\nThe saved style above wins over the creative direction's colours, fonts and shapes where they disagree." if d else "")
+            trace.insert(0, f"Followed your learned {'logo' if purpose == 'logo' else 'design'} style “{style['name']}” "
+                            "(Settings → Taste engine).")
         status(f"designing with {self.model}")
         reply = self._ask(prompt, on_token=on_token)
         html = first_html(reply)
@@ -97,6 +103,8 @@ class DesignSolver:
             return Answer(reply.strip(), f"design:{self.model}", 0.5, ["The model did not return an HTML page."],
                           format="markdown", meta={"kind": "likely"})
         meta = {"kind": "draft", "html": html.strip()}
+        if style:
+            meta["style"] = {"id": style["id"], "name": style["name"]}
         if d:
             status("embedding the chosen fonts")
             meta["html"] = creative.embed_fonts(meta["html"], d["chosen"], on_status)

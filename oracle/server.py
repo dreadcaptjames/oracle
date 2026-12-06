@@ -1134,7 +1134,14 @@ def make_handler(oracle, remote=False, lock=None):
                     for pr in taste.profiles():  # a higher tier: the vision model reads the examples too
                         taste.analyse_soon(pr["id"], oracle.llm)
                 elif act == "create":
-                    taste.create(str(b.get("name") or ""))
+                    taste.create(str(b.get("name") or ""), str(b.get("use") or "graphics"))
+                elif act == "use":
+                    taste.set_use(b.get("id"), str(b.get("use") or ""))
+                elif act == "site":
+                    if not taste.enabled():
+                        raise ValueError("turn the taste engine on first")
+                    taste.add_site(b.get("id"), str(b.get("url") or ""))
+                    taste.analyse_soon(b.get("id"), oracle.llm)
                 elif act == "rename":
                     taste.rename(b.get("id"), str(b.get("name") or ""))
                 elif act == "notes":
@@ -1142,7 +1149,7 @@ def make_handler(oracle, remote=False, lock=None):
                 elif act == "delete":
                     taste.delete(b.get("id"))
                 elif act == "active":
-                    taste.set_active(b.get("id") or "")
+                    taste.set_active(b.get("id") or "", b.get("use"))
                 elif act == "add":
                     if not taste.enabled():
                         raise ValueError("turn the taste engine on first")

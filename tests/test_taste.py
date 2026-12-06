@@ -323,3 +323,135 @@ def test_no_model_prompt_has_no_brief_text(home):
     styled(home)
     st = ImageSolver(None).plan("a lighthouse at night")
     assert "Follow the user's" not in st["prompt"] and "lighthouse at night" in st["prompt"].split(",")[0]
+
+
+SITE_CSS = """:root{--bg:#0b1020;--surface:#141a2e;--text:#e8ecf8;--primary:#7c5cff;--accent:#22d3a6}
+body{font-family:'Inter',system-ui,sans-serif;background:var(--bg);color:var(--text)}
+h1{font-family:"Space Grotesk",sans-serif}.card{border-radius:14px;box-shadow:0 4px 20px rgba(0,0,0,.3);background:#141a2e}
+.btn{border-radius:14px;background:#7c5cff}.tag{border-radius:6px;color:rgba(34,211,166,1)}"""
+
+
+@pytest.fixture
+def site():
+    from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+    class H(BaseHTTPRequestHandler):
+        def do_GET(self):
+            if self.path == "/s.css":
+                body, ct = SITE_CSS.encode(), "text/css"
+            else:
+                body, ct = (b'<html><head><link rel="stylesheet" href="/s.css"><style>p{color:#e8ecf8}</style>'
+                            b'</head><body><h1>Hi</h1></body></html>'), "text/html"
+            self.send_response(200)
+            self.send_header("Content-Type", ct)
+            self.end_headers()
+            self.wfile.write(body)
+
+        def log_message(self, *a):
+            pass
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    yield f"http://127.0.0.1:{srv.server_address[1]}/"
+    srv.shutdown()
+
+
+def test_css_tokens():
+    t = taste.css_tokens(SITE_CSS)
+    assert t["named"]["primary"] == "#7c5cff" and t["named"]["bg"] == "#0b1020"
+    assert t["fonts"][:2] == ["Inter", "Space Grotesk"] and t["radius"] == 14 and t["shadows"] == 1
+    assert "#141a2e" in t["colors"]
+
+
+def test_website_becomes_a_design_system(home, site):
+    taste.set_tier("lite")
+    p = taste.create("Midnight UI", "web")
+    assert taste.settings()["active_by_use"]["web"] == p["id"] and taste.settings()["active"] == ""
+    taste.add_site(p["id"], site)
+    taste.analyse(p["id"])
+    p = taste.load(p["id"])
+    e = p["examples"][0]
+    assert e["status"] == "done" and e["file"] is None and e["css"]["named"]["primary"] == "#7c5cff"  # Lite: no screenshot
+    t = p["summary"]["tokens"]
+    assert t["background"] == "#0b1020" and t["primary"] == "#7c5cff" and t["surface"] == "#141a2e"
+    assert t["text"] == "#e8ecf8" and t["accent"] == "#22d3a6" and t["fonts"][0] == "Inter" and t["radius"] == "14px"
+    b = taste.brief(p, "web")
+    assert "--primary: #7c5cff" in b and "WCAG" in b and "Inter" in b
+    assert taste.for_request("a landing page", "web")["id"] == p["id"]
+    assert taste.for_request("a landing page") is None  # not a picture style
+    with pytest.raises(ValueError):
+        taste.add_site(p["id"], "not a site")
+
+
+def test_unreadable_text_colour_is_never_learned(home):
+    p = {"use": "web", "examples": [{"css": {"named": {"bg": "#ffffff", "text": "#eeeeee"}, "colors": [], "fonts": [],
+                                             "radius": None, "shadows": 0}}]}
+    assert taste.web_tokens(p, {})["text"] == "#111111"
+
+
+def test_standard_screenshots_websites(home, site, monkeypatch):
+    from oracle import browse
+    shots = []
+
+    def fake_shot(url, out, progress=None):
+        shots.append(url)
+        picture(out, "left", ((124, 92, 255), (11, 16, 32)))
+        return out
+    monkeypatch.setattr(browse, "screenshot", fake_shot)
+    monkeypatch.setattr(setup, "ensure_llm", lambda *a, **k: True)
+
+    class LLM:
+        auto_setup = False
+
+        def generate(self, prompt, system="", model=None, images=None, **k):
+            return json.dumps({"kind": "web", "mood": "calm", "keywords": ["minimal"], "typography": {"present": True},
+                               "ui": {"fonts": "geometric sans", "corners": "rounded", "shadows": "subtle",
+                                      "density": "airy", "patterns": ["full-bleed hero", "card grid"]}})
+    taste.set_tier("standard")
+    p = taste.create("Midnight UI", "web")
+    taste.add_site(p["id"], site)
+    taste.analyse(p["id"], LLM())
+    p = taste.load(p["id"])
+    assert shots == [site] and p["examples"][0]["file"] and p["examples"][0]["pixels"]
+    t = p["summary"]["tokens"]
+    assert t["patterns"] == ["full-bleed hero", "card grid"] and t["density"] == "airy" and t["primary"] == "#7c5cff"
+    assert "card grid" in p["summary"]["text"]
+
+
+def test_each_kind_of_work_has_its_own_style(home):
+    taste.set_tier("lite")
+    g = styled(home, "Thumbs")
+    lg = taste.create("Brand marks", "logo")
+    taste.add_example(lg["id"], picture(home / "logo.png"))
+    taste.analyse(lg["id"])
+    w = taste.create("Site", "web")
+    taste.add_example(w["id"], picture(home / "shot.png"))
+    taste.analyse(w["id"])
+    assert taste.for_request("a poster")["id"] == g["id"]
+    assert taste.for_design("a logo for my bakery")[0]["id"] == lg["id"]
+    st, use = taste.for_design("a pricing page")
+    assert st["id"] == w["id"] and use == "web" and "tokens" in st["summary"]
+    assert taste.for_design("a pricing page in my Thumbs style")[0]["id"] == g["id"]  # naming one wins
+    taste.set_use(lg["id"], "web")  # moving a style: the logo slot empties, web keeps its own
+    st = taste.settings()["active_by_use"]
+    assert st["logo"] == "" and st["web"] == w["id"]
+
+
+def test_design_engine_and_code_agent_get_the_style(home, monkeypatch):
+    from oracle import codeagent, creative
+    from oracle.solvers.design import DesignSolver
+    taste.set_tier("lite")
+    w = taste.create("Site", "web")
+    taste.add_example(w["id"], picture(home / "shot.png"))
+    taste.analyse(w["id"])
+    monkeypatch.setattr(creative, "direct", lambda *a, **k: None)
+    seen = []
+
+    class LLM:
+        def generate(self, prompt, system="", **k):
+            seen.append(prompt)
+            return "<!DOCTYPE html><html><body>hi</body></html>"
+    a = DesignSolver(LLM(), "m").solve("a pricing page")
+    assert "Follow the user's saved style \"Site\"" in seen[0] and "--background" in seen[0]
+    assert a.meta["style"]["name"] == "Site" and "learned design style" in a.reasoning[0]
+    assert codeagent.design_style("make a landing page for my band", True)["id"] == w["id"]
+    assert codeagent.design_style("fix the failing unit test in parser.py", False) is None

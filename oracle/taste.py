@@ -37,6 +37,7 @@ TIER_INFO = {
     "full": "Full: Standard plus training a style add-on for each profile, which copies a look much more closely. "
             "Needs a strong graphics card. (Training arrives in a later update.)",
 }
+USES = {"graphics": "Pictures, thumbnails & posters", "logo": "Logos & icons", "web": "Web & app design"}
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
 MAX_EXAMPLES = 60
 
@@ -105,7 +106,10 @@ def settings() -> dict:
         d = {}
     tier = d.get("tier") if d.get("tier") in TIERS else "off"
     v = d.get("variants")
-    return {"tier": tier, "active": d.get("active") or "",
+    by = d.get("active_by_use") if isinstance(d.get("active_by_use"), dict) else {}
+    by = {u: by.get(u) or "" for u in USES}
+    by["graphics"] = by["graphics"] or d.get("active") or ""
+    return {"tier": tier, "active": by["graphics"], "active_by_use": by,
             "variants": v if isinstance(v, int) and 1 <= v <= 4 else 1,
             "critic": bool(d.get("critic", True))}
 
@@ -135,13 +139,39 @@ def set_tier(tier: str) -> dict:
     return d
 
 
-def set_active(pid: str) -> dict:
+def set_active(pid: str, use: str | None = None) -> dict:
+    """Make a style the one used for new work of its kind ("graphics", "logo" or "web"); pid "" clears it."""
     d = settings()
-    d["active"] = _pid(pid) if pid else ""
-    if d["active"] and not (root() / d["active"] / "profile.json").is_file():
-        raise ValueError("no such style")
+    pid = _pid(pid) if pid else ""
+    if pid:
+        prof = load(pid)
+        if not prof:
+            raise ValueError("no such style")
+        use = prof.get("use", "graphics")
+    use = use if use in USES else "graphics"
+    d["active_by_use"][use] = pid
+    d["active"] = d["active_by_use"]["graphics"]
     _save_settings(d)
     return d
+
+
+def set_use(pid: str, use: str) -> dict:
+    if use not in USES:
+        raise ValueError("unknown use")
+    with _lock:
+        p = load(pid) or _missing()
+        old = p.get("use", "graphics")
+        p["use"] = use
+        if use == "web" and "summary" in p:
+            p["summary"] = summarise(p)
+        _write(p)
+        st = settings()
+        if st["active_by_use"].get(old) == p["id"]:
+            others = [x for x in profiles() if x.get("use", "graphics") == old and x["id"] != p["id"]]
+            set_active(others[0]["id"] if others else "", old)
+        if not settings()["active_by_use"].get(use):
+            set_active(p["id"])
+    return p
 
 
 def enabled() -> bool:
@@ -187,13 +217,14 @@ def profiles() -> list:
     return out
 
 
-def create(name: str) -> dict:
+def create(name: str, use: str = "graphics") -> dict:
     name = (name or "").strip()[:60] or "My style"
+    use = use if use in USES else "graphics"
     p = {"id": "s" + uuid.uuid4().hex[:10], "name": name, "created": time.time(), "notes": "", "examples": [],
-         "summary": {}, "feedback": [], "auto_learn": True}
+         "summary": {}, "feedback": [], "auto_learn": True, "use": use}
     with _lock:
         _write(p)
-        if not settings()["active"]:
+        if not settings()["active_by_use"].get(use):
             set_active(p["id"])
     return p
 
@@ -220,9 +251,10 @@ def set_notes(pid: str, notes: str) -> dict:
 def delete(pid: str):
     with _lock:
         shutil.rmtree(_dir(pid), ignore_errors=True)
-        if settings()["active"] == _pid(pid):
-            others = profiles()
-            set_active(others[0]["id"] if others else "")
+        for use, act in settings()["active_by_use"].items():
+            if act == _pid(pid):
+                others = [x for x in profiles() if x.get("use", "graphics") == use]
+                set_active(others[0]["id"] if others else "", use)
 
 
 def _missing():
@@ -264,6 +296,110 @@ def remove_example(pid: str, eid: str) -> dict:
         p["summary"] = summarise(p)
         _write(p)
     return p
+
+
+def add_site(pid: str, url: str) -> dict:
+    """A website as an example: its stylesheets are read (colours, fonts, corners, shadows) and, on Standard and
+    Full, a screenshot is studied like any other example. Fetched in the background by analyse()."""
+    import urllib.parse
+    url = (url or "").strip()
+    if not re.match(r"^https?://", url):
+        url = "https://" + url
+    u = urllib.parse.urlsplit(url)
+    if not u.hostname or "." not in u.hostname:
+        raise ValueError("that doesn't look like a website address")
+    with _lock:
+        p = load(pid) or _missing()
+        if len(p["examples"]) >= MAX_EXAMPLES:
+            raise ValueError(f"a style can hold up to {MAX_EXAMPLES} examples")
+        ex = {"id": uuid.uuid4().hex[:10], "file": None, "url": url, "name": u.hostname.removeprefix("www."),
+              "added": time.time(), "status": "waiting", "pixels": None, "vision": None, "css": None, "error": ""}
+        remember(p, f"added {ex['name']}", group="add")
+        p["examples"].append(ex)
+        _write(p)
+    return ex
+
+
+_COLOR = re.compile(r"#(?:[0-9a-fA-F]{6}|[0-9a-fA-F]{3})\b|rgba?\(\s*\d+\s*,\s*\d+\s*,\s*\d+(?:\s*,\s*[\d.]+)?\s*\)")
+GENERIC_FONTS = {"sans-serif", "serif", "monospace", "system-ui", "cursive", "fantasy", "inherit", "initial",
+                 "-apple-system", "blinkmacsystemfont", "ui-sans-serif", "ui-serif", "ui-monospace", "emoji",
+                 "apple color emoji", "segoe ui emoji", "segoe ui symbol", "noto color emoji", "var", "unset"}
+
+
+def _norm_color(c: str) -> str | None:
+    c = c.strip().lower()
+    if c.startswith("#"):
+        h = c[1:]
+        if len(h) == 3:
+            h = "".join(x * 2 for x in h)
+        return "#" + h if len(h) == 6 else None
+    m = re.findall(r"[\d.]+", c)
+    if len(m) >= 3:
+        if len(m) == 4 and float(m[3]) < 0.5:
+            return None  # mostly transparent: an overlay, not a brand colour
+        return "#%02x%02x%02x" % tuple(min(255, int(float(x))) for x in m[:3])
+    return None
+
+
+def css_tokens(css: str) -> dict:
+    """Design tokens read from a site's CSS: its colours (named variables first), fonts, corner radius, shadows."""
+    named = {}
+    for name, val in re.findall(r"--([\w-]+)\s*:\s*([^;}{]+)", css):
+        c = _COLOR.search(val)
+        if c and _norm_color(c.group(0)) and len(named) < 40:
+            named.setdefault(name.lower(), _norm_color(c.group(0)))
+    counts = Counter(x for x in (_norm_color(c) for c in _COLOR.findall(css)) if x)
+    fonts = Counter()
+    for decl in re.findall(r"font-family\s*:\s*([^;}{]+)", css, re.I):
+        for f in decl.split(","):
+            f = f.strip().strip("'\"").strip()
+            if f and f.lower() not in GENERIC_FONTS and not f.lower().startswith("var(") and len(f) < 40:
+                fonts[f] += 1
+                break
+    radii = [float(x) for x in re.findall(r"border-radius\s*:\s*([\d.]+)px", css, re.I) if float(x) < 200]
+    radii.sort()
+    shadows = len(re.findall(r"box-shadow\s*:\s*(?!none)", css, re.I))
+    return {"named": dict(list(named.items())[:16]), "colors": [c for c, _ in counts.most_common(10)],
+            "fonts": [f for f, _ in fonts.most_common(4)], "radius": radii[len(radii) // 2] if radii else None,
+            "shadows": shadows}
+
+
+def fetch_css(url: str) -> str:
+    """The page's own CSS: <style> blocks and up to five linked stylesheets (each at most 600 kB)."""
+    import urllib.parse
+    from . import search
+    html, _ = search._get(url, timeout=15)
+    parts = re.findall(r"<style[^>]*>(.*?)</style>", html, re.S | re.I)
+    parts += re.findall(r'style="([^"]+)"', html)[:300]
+    hrefs = []
+    for tag in re.findall(r"<link[^>]+>", html, re.I):
+        if re.search(r"rel=[\"']?[^\"'>]*stylesheet", tag, re.I):
+            m = re.search(r'href=["\']([^"\']+)', tag, re.I)
+            if m:
+                hrefs.append(urllib.parse.urljoin(url, m.group(1)))
+    for h in hrefs[:5]:
+        try:
+            css, _ = search._get(h, timeout=15)
+            parts.append(css[:600_000])
+        except Exception:
+            pass
+    return "\n".join(parts)
+
+
+def site_example(e: dict, pid: str, on_status=None) -> dict:
+    """Read a website example: its CSS, and a screenshot on Standard/Full."""
+    out = {"css": e.get("css"), "file": e.get("file"), "error": ""}
+    if not out["css"]:
+        out["css"] = css_tokens(fetch_css(e["url"]))
+    if not out["file"] and settings()["tier"] in ("standard", "full"):
+        try:
+            from . import browse
+            f = _dir(pid) / "examples" / f"{e['id']}.png"
+            browse.screenshot(e["url"], f, on_status)
+            out["file"] = f.name
+        except Exception as ex:
+            out["error"] = f"no screenshot ({str(ex)[:120]}); learned from its CSS"
+    return out
 
 
 def example_path(pid: str, file: str) -> Path | None:
@@ -419,7 +555,11 @@ with JSON only, no prose:
                 "case": "upper|lower|mixed|none", "treatment": "outline, shadow, glow, box, gradient, tilt…",
                 "size": "huge|large|medium|small|none", "position": "where the text sits"},
  "effects": ["visual effects, e.g. rim light, motion blur, glow, film grain, halftone"],
- "keywords": ["6-12 short style keywords a picture prompt could use"]}"""
+ "keywords": ["6-12 short style keywords a picture prompt could use"],
+ "ui": null}
+For a website or app screenshot, "ui" is instead {"fonts": "how the headings and body text look",
+ "corners": "sharp|slight|rounded|pill", "shadows": "none|subtle|strong", "density": "airy|balanced|dense",
+ "patterns": ["layout patterns and components, e.g. full-bleed hero, card grid, sticky top bar, sidebar"]}."""
 
 
 def describe(path: Path, llm, on_status=None) -> dict:
@@ -446,7 +586,10 @@ def clean_vision(d: dict) -> dict:
             "typography": {"present": bool(t.get("present")), "style": s(t.get("style"), 80),
                            "case": s(t.get("case"), 10).lower(), "treatment": s(t.get("treatment"), 120),
                            "size": s(t.get("size"), 10).lower(), "position": s(t.get("position"), 80)},
-            "effects": lst(d.get("effects"), 8), "keywords": [k.lower() for k in lst(d.get("keywords"), 14)]}
+            "effects": lst(d.get("effects"), 8), "keywords": [k.lower() for k in lst(d.get("keywords"), 14)],
+            "ui": ({"fonts": s(d["ui"].get("fonts"), 120), "corners": s(d["ui"].get("corners"), 10).lower(),
+                    "shadows": s(d["ui"].get("shadows"), 10).lower(), "density": s(d["ui"].get("density"), 10).lower(),
+                    "patterns": lst(d["ui"].get("patterns"), 8)} if isinstance(d.get("ui"), dict) else None)}
 
 
 def analyse(pid: str, llm=None, on_status=None):
@@ -458,7 +601,8 @@ def analyse(pid: str, llm=None, on_status=None):
             if not p:
                 return
             todo = [e for e in p["examples"] if e["status"] in ("waiting", "analysing")
-                    or (tier in ("standard", "full") and e["status"] == "done" and not e.get("vision") and not e.get("error"))]
+                    or (tier in ("standard", "full") and e["status"] == "done" and not e.get("vision")
+                        and (not e.get("error") or (e.get("url") and not e.get("file"))))]
             if not todo:
                 p["summary"] = summarise(p)
                 _write(p)
@@ -466,12 +610,17 @@ def analyse(pid: str, llm=None, on_status=None):
             e = todo[0]
             e["status"] = "analysing"
             _write(p)
-        f = _dir(pid) / "examples" / e["file"]
-        px, vis, err = e.get("pixels"), e.get("vision"), ""
+        px, vis, err, extra = e.get("pixels"), e.get("vision"), "", {}
         try:
-            px = px or pixels(f)
-            if tier in ("standard", "full") and not vis:
-                vis = describe(f, llm, on_status)
+            if e.get("url"):
+                extra = site_example(e, pid, on_status)
+                err = extra.pop("error", "")
+                e["file"] = extra.get("file")
+            if e.get("file"):
+                f = _dir(pid) / "examples" / e["file"]
+                px = px or pixels(f)
+                if tier in ("standard", "full") and not vis:
+                    vis = describe(f, llm, on_status)
         except Exception as ex:
             err = str(ex)[:300] or ex.__class__.__name__
         with _lock:
@@ -480,7 +629,9 @@ def analyse(pid: str, llm=None, on_status=None):
                 return
             for x in p["examples"]:
                 if x["id"] == e["id"]:
-                    x.update(pixels=px, vision=vis, status="done" if px else "error", error=err)
+                    x.update(extra)
+                    ok = px or (x.get("css") and (x["css"].get("colors") or x["css"].get("fonts")))
+                    x.update(pixels=px, vision=vis, status="done" if ok else "error", error=err)
             p["summary"] = summarise(p)
             _write(p)
 
@@ -536,7 +687,16 @@ def summarise(p: dict) -> dict:
     liked = [f for f in fb if f["vote"] > 0]
     disliked = [f for f in fb if f["vote"] < 0]
     items += [(f["pixels"], 0.6 * WEIGHT.get(f["source"], 1.0)) for f in liked]
+    css = [e["css"] for e in p.get("examples", []) if e.get("css")]
     if not items:
+        if p.get("use") == "web" and css:
+            out = {"examples": len(css), "palette": [], "liked": 0, "disliked": 0, "avoid": []}
+            out["tokens"] = web_tokens(p, out)
+            out["palette"] = [out["tokens"][k] for k in ("background", "surface", "text", "primary", "accent")
+                              if out["tokens"].get(k)]
+            out["accent"] = out["tokens"].get("primary") or "#3366ff"
+            out["text"] = describe_summary(out)
+            return out
         return {}
     wsum = sum(w for _, w in items)
     # palette: merge similar colours across pictures, weighted by how much of each picture they cover
@@ -604,8 +764,70 @@ def summarise(p: dict) -> dict:
             out["typography"] = {k: (tc(k)[0][0] if tc(k) else "") for k in ("style", "case", "treatment", "size",
                                                                              "position")}
             out["text_share"] = round(len(ty) / len(vis), 2)
+    if p.get("use") == "web":
+        out["examples"] = len([e for e in p.get("examples", []) if e.get("pixels") or e.get("css")])
+        out["tokens"] = web_tokens(p, out)
     out["text"] = describe_summary(out)
     return out
+
+
+def _contrast(a: str, b: str) -> float:
+    def rl(h):
+        c = [int(h[i:i + 2], 16) / 255 for i in (1, 3, 5)]
+        c = [x / 12.92 if x <= 0.03928 else ((x + 0.055) / 1.055) ** 2.4 for x in c]
+        return 0.2126 * c[0] + 0.7152 * c[1] + 0.0722 * c[2]
+    x, y = sorted((rl(a), rl(b)), reverse=True)
+    return (x + 0.05) / (y + 0.05)
+
+
+def web_tokens(p: dict, s: dict) -> dict:
+    """A small design system from the examples: colours, fonts, corners, shadows, density, layout patterns."""
+    css = [e["css"] for e in p.get("examples", []) if e.get("css")]
+    named = {}
+    for c in css:
+        for k, v in c.get("named", {}).items():
+            named.setdefault(k, v)
+
+    def pick_named(*words):
+        for k, v in named.items():
+            if any(w in k for w in words):
+                return v
+        return None
+    colours = Counter()
+    for c in css:
+        for i, h in enumerate(c.get("colors", [])):
+            colours[h] += 10 - i
+    pal = list(dict.fromkeys((s.get("palette") or []) + [h for h, _ in colours.most_common(8)]))
+    t = {}
+    t["background"] = pick_named("bg", "background", "base", "canvas") or (s.get("palette") or pal or ["#ffffff"])[0]
+    bg = t["background"]
+    t["text"] = pick_named("text", "fg", "foreground", "ink", "body-color") or (
+        max(pal, key=lambda h: _contrast(h, bg)) if pal else ("#111111" if _lum(bg) > 128 else "#f5f5f5"))
+    if _contrast(t["text"], bg) < 4.5:  # never learn unreadable text
+        t["text"] = "#111111" if _lum(bg) > 128 else "#f5f5f5"
+    t["primary"] = pick_named("primary", "brand", "accent", "link", "main") or (
+        max([h for h in pal if h not in (bg, t["text"])] or [s.get("accent") or "#3366ff"], key=_sat))
+    rest = [h for h in pal if h not in (bg, t["text"], t["primary"])]
+    near = [h for h in rest if 6 < _dist(h, bg) < 60]
+    t["surface"] = pick_named("surface", "card", "panel", "elevated") or (near[0] if near else None)
+    acc = [h for h in rest if _sat(h) > 0.25 and _dist(h, t["primary"]) > 60]
+    t["accent"] = pick_named("secondary", "highlight", "accent-2", "tertiary") or (acc[0] if acc else None)
+    fonts = Counter(f for c in css for f in c.get("fonts", []))
+    t["fonts"] = [f for f, _ in fonts.most_common(3)]
+    rad = [c["radius"] for c in css if c.get("radius") is not None]
+    ui = [e["vision"]["ui"] for e in p.get("examples", []) if e.get("vision") and e["vision"].get("ui")]
+    vote = lambda k: Counter(u[k] for u in ui if u.get(k)).most_common(1)[0][0] if any(u.get(k) for u in ui) else ""
+    if rad:
+        r = sorted(rad)[len(rad) // 2]
+        t["radius"] = f"{r:g}px"
+    else:
+        t["radius"] = {"sharp": "0px", "slight": "4px", "rounded": "12px", "pill": "999px"}.get(vote("corners"), "")
+    sh = sum(c.get("shadows", 0) for c in css)
+    t["shadows"] = vote("shadows") or ("subtle" if sh else "none" if css else "")
+    t["density"] = vote("density")
+    t["font_feel"] = vote("fonts")
+    t["patterns"] = [k for k, _ in Counter(x for u in ui for x in u.get("patterns", [])).most_common(6)]
+    return {k: v for k, v in t.items() if v}
 
 
 def _lum(h: str) -> float:
@@ -616,6 +838,8 @@ def describe_summary(s: dict) -> str:
     """The summary in plain words (shown to the user and given to the planners)."""
     if not s:
         return ""
+    if s.get("tokens") and "brightness" not in s:  # a website style learned from CSS alone
+        return "design system: " + tokens_text(s["tokens"]) + "."
     parts = [f"{s['brightness']}, {s['saturation']} colour, {s['contrast']} contrast, {s['warmth']} tones, "
              f"{s['detail']} detail"]
     parts.append("palette " + ", ".join(s["palette"]) + f" (accent {s['accent']})")
@@ -636,6 +860,8 @@ def describe_summary(s: dict) -> str:
         parts.append("effects: " + ", ".join(s["effects"]))
     if s.get("keywords"):
         parts.append("keywords: " + ", ".join(s["keywords"]))
+    if s.get("tokens"):
+        parts.append("design system: " + tokens_text(s["tokens"]))
     if s.get("avoid"):
         parts.append("avoid: " + ", ".join(s["avoid"]))
     if s.get("liked") or s.get("disliked"):
@@ -654,16 +880,46 @@ def _match_name(question: str, ps: list) -> dict | None:
     return None
 
 
-def for_request(question: str) -> dict | None:
-    """The style profile to use for a request: one named in it ("in my Neon posters style"), else the active one.
-    None when the engine is off, the user said not to, or no profile has analysed examples yet."""
+def for_request(question: str, use: str = "graphics") -> dict | None:
+    """The style profile to use for a request: one named in it ("in my Neon posters style"), else the one in use
+    for this kind of work (use: graphics, logo or web). None when the engine is off, the user said not to, or the
+    style has nothing learned yet."""
     if not enabled():
         return None
     if re.search(r"\b(no|without|ignore)( my)? (saved |learned )?style\b|\bplain style\b", question or "", re.I):
         return None
     ps = profiles()
-    p = _match_name(question, ps) or next((x for x in ps if x["id"] == settings()["active"]), None)
+    act = settings()["active_by_use"].get(use if use in USES else "graphics")
+    p = _match_name(question, ps) or next((x for x in ps if x["id"] == act), None)
     return p if p and p.get("summary") else None
+
+
+LOGO_WORDS = re.compile(r"\b(logo|logotype|wordmark|monogram|emblem|icon|favicon|app icon|brand ?mark)\b", re.I)
+
+
+def for_design(question: str) -> tuple:
+    """(style, purpose) for the design engine: a logo or icon uses the logo style, anything else the web style."""
+    use = "logo" if LOGO_WORDS.search(question or "") else "web"
+    st = for_request(question, use)
+    return st, use
+
+
+def tokens_text(t: dict) -> str:
+    bits = [f"{k} {t[k]}" for k in ("background", "surface", "text", "primary", "accent") if t.get(k)]
+    out = "colours " + ", ".join(bits) if bits else ""
+    if t.get("fonts"):
+        out += "; fonts " + ", ".join(t["fonts"])
+    if t.get("font_feel"):
+        out += f" ({t['font_feel']})"
+    if t.get("radius"):
+        out += f"; corner radius {t['radius']}"
+    if t.get("shadows"):
+        out += f"; shadows {t['shadows']}"
+    if t.get("density"):
+        out += f"; {t['density']} spacing"
+    if t.get("patterns"):
+        out += "; layout patterns: " + ", ".join(t["patterns"])
+    return out.strip("; ")
 
 
 def brief(p: dict, purpose: str = "picture") -> str:
@@ -674,7 +930,18 @@ def brief(p: dict, purpose: str = "picture") -> str:
     out = [f"Follow the user's saved style \"{p['name']}\", learned from {s['examples']} example(s): {s['text']}"]
     if p.get("notes"):
         out.append(f"The user's own notes on this style (these win): {p['notes']}")
-    if purpose == "graphic":
+    if purpose == "web":
+        t = s.get("tokens") or {}
+        css = "; ".join(f"--{k}: {t[k]}" for k in ("background", "surface", "text", "primary", "accent", "radius")
+                        if t.get(k))
+        out.append("Use it as the design system for this interface: define these as CSS custom properties "
+                   f"({css}) and use them everywhere; use the learned fonts (or close free web-font matches), corner "
+                   "radius, shadows, spacing and layout patterns. Keep text contrast accessible (WCAG AA) and the "
+                   "request's own content and features always win.")
+    elif purpose == "logo":
+        out.append("Design the logo or icon in this style: its palette, mood and lettering feel, as clean vector "
+                   "shapes that still read at small sizes. The request's name, subject and exact text always win.")
+    elif purpose == "graphic":
         out.append("Match its layout, colours and lettering treatment while doing what the request asks; the request's "
                    "own words, subject and exact text always win.")
     else:
@@ -775,6 +1042,8 @@ def status() -> dict:
         fb = p.pop("feedback", None) or []
         p["learned"] = {"liked": sum(1 for f in fb if f["vote"] > 0), "disliked": sum(1 for f in fb if f["vote"] < 0)}
         p.setdefault("auto_learn", True)
-    return {"settings": st, "hardware": hw, "tiers": [{"id": t, "info": TIER_INFO[t],
+    for p in ps:
+        p.setdefault("use", "graphics")
+    return {"settings": st, "hardware": hw, "uses": USES, "tiers": [{"id": t, "info": TIER_INFO[t],
                                                        "allowed": TIERS.index(t) <= TIERS.index(hw["max"])}
                                                       for t in TIERS], "profiles": ps}

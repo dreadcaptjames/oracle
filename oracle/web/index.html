@@ -445,6 +445,12 @@ aside.on{transform:none}
 .style .sw{display:flex;gap:.25rem;flex-wrap:wrap}.style .sw span{width:1.3rem;height:1.3rem;border-radius:.3rem;border:1px solid var(--line)}
 .style textarea{width:100%;min-height:3.2rem;resize:vertical;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:.5rem;padding:.4rem .5rem;font:.82rem/1.4 var(--sans)}
 .style .sum{font:.8rem/1.45 var(--sans);color:var(--dim)}
+.style .ex .site{display:flex;align-items:center;justify-content:center;text-align:center;height:100%;font:.66rem/1.3 var(--sans);color:var(--dim);padding:.2rem;overflow-wrap:anywhere}
+.style .tokens{display:flex;flex-wrap:wrap;gap:.3rem}
+.style .tok{display:inline-flex;align-items:center;gap:.3rem;border:1px solid var(--line);border-radius:999px;padding:.1rem .5rem .1rem .25rem;font:.72rem var(--sans);color:var(--dim)}
+.style .tok i{width:.9rem;height:.9rem;border-radius:50%;border:1px solid var(--line)}
+.style .tok code{font-size:.68rem}
+.style select.suse{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:.4rem;padding:.15rem .3rem;font:.78rem var(--sans);max-width:100%}
 .tvote{display:inline-flex;gap:.15rem;align-items:center;margin-left:auto}
 .tvote button.on{background:color-mix(in srgb,var(--accent2) 30%,transparent);border-radius:.4rem}
 .tvote .tscore{font:600 .68rem var(--sans);color:var(--faint);border:1px solid var(--line);border-radius:999px;padding:0 .35rem}
@@ -1716,20 +1722,23 @@ function renderTaste(){const box=$('#tastebox');if(!box||!TASTE)return;const st=
    <label class="mrow" style="gap:.5rem;font:.82rem var(--sans)"><input type="checkbox" id="tcrit"${st.critic?' checked':''}> <span class="nm">Critic<span class="mnote">Checks each picture against the style and, if it misses, paints one more try with fixes and keeps the better one.${st.tier==='lite'?' On Lite it checks colours, light and layout from the pixels.':' The vision model also judges mood and effects.'}</span></span></label>`;
   h+=`<div class="addrow" style="align-items:center"><b style="flex:1;font:600 .85rem var(--sans)">Styles</b><button class="btn" id="styNew">+ New style</button></div>`;
   if(!TASTE.profiles.length)h+='<p class="hint">Make a style, then add 3–20 examples of the look you want (screenshots or downloads of thumbnails, posters, logos, pictures). The more consistent the examples, the clearer the style.</p>';
-  for(const p of TASTE.profiles){const s=p.summary||{},act=st.active===p.id;
+  for(const p of TASTE.profiles){const s=p.summary||{},use=p.use||'graphics',act=(st.active_by_use||{})[use]===p.id,tk=s.tokens||null;
    const waiting=p.examples.filter(e=>e.status==='waiting'||e.status==='analysing').length;
    h+=`<div class="style${act?' active':''}" data-id="${esc(p.id)}"><div class="top"><input class="nm" value="${esc(p.name)}" aria-label="Style name">
-    <label class="mrow" style="gap:.3rem;font:.78rem var(--sans)"><input type="radio" name="styact" ${act?'checked':''}> use for new work</label>
+    <label class="mrow" style="gap:.3rem;font:.78rem var(--sans)"><input type="radio" name="styact-${use}" class="sact" ${act?'checked':''}> use for new work</label>
     <button class="iconbtn sdel" title="Delete this style" aria-label="Delete style">🗑</button></div>
-    <div class="exs">${p.examples.map(e=>`<div class="ex" title="${esc(e.name)}${e.error?' · '+esc(e.error):''}"><img loading="lazy" src="/api/taste/img/${esc(p.id)}/${esc(e.file)}" alt=""><button class="x" data-ex="${esc(e.id)}" aria-label="Remove example">✕</button>${e.status!=='done'?`<span class="st">${e.status==='error'?'⚠ couldn’t read':e.status==='analysing'?'studying…':'waiting…'}</span>`:e.error?'<span class="st">⚠ pixels only</span>':''}</div>`).join('')}</div>
-    <div class="addrow"><button class="btn sadd">+ Add examples</button><input type="file" class="spick" accept="image/*" multiple hidden>${p.examples.length?'<button class="btn sre" title="Study every example again (e.g. after changing the level)">↻ Re-study</button>':''}</div>
+    <label class="mrow" style="gap:.4rem;font:.78rem var(--sans);align-items:center">For <select class="suse" aria-label="What this style is for">${Object.entries(TASTE.uses||{}).map(([k,v])=>`<option value="${k}"${k===use?' selected':''}>${esc(v)}</option>`).join('')}</select></label>
+    <div class="exs">${p.examples.map(e=>`<div class="ex" title="${esc(e.name)}${e.error?' · '+esc(e.error):''}">${e.file?`<img loading="lazy" src="/api/taste/img/${esc(p.id)}/${esc(e.file)}" alt="">`:`<span class="site">🌐<br>${esc(e.name)}</span>`}<button class="x" data-ex="${esc(e.id)}" aria-label="Remove example">✕</button>${e.status!=='done'?`<span class="st">${e.status==='error'?'⚠ couldn’t read':e.status==='analysing'?'studying…':'waiting…'}</span>`:e.error?'<span class="st">⚠ pixels only</span>':''}</div>`).join('')}</div>
+    ${use==='web'?`<div class="addrow"><input class="ssite" placeholder="Website you like, e.g. stripe.com" aria-label="Website address"><button class="btn ssiteadd">+ Add website</button></div>`:''}
+    <div class="addrow"><button class="btn sadd">+ Add ${use==='web'?'screenshots':'examples'}</button><input type="file" class="spick" accept="image/*" multiple hidden>${p.examples.length?'<button class="btn sre" title="Study every example again (e.g. after changing the level)">↻ Re-study</button>':''}</div>
     ${waiting?`<p class="hint">Studying ${waiting} example${waiting===1?'':'s'}…${st.tier!=='lite'?' The first time, ORACLE downloads its vision model, which can take a few minutes.':''}</p>`:''}
-    ${s.text?`<div class="sw">${(s.palette||[]).map(c=>`<span style="background:${esc(c)}" title="${esc(c)}"></span>`).join('')}</div><div class="sum"><b>What ORACLE learned:</b> ${esc(s.text)}</div>`:''}
-    <div class="mrow" style="gap:.5rem;font:.78rem var(--sans);flex-wrap:wrap;align-items:center"><label style="display:flex;gap:.35rem;align-items:center"><input type="checkbox" class="sauto"${p.auto_learn!==false?' checked':''}> learn from pictures I download</label>
-     <span class="hint" style="margin-left:auto">${p.learned.liked} 👍 · ${p.learned.disliked} 👎</span></div>
+    ${tk?`<div class="tokens">${['background','surface','text','primary','accent'].filter(k=>tk[k]).map(k=>`<span class="tok"><i style="background:${esc(tk[k])}"></i>${k} <code>${esc(tk[k])}</code></span>`).join('')}${tk.fonts&&tk.fonts.length?`<span class="tok">Aa ${esc(tk.fonts.join(', '))}</span>`:''}${tk.radius?`<span class="tok">◰ ${esc(tk.radius)}</span>`:''}</div>`:''}
+    ${s.text?`<div class="sw">${tk?'':(s.palette||[]).map(c=>`<span style="background:${esc(c)}" title="${esc(c)}"></span>`).join('')}</div><div class="sum"><b>What ORACLE learned:</b> ${esc(s.text)}</div>`:''}
+    ${use==='web'?'':`<div class="mrow" style="gap:.5rem;font:.78rem var(--sans);flex-wrap:wrap;align-items:center"><label style="display:flex;gap:.35rem;align-items:center"><input type="checkbox" class="sauto"${p.auto_learn!==false?' checked':''}> learn from pictures I download</label>
+     <span class="hint" style="margin-left:auto">${p.learned.liked} 👍 · ${p.learned.disliked} 👎</span></div>`}
     ${p.history.length?`<div class="addrow" style="align-items:center"><button class="btn sundo" title="Undo the last change to this style">↶ Undo: ${esc(p.history[0].label)}</button></div>`:''}
     <textarea class="snotes" placeholder="Your notes on this style (they win over what ORACLE learned), e.g. “always yellow text with a thick black outline”">${esc(p.notes||'')}</textarea></div>`}
-  h+=`<p class="hint">A style marked “use for new work” steers new pictures, thumbnails and posters, and 👍 👎 ★ under results teach it. Name another in a request to use it instead (“…in my ${esc((TASTE.profiles[0]||{}).name||'Neon posters')} style”), or say “no style” to skip it.</p>`}
+  h+=`<p class="hint">Each kind of work has its own style in use: pictures, thumbnails and posters; logos and icons (made by the design engine); and web and app design (the design engine, web projects and Code mode). 👍 👎 ★ under pictures teach the style. Name another in a request to use it instead (“…in my ${esc((TASTE.profiles[0]||{}).name||'Neon posters')} style”), or say “no style” to skip it.</p>`}
  box.innerHTML=h;TASTEON=st.tier!=='off'&&!!st.active;
  const tv=$('#tvar');if(tv)tv.onchange=()=>tasteDo({action:'options',variants:+tv.value});
  const tc=$('#tcrit');if(tc)tc.onchange=()=>tasteDo({action:'options',critic:tc.checked});
@@ -1737,7 +1746,11 @@ function renderTaste(){const box=$('#tastebox');if(!box||!TASTE)return;const st=
  const nb=$('#styNew');if(nb)nb.onclick=()=>tasteDo({action:'create',name:'Style '+(TASTE.profiles.length+1)});
  box.querySelectorAll('.style').forEach(el=>{const id=el.dataset.id;
   el.querySelector('.nm').onchange=e=>tasteDo({action:'rename',id,name:e.target.value});
-  el.querySelector('input[name=styact]').onchange=()=>tasteDo({action:'active',id});
+  el.querySelector('.sact').onchange=()=>tasteDo({action:'active',id});
+  el.querySelector('.suse').onchange=e=>tasteDo({action:'use',id,use:e.target.value});
+  const sa=el.querySelector('.ssiteadd');if(sa)sa.onclick=()=>{const u=el.querySelector('.ssite').value.trim();if(!u)return el.querySelector('.ssite').focus();
+   tasteDo({action:'site',id,url:u}).then(o=>o&&toast('Reading '+u+'…'))};
+  const si=el.querySelector('.ssite');if(si)si.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();sa.click()}};
   el.querySelector('.sdel').onclick=()=>{if(confirm('Delete this style and its examples?'))tasteDo({action:'delete',id})};
   el.querySelector('.snotes').onchange=e=>tasteDo({action:'notes',id,notes:e.target.value});
   const pick=el.querySelector('.spick');el.querySelector('.sadd').onclick=()=>pick.click();
@@ -1745,7 +1758,7 @@ function renderTaste(){const box=$('#tastebox');if(!box||!TASTE)return;const st=
    for(const f of fs){try{ids.push(await uploadOne(f))}catch(e){toast(e.message)}}
    if(ids.length)await tasteDo({action:'add',id,uploads:ids})};
   const re=el.querySelector('.sre');if(re)re.onclick=()=>tasteDo({action:'reanalyse',id});
-  el.querySelector('.sauto').onchange=e=>tasteDo({action:'auto',id,on:e.target.checked});
+  const sau=el.querySelector('.sauto');if(sau)sau.onchange=e=>tasteDo({action:'auto',id,on:e.target.checked});
   const un=el.querySelector('.sundo');if(un)un.onclick=()=>tasteDo({action:'undo',id}).then(o=>o&&toast('Undone'));
   el.querySelectorAll('.ex .x').forEach(b=>b.onclick=()=>tasteDo({action:'remove',id,example:b.dataset.ex}))});
  const busy=TASTE.profiles.some(p=>p.busy||p.examples.some(e=>e.status==='waiting'||e.status==='analysing'));

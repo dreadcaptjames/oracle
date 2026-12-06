@@ -72,6 +72,20 @@ from scratch:
 5. Finish with "done": what you built, the file layout, how to run it, and what could come next."""
 
 
+UI_WORDS = re.compile(r"\b(web ?site|web ?page|landing|page|site|app|ui|interface|front-?end|dashboard|css|html|"
+                      r"style|styling|design|look|theme|layout|screen|game|portfolio|blog|form)\b", re.I)
+
+
+def design_style(task: str, building: bool):
+    """The learned web/app design style, when this task involves an interface (or names a style)."""
+    from . import taste
+    style = taste.for_request(task, "web")
+    if not style:
+        return None
+    named = style["name"].lower() in (task or "").lower()
+    return style if named or UI_WORDS.search(task or "") else None
+
+
 def is_empty(wid: str) -> bool:
     t = cs.tree(wid)
     return not [f for f in t["files"] if not f["path"].startswith(".")]
@@ -383,6 +397,11 @@ def run(wid: str, task: str, llm, model: str, emit, history: list | None = None,
                  {"instant": 12, "think": 30, "deep": 50}).get(effort, 30)
     sysmsg = (SYSTEM + (BUILD if building else "") + f"\n\nProject: {w['name']} ({w['kind']}{', branch ' + w.get('branch', '') if w.get('branch') else ''})"
               f"\nFiles:\n{_overview(wid)}\n\nThe user's task:\n{task}")
+    style = design_style(task, building)
+    if style:
+        from . import taste
+        sysmsg += "\n\nDESIGN STYLE for any user interface you build or restyle:\n" + taste.brief(style, "web")
+        emit("status", f"following your design style “{style['name']}”")
     msgs = []
     for h in (history or [])[-6:]:  # recent conversation about this project, briefly
         if h.get("question") and h.get("answer"):
