@@ -89,8 +89,60 @@ def _run_git(args: list, cwd: Path | None = None, token: str = "", timeout: int 
 def workspaces() -> list:
     out = []
     for wid, w in sorted(_load().items(), key=lambda kv: -kv[1].get("opened", 0)):
-        out.append(dict(w, id=wid, exists=Path(w["path"]).is_dir()))
+        out.append(dict(w, id=wid, exists=Path(w["path"]).is_dir(), deletable=deletable(w)))
     return out
+
+
+def _remotes(p: Path) -> list:
+    """The git remotes a folder is connected to (read from .git/config, so it works without git installed)."""
+    cfg = p / ".git" / "config"
+    if not cfg.is_file():
+        return []
+    try:
+        return re.findall(r'^\s*\[remote\s+"([^"]+)"\]', cfg.read_text(errors="replace"), re.M)
+    except OSError:
+        return []
+
+
+def deletable(w: dict) -> bool:
+    """A project ORACLE may delete: stored on this computer and not connected to GitHub (or any git remote)."""
+    if w.get("kind") not in ("new", "local") or w.get("repo"):
+        return False
+    p = Path(w.get("path", ""))
+    if not p.is_dir():
+        return True  # already gone: deleting just forgets it
+    rp = p.resolve()
+    if rp == Path.home().resolve() or len(rp.parts) <= 2 or rp in Path.home().resolve().parents:
+        return False
+    if (p / ".oracle-base").exists() or _remotes(p):
+        return False
+    return True
+
+
+def delete_project(wid: str) -> dict:
+    """Remove a local, unconnected project from ORACLE and delete its folder from disk."""
+    d = _load()
+    w = d.get(str(wid))
+    if not w:
+        raise CodeError("that project isn't open in ORACLE any more")
+    if not deletable(w):
+        raise CodeError("this project is connected to GitHub (or another git remote), so ORACLE won't delete it. "
+                        "You can still close it.")
+    p = Path(w["path"])
+    if p.is_dir():
+        shutil.rmtree(p)
+    try:
+        shutil.rmtree(_state_dir_for(str(wid)), ignore_errors=True)
+    except Exception:
+        pass
+    d.pop(str(wid), None)
+    _save(d)
+    return {"ok": True, "deleted": str(p)}
+
+
+def _state_dir_for(wid: str) -> Path:
+    from . import codeagent
+    return codeagent._state_dir(wid)
 
 
 def get(wid: str) -> dict:

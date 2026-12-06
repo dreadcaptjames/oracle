@@ -697,7 +697,7 @@ body.code #q::placeholder{color:var(--accent2)}
 <div class="app">
  <section id="codepane" aria-label="Code workspace">
   <div class="cp-head"><span class="cp-title">&lt;/&gt; Code</span><select id="cpWs" aria-label="Project"></select>
-   <button class="btn" id="cpIssuesBtn" hidden title="Start a task from one of this repository's GitHub issues">Issues</button><button class="btn" id="cpOpenBtn">+ Open</button><button class="btn mobonly" id="cpChatBtn" title="Back to the conversation and the question box">💬 Chat</button><button class="iconbtn" id="cpClose" aria-label="Close the code column" title="Close">✕</button></div>
+   <button class="btn" id="cpIssuesBtn" hidden title="Start a task from one of this repository's GitHub issues">Issues</button><button class="btn" id="cpOpenBtn">+ Open</button><button class="btn" id="cpDelBtn" hidden title="Delete this project from your computer (only for projects not connected to GitHub)">🗑 Delete</button><button class="btn mobonly" id="cpChatBtn" title="Back to the conversation and the question box">💬 Chat</button><button class="iconbtn" id="cpClose" aria-label="Close the code column" title="Close">✕</button></div>
   <div class="seg cp-tabs" role="tablist"><button data-t="files" aria-pressed="true">Files</button><button data-t="viewer">Viewer</button><button data-t="changes">Changes</button><button data-t="run">Run</button><button data-t="preview">Preview</button></div>
   <div class="cp-body">
    <div class="cp-pane" data-p="files"><input id="cpFilter" placeholder="Filter files…" aria-label="Filter files"><div id="cpTree"><p class="hint">Open a project to start: one of your GitHub repositories, a folder on this computer, or a new project.</p></div></div>
@@ -2224,10 +2224,17 @@ async function cpLoadWs(){let o;try{o=await fetch('/api/code/workspaces').then(x
  const sel=$('#cpWs');const list=o.workspaces||[];
  sel.innerHTML='<option value="">＋ New project (describe it below)</option>'+list.map(w=>`<option value="${esc(w.id)}"${w.id===CP.ws?' selected':''}>${esc(w.name)}${w.kind==='github'?' · '+esc(w.branch||''):w.kind==='local'?' · folder':' · new'}${w.exists?'':' (missing)'}</option>`).join('');
  if(CP.ws&&!list.some(w=>w.id===CP.ws))CP.ws='';
- sel.value=CP.ws;placeholder();if(CP.ws)cpLoadTree();else{$('#cpTree').innerHTML='<p class="hint"><b>Describe what to build</b> in the question box (e.g. “a browser snake game” or “a Python script that renames my photos by date”) and ORACLE starts a new project and builds it. Or <b>+ Open</b> one of your GitHub repositories or a folder on this computer.</p><p class="mobonly"><button class="btn" onclick="cpQ.focus()">✏️ Describe what to build</button></p>';
+ CP.list=list;sel.value=CP.ws;placeholder();cpDelUI();if(CP.ws)cpLoadTree();else{$('#cpTree').innerHTML='<p class="hint"><b>Describe what to build</b> in the question box (e.g. “a browser snake game” or “a Python script that renames my photos by date”) and ORACLE starts a new project and builds it. Or <b>+ Open</b> one of your GitHub repositories or a folder on this computer.</p><p class="mobonly"><button class="btn" onclick="cpQ.focus()">✏️ Describe what to build</button></p>';
   $('#cpChanges').innerHTML='';$('#cpShip').innerHTML='';$('#cpRuns').innerHTML=''}}
+function cpDelUI(){const w=(CP.list||[]).find(x=>x.id===CP.ws);$('#cpDelBtn').hidden=!(w&&w.deletable)}
+$('#cpDelBtn').onclick=async()=>{const w=(CP.list||[]).find(x=>x.id===CP.ws);if(!w||!w.deletable)return;
+ const t=prompt(`Delete “${w.name}” for good?\n\nThis removes the project from ORACLE and deletes its folder and every file in it:\n${w.path}\n\nThis can't be undone. Type the project name to confirm:`);
+ if(t===null)return;if(t.trim()!==w.name){alert('The name didn’t match, so nothing was deleted.');return}
+ try{const r=await fetch('/api/code/delete',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:w.id})});const o=await r.json();if(!r.ok)throw new Error(o.error);
+  CP.ws='';localStorage.setItem('oracle.code.ws','');CP.file=null;$('#cpView').innerHTML='';$('#cpPath').textContent='';cpLoadWs()}
+ catch(e){alert(e.message)}};
 $('#cpWs').onchange=e=>{setTimeout(placeholder,0);$('#cpFilter').value='';CP.ws=e.target.value;localStorage.setItem('oracle.code.ws',CP.ws);CP.file=null;$('#cpView').innerHTML='';$('#cpPath').textContent='';cpLoadTree()};
-async function cpLoadTree(){cpRefreshChanges();cpLoadRuns();const box=$('#cpTree');box.innerHTML='<p class="hint">Loading files…</p>';
+async function cpLoadTree(){cpDelUI();cpRefreshChanges();cpLoadRuns();const box=$('#cpTree');box.innerHTML='<p class="hint">Loading files…</p>';
  try{const r=await fetch('/api/code/tree?ws='+encodeURIComponent(CP.ws));const o=await r.json();if(!r.ok)throw new Error(o.error);CP.tree=o;cpRenderTree()}
  catch(e){box.innerHTML=`<p class="hint">${esc(e.message)}</p>`}}
 const fmtSize=n=>n<1024?n+' B':n<1048576?(n/1024).toFixed(1)+' KB':(n/1048576).toFixed(1)+' MB';

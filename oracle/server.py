@@ -1350,6 +1350,9 @@ def make_handler(oracle, remote=False, lock=None):
                     out = cs.open_local(str(body.get("path", "")))
                 elif self.path == "/api/code/new":
                     out = cs.new_project(str(body.get("name") or cs.name_for(str(body.get("task", "")))))
+                elif self.path == "/api/code/delete":
+                    with lock:
+                        out = cs.delete_project(str(body.get("id", "")))
                 elif self.path == "/api/code/close":
                     cs.close(str(body.get("id", "")), bool(body.get("delete")))
                     out = {"ok": True}
