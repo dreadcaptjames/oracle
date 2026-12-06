@@ -455,3 +455,121 @@ def test_design_engine_and_code_agent_get_the_style(home, monkeypatch):
     assert a.meta["style"]["name"] == "Site" and "learned design style" in a.reasoning[0]
     assert codeagent.design_style("make a landing page for my band", True)["id"] == w["id"]
     assert codeagent.design_style("fix the failing unit test in parser.py", False) is None
+
+
+FAKE_WORKER = r'''
+import json, os, struct, sys, time
+job = json.load(open(sys.argv[1]))
+out = job["out"]; ck = os.path.join(out, "checkpoint.pt")
+step = int(open(ck).read()) if job.get("resume") and os.path.exists(ck) else 0
+print("ORACLE loading the base model", flush=True)
+while step < job["steps"]:
+    if os.path.exists(os.path.join(out, "stop")):
+        open(ck, "w").write(str(step)); sys.exit(3)
+    step += 10
+    print(f"ORACLE STEP {step} {job['steps']} 0.1234", flush=True)
+    time.sleep(job.get("delay", 0.002))
+head = {"__metadata__": {"ss_base_model_version": "sdxl_base_v1-0", "oracle_trigger": job["trigger"]},
+        "lora_unet_down_blocks_1_attentions_0_transformer_blocks_0_attn1_to_q.lora_down.weight":
+        {"dtype": "F16", "shape": [1], "data_offsets": [0, 2]}}
+h = json.dumps(head).encode()
+open(os.path.join(out, "style.safetensors"), "wb").write(struct.pack("<Q", len(h)) + h + b"\0\0")
+'''
+
+
+@pytest.fixture
+def trainer(home, monkeypatch):
+    import sys as _sys
+    from oracle import taste_train
+    monkeypatch.setattr(taste_train, "ensure_trainer", lambda progress=None: _sys.executable)
+    monkeypatch.setattr(taste_train, "base_model", lambda progress=None: {"path": "base.safetensors",
+                                                                          "name": "SDXL test", "id": "x"})
+    monkeypatch.setattr(taste_train, "WORKER", FAKE_WORKER)
+    monkeypatch.setattr(imagegen, "free_gpu_memory", lambda: None)
+    return taste_train
+
+
+def wait(tt, pid, statuses, t=20):
+    for _ in range(int(t / 0.05)):
+        if tt.state(pid)["status"] in statuses and not tt.running(pid):
+            return tt.state(pid)
+        time.sleep(0.05)
+    raise AssertionError(tt.state(pid))
+
+
+def test_training_needs_full_and_enough_examples(trainer):
+    tt = trainer
+    p = styled(trainer and setup.data_dir(), n=3)
+    assert "Full level" in tt.check(p["id"])["reason"]
+    taste.set_tier("full")
+    assert "at least 5" in tt.check(p["id"])["reason"]
+    w = taste.create("Site", "web")
+    assert "design system" in tt.check(w["id"])["reason"]
+    with pytest.raises(ValueError):
+        tt.start(p["id"])
+
+
+def test_train_install_and_use(trainer, monkeypatch):
+    from oracle import imagemodels
+    from oracle.solvers.image import ImageSolver
+    tt = trainer
+    home = setup.data_dir()
+    p = styled(home, n=5)
+    taste.set_tier("full")
+    tt.start(p["id"])
+    st = wait(tt, p["id"], ("done", "failed"))
+    assert st["status"] == "done", st
+    p = taste.load(p["id"])
+    lo = p["lora"]
+    assert lo["trigger"].startswith("ost") and lo["steps"] == 500 and lo["examples"] == 5
+    assert imagemodels._load()["loras"][lo["id"]]["arch"] == "sdxl"  # registered as an SDXL LoRA
+    monkeypatch.setattr(imagemodels, "get", lambda mid=None: {"id": "m", "name": "M", "arch": "sdxl", "preset": "sdxl",
+                                                                "file": "m.safetensors"})
+    plan = ImageSolver(None).plan("a castle")
+    assert plan["loras"] == [{"id": lo["id"], "name": f"Style: {p['name']}", "weight": 0.8}]
+    assert plan["prompt"].startswith(lo["trigger"] + " style, ")
+    tt.set_weight(p["id"], 1.2)
+    assert ImageSolver(None).plan("a castle")["loras"][0]["weight"] == 1.2
+    monkeypatch.setattr(imagemodels, "get", lambda mid=None: {"id": "f", "name": "F", "arch": "flux", "preset": "sdxl",
+                                                                "file": "f.safetensors"})
+    assert ImageSolver(None).plan("a castle")["loras"] == []  # not an SDXL model: not used
+    tt.forget(p["id"])
+    assert "lora" not in taste.load(p["id"]) and lo["id"] not in imagemodels._load()["loras"]
+
+
+def test_pause_resume_and_interrupted(trainer, monkeypatch):
+    tt = trainer
+    p = styled(setup.data_dir(), n=5)
+    taste.set_tier("full")
+    real_plan = tt.plan
+    monkeypatch.setattr(tt, "plan", lambda *a: dict(real_plan(*a), steps=2000))
+    monkeypatch.setattr(tt, "WORKER", FAKE_WORKER.replace('job.get("delay", 0.002)', "0.02"))
+    tt.start(p["id"])
+    for _ in range(200):
+        if tt.state(p["id"]).get("step", 0) >= 50:
+            break
+        time.sleep(0.05)
+    tt.pause(p["id"])
+    st = wait(tt, p["id"], ("paused",))
+    paused_at = int(open(taste._dir(p["id"]) / "train" / "checkpoint.pt").read())
+    assert 0 < paused_at < 2000
+    monkeypatch.setattr(tt, "WORKER", FAKE_WORKER)
+    tt.start(p["id"], resume=True)
+    st = wait(tt, p["id"], ("done", "failed"))
+    assert st["status"] == "done"
+    # ORACLE closed mid-training: the job shows as paused (with a checkpoint) or idle (without)
+    tt._set(p["id"], status="training")
+    assert tt.state(p["id"])["status"] == "idle"
+    (taste._dir(p["id"]) / "train").mkdir(exist_ok=True)
+    (taste._dir(p["id"]) / "train" / "checkpoint.pt").write_text("5")
+    assert tt.state(p["id"])["status"] == "paused"
+
+
+def test_a_failed_run_is_reported(trainer, monkeypatch):
+    tt = trainer
+    p = styled(setup.data_dir(), n=5)
+    taste.set_tier("full")
+    monkeypatch.setattr(tt, "WORKER", "import sys; print('CUDA out of memory'); sys.exit(1)")
+    tt.start(p["id"])
+    st = wait(tt, p["id"], ("failed",))
+    assert "out of memory" in st["error"]

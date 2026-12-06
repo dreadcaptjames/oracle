@@ -63,8 +63,17 @@ class GraphicSolver:
                 comp = graphics.composition(spec)
                 prompt = spec["image_prompt"] + (f", {comp}" if comp else "")
                 trace.append("Background prompt (the picture is painted without text; ORACLE sets the type):\n" + prompt)
+                loras = None
+                if spec.get("style_profile"):  # a trained style add-on, when the picture model can use it
+                    from .. import imagemodels, taste, taste_train
+                    sty = next((x for x in taste.profiles() if x["name"] == spec["style_profile"]), None)
+                    lo = taste_train.lora_for(sty, imagemodels.get(model_id)) if sty else None
+                    if lo:
+                        loras = [{"id": lo["id"], "weight": lo["weight"]}]
+                        prompt = f"{lo['trigger']} style, " + prompt
+                        trace.append(f"Used the trained style add-on for “{sty['name']}”.")
                 img = imagegen.generate(prompt, graphics.NO_TEXT + ", " + imagegen.DEFAULT_NEGATIVE, paint[0], paint[1],
-                                        progress=lambda m: say(f"background · {m}"), model_id=model_id)
+                                        progress=lambda m: say(f"background · {m}"), model_id=model_id, loras=loras)
                 bg = imagegen.images_dir() / f"graphic-bg-{stamp}.png"
                 shutil.copy(img["path"], bg)
             say("setting the type")

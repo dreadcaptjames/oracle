@@ -35,7 +35,7 @@ TIER_INFO = {
     "standard": "Standard: Lite plus a vision model that understands mood, lighting, effects and lettering. "
                 "Needs about 6 GB of graphics memory (or a strong processor, slower) and a 3–8 GB download.",
     "full": "Full: Standard plus training a style add-on for each profile, which copies a look much more closely. "
-            "Needs a strong graphics card. (Training arrives in a later update.)",
+            "Needs a strong graphics card (NVIDIA with 10 GB+, AMD with 10 GB+ on Linux, or Apple Silicon with 32 GB+).",
 }
 USES = {"graphics": "Pictures, thumbnails & posters", "logo": "Logos & icons", "web": "Web & app design"}
 IMAGE_EXT = {".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif", ".tif", ".tiff"}
@@ -1042,6 +1042,10 @@ def status() -> dict:
         fb = p.pop("feedback", None) or []
         p["learned"] = {"liked": sum(1 for f in fb if f["vote"] > 0), "disliked": sum(1 for f in fb if f["vote"] < 0)}
         p.setdefault("auto_learn", True)
+        from . import taste_train
+        p["train"] = taste_train.state(p["id"])
+        c = taste_train.check(p["id"]) if hw["max"] == "full" else {"ok": False, "reason": ""}
+        p["train"]["can"], p["train"]["why_not"] = c["ok"], c["reason"]
     for p in ps:
         p.setdefault("use", "graphics")
     return {"settings": st, "hardware": hw, "uses": USES, "tiers": [{"id": t, "info": TIER_INFO[t],

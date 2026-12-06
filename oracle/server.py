@@ -1191,6 +1191,13 @@ def make_handler(oracle, remote=False, lock=None):
                                 taste.feedback(pid, pic(o), -1, "pass")
                             except ValueError:
                                 pass
+                elif act in ("train", "resume", "pause", "cancel_train", "forget_train", "lora_weight"):
+                    from . import taste_train as tt
+                    pid = b.get("id")
+                    {"train": lambda: tt.start(pid), "resume": lambda: tt.start(pid, resume=True),
+                     "pause": lambda: tt.pause(pid), "cancel_train": lambda: tt.cancel(pid),
+                     "forget_train": lambda: tt.forget(pid),
+                     "lora_weight": lambda: tt.set_weight(pid, float(b.get("weight") or 0.8))}[act]()
                 elif act == "undo":
                     taste.undo(b.get("id"))
                 elif act == "auto":

@@ -130,12 +130,19 @@ class ImageSolver:
             strength = 0.4 if re.search(r"\b(subtle|slight|light|gently|a bit|touch up)\b", ql) else \
                 0.8 if re.search(r"\b(completely|totally|dramatic|very different|reimagine)\b", ql) else 0.6
         same_model = base.get("model_id") == m["id"]
+        style_lora = None
+        if style:
+            from .. import taste_train
+            style_lora = taste_train.lora_for(style, m)
+            if style_lora and prompt and style_lora["trigger"] not in prompt:
+                prompt = f"{style_lora['trigger']} style, " + prompt
         return {"model_id": m["id"], "model": m["name"], "preset": m["preset"], "prompt": prompt, "negative": negative,
                 "width": w, "height": h, "steps": base.get("steps") if same_model else preset["steps"],
                 "cfg": base.get("cfg") if same_model else preset["cfg"],
                 "sampler": base.get("sampler") if same_model else preset["sampler"],
                 "clip_skip": base.get("clip_skip") if same_model else preset["clip_skip"],
-                "seed": None, "batch": (__import__("oracle.taste", fromlist=["x"]).settings()["variants"] if style else 1), "loras": base.get("loras", []) if same_model else [],
+                "seed": None, "batch": (__import__("oracle.taste", fromlist=["x"]).settings()["variants"] if style else 1), "loras": ([x for x in (base.get("loras", []) if same_model else []) if x.get("id") != (style_lora or {}).get("id")]
+                          + ([{k: style_lora[k] for k in ("id", "name", "weight")}] if style_lora else [])),
                 "strength": strength, "init_image": init_image, "expanded": p["expanded"], "question": question,
                 "fix_faces": None, "upscale": 0, "style_profile": style["name"] if style else "",
                 "style_id": style["id"] if style else ""}
