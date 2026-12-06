@@ -597,7 +597,7 @@ body.code #q::placeholder{color:var(--accent2)}
 
 .mobonly{display:none}
 @media (max-width:820px){
- body.code #codepane{position:fixed;inset:0;z-index:30;width:100%;min-width:0;border-left:none}
+ body.code #codepane{position:fixed;top:0;left:0;right:0;bottom:auto;height:100dvh;height:var(--vvh,100dvh);z-index:30;width:100%;min-width:0;border-left:none}
  body.code.cp-chat #codepane{display:none}
  .mobonly{display:inline-flex}
  .cp-head{flex-wrap:wrap}
@@ -2508,7 +2508,8 @@ apply();renderConvs();refreshStatus();pollSetup();
  const later=()=>{if(!raf)raf=requestAnimationFrame(fit)};
  vv.addEventListener('resize',later);vv.addEventListener('scroll',later);
  document.addEventListener('focusin',e=>{if(e.target.matches('textarea,input,select'))setTimeout(()=>{fit();
-  const c=e.target.closest('.card,.studio,.editor');if(c&&c.scrollIntoView)e.target.scrollIntoView({block:'center'})},350)});
+  const c=e.target.closest('.card,.studio,.editor');if(c&&c.scrollIntoView)e.target.scrollIntoView({block:'center'});
+  if(e.target.closest('#codepane'))e.target.scrollIntoView({block:'nearest'})},350)});
  document.addEventListener('focusout',()=>setTimeout(fit,350));fit()})();
 </script>
 </body>
