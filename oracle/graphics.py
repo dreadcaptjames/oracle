@@ -464,7 +464,10 @@ _TEXT = re.compile(r"(\"[^\"]{1,120}\"|“[^”]{1,120}”|'[^']{2,120}'|\bthat 
 
 def wants_graphic(question: str) -> bool:
     from .solvers.image import wants_image
+    from .intent import wants_text_about
     q = question.strip()
+    if wants_text_about(q):
+        return False
     if _GRAPHIC.search(q):
         return not re.search(r"\b(html|css|react|component|website|landing page|code)\b", q, re.I)
     return bool(_TEXT.search(q)) and wants_image(q)

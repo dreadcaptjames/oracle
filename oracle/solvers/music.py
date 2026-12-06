@@ -36,7 +36,8 @@ If the request is instrumental, set "lyrics" to "[instrumental]" and put "instru
 
 
 def wants_music(question: str) -> bool:
-    return bool(_INTENT.search(question)) and not _NOT_MUSIC.search(question)
+    from ..intent import wants_text_about
+    return bool(_INTENT.search(question)) and not _NOT_MUSIC.search(question) and not wants_text_about(question)
 
 
 def mode_of(question: str) -> str:

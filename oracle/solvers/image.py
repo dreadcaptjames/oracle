@@ -27,7 +27,8 @@ Reply with JSON only: {"prompt": "...", "negative": "...", "shape": "square|port
 
 
 def wants_image(question: str) -> bool:
-    return bool(_INTENT.search(question)) and not _NOT_IMAGE.search(question)
+    from ..intent import wants_text_about
+    return bool(_INTENT.search(question)) and not _NOT_IMAGE.search(question) and not wants_text_about(question)
 
 
 def shape_of(question: str) -> str:

@@ -29,7 +29,8 @@ Reply with JSON only: {"shots": ["...", "...", "...", "..."], "shape": "landscap
 
 
 def wants_video(question: str) -> bool:
-    return bool(_INTENT.search(question)) and not _NOT_VIDEO.search(question)
+    from ..intent import wants_text_about
+    return bool(_INTENT.search(question)) and not _NOT_VIDEO.search(question) and not wants_text_about(question)
 
 
 def mode_of(question: str) -> str:

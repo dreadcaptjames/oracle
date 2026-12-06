@@ -47,7 +47,8 @@ _NOT_VISUAL = re.compile(r"\bdesign patterns?\b|\bsystem design\b|\bdatabase des
 
 def wants_design(question: str) -> bool:
     q = question.strip()
-    if _NOT_VISUAL.search(q) or not _INTENT.search(q):
+    from ..intent import wants_text_about
+    if _NOT_VISUAL.search(q) or not _INTENT.search(q) or wants_text_about(q):
         return False
     # "what is css", "explain flexbox" -> not a request to make something
     return bool(_MAKE.search(q)) or bool(re.search(r"```html", q, re.I))
