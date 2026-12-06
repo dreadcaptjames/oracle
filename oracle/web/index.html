@@ -2502,7 +2502,9 @@ apply();renderConvs();refreshStatus();pollSetup();
  /* Phones leave the blinking cursor where the box was before the keyboard moved it, until you type. Re-placing the
     selection after the move makes the browser draw it in the right spot. */
  function recaret(){const el=document.activeElement;if(!el||!el.matches||!el.matches('textarea,input')||el.type==='checkbox'||el.type==='radio')return;
-  requestAnimationFrame(()=>{try{const a=el.selectionStart,b=el.selectionEnd;if(a==null)return;el.setSelectionRange(a,b)}catch(e){}})}
+  const fix=()=>{try{if(document.activeElement!==el)return;const a=el.selectionStart,b=el.selectionEnd,v=el.value;if(a==null)return;
+   el.value=v+' ';el.value=v;el.setSelectionRange(a,b)}catch(e){}};  /* changing the text is what makes Safari redraw the cursor */
+  requestAnimationFrame(fix);setTimeout(fix,250);setTimeout(fix,600)}
  const later=()=>{if(!raf)raf=requestAnimationFrame(fit)};
  vv.addEventListener('resize',later);vv.addEventListener('scroll',later);
  document.addEventListener('focusin',e=>{if(e.target.matches('textarea,input,select'))setTimeout(()=>{fit();
