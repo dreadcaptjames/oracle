@@ -35,6 +35,9 @@ DETACHED = {"/api/image/paint", "/api/image/generate", "/api/image/enhance", "/a
             "/api/video/render", "/api/video/animate", "/api/video/retake", "/api/video/export", "/api/audio/rerender"}
 
 
+MAX_ADD = 30  # examples added in one go
+
+
 def make_handler(oracle, remote=False, lock=None):
     """remote: the handler for other devices (sign-in required, some actions refused). Pass the same `lock` to
     every handler so jobs from all devices share one queue."""
@@ -163,6 +166,19 @@ def make_handler(oracle, remote=False, lock=None):
                 return self._send(200, json.dumps(st).encode(), "application/json")
             if self.path.startswith("/api/upload/"):
                 return self._upload_file()
+            if self.path == "/api/taste":
+                from . import taste
+                return self._send(200, json.dumps(taste.status()).encode(), "application/json")
+            if self.path.startswith("/api/taste/img/"):  # /api/taste/img/<profile>/<file>
+                from . import taste
+                parts = self.path.split("?")[0].split("/")
+                try:
+                    f = taste.example_path(parts[4], parts[5]) if len(parts) == 6 else None
+                except ValueError:
+                    f = None
+                if not f:
+                    return self._send(404, b"not found", "text/plain")
+                return self._send(200, f.read_bytes(), "image/png")
             if self.path.startswith("/api/video/file/"):
                 return self._video_file(self.path.rsplit("/", 1)[-1])
             if self.path.startswith("/api/audio/file/"):
@@ -357,6 +373,8 @@ def make_handler(oracle, remote=False, lock=None):
                 return self._send(200, json.dumps(out).encode(), "application/json")
             if self.path.startswith("/api/convs/") or self.path.startswith("/api/library/"):
                 return self._library_api()
+            if self.path == "/api/taste":
+                return self._taste_api()
             if self.path == "/api/devices":
                 from . import devices
                 if not self._same_origin():
@@ -1102,6 +1120,60 @@ def make_handler(oracle, remote=False, lock=None):
                 if job:  # nobody is listening any more: stop this request's work
                     job.event.set()
                 raise jobs.Cancelled("the window disconnected")
+
+        def _taste_api(self):
+            from . import taste, attachments as att
+            if not self._same_origin():
+                return self._send(403, b'{"error":"refused"}', "application/json")
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                b = json.loads(self.rfile.read(min(n, 100_000)) or b"{}")
+                act = b.get("action")
+                if act == "tier":
+                    taste.set_tier(str(b.get("tier")))
+                    for pr in taste.profiles():  # a higher tier: the vision model reads the examples too
+                        taste.analyse_soon(pr["id"], oracle.llm)
+                elif act == "create":
+                    taste.create(str(b.get("name") or ""))
+                elif act == "rename":
+                    taste.rename(b.get("id"), str(b.get("name") or ""))
+                elif act == "notes":
+                    taste.set_notes(b.get("id"), str(b.get("notes") or ""))
+                elif act == "delete":
+                    taste.delete(b.get("id"))
+                elif act == "active":
+                    taste.set_active(b.get("id") or "")
+                elif act == "add":
+                    if not taste.enabled():
+                        raise ValueError("turn the taste engine on first")
+                    errs = []
+                    for aid in (b.get("uploads") or [])[:MAX_ADD]:
+                        f = att.find(str(aid))
+                        if not f:
+                            continue
+                        try:
+                            taste.add_example(b.get("id"), f)
+                        except ValueError as e:
+                            errs.append(str(e))
+                    taste.analyse_soon(b.get("id"), oracle.llm)
+                    if errs:
+                        out = taste.status()
+                        out["errors"] = errs
+                        return self._send(200, json.dumps(out).encode(), "application/json")
+                elif act == "remove":
+                    taste.remove_example(b.get("id"), str(b.get("example") or ""))
+                elif act == "reanalyse":
+                    pr = taste.load(b.get("id"))
+                    if pr:
+                        for e in pr["examples"]:
+                            e.update(status="waiting", pixels=None, vision=None, error="")
+                        taste._write(pr)
+                        taste.analyse_soon(pr["id"], oracle.llm)
+                else:
+                    raise ValueError("unknown action")
+            except ValueError as e:
+                return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+            return self._send(200, json.dumps(taste.status()).encode(), "application/json")
 
         def _library_api(self):
             from . import library

@@ -427,6 +427,24 @@ aside.on{transform:none}
  white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 #hist li:hover{background:color-mix(in srgb,var(--accent2) 12%,transparent);color:var(--ink)}
 #hist .empty{cursor:default;font-style:italic}
+#tastebox .tiers{display:flex;flex-direction:column;gap:.3rem;margin-bottom:.5rem}
+#tastebox .tier{display:flex;gap:.5rem;align-items:flex-start;font:.82rem/1.4 var(--sans);color:var(--dim);cursor:pointer}
+#tastebox .tier.off{opacity:.45;cursor:not-allowed}
+#tastebox .tier b{color:var(--ink);font-weight:600}
+#tastebox .rec{font-size:.7rem;color:var(--accent);border:1px solid currentColor;border-radius:999px;padding:0 .4rem;margin-left:.3rem}
+.style{border:1px solid var(--line);border-radius:.7rem;padding:.6rem .7rem;margin:.5rem 0;display:flex;flex-direction:column;gap:.45rem}
+.style.active{border-color:var(--accent2)}
+.style .top{display:flex;align-items:center;gap:.4rem;flex-wrap:wrap}
+.style .top input.nm{flex:1 1 8rem;min-width:0;background:none;border:0;border-bottom:1px solid transparent;color:var(--ink);font:600 .92rem var(--sans);padding:.15rem 0}
+.style .top input.nm:focus{outline:none;border-bottom-color:var(--accent2)}
+.style .exs{display:grid;grid-template-columns:repeat(auto-fill,minmax(4.6rem,1fr));gap:.35rem}
+.style .ex{position:relative;aspect-ratio:16/10;border-radius:.45rem;overflow:hidden;background:var(--bg);border:1px solid var(--line)}
+.style .ex img{width:100%;height:100%;object-fit:cover;display:block}
+.style .ex .x{position:absolute;top:.1rem;right:.1rem;background:#000a;color:#fff;border:0;border-radius:.3rem;font-size:.7rem;padding:.05rem .3rem;cursor:pointer}
+.style .ex .st{position:absolute;left:0;right:0;bottom:0;background:#000b;color:#fff;font:.62rem var(--sans);padding:.1rem .25rem;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.style .sw{display:flex;gap:.25rem;flex-wrap:wrap}.style .sw span{width:1.3rem;height:1.3rem;border-radius:.3rem;border:1px solid var(--line)}
+.style textarea{width:100%;min-height:3.2rem;resize:vertical;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:.5rem;padding:.4rem .5rem;font:.82rem/1.4 var(--sans)}
+.style .sum{font:.8rem/1.45 var(--sans);color:var(--dim)}
 .devtabs{display:flex;flex-wrap:wrap;gap:.3rem;margin:.1rem 0 .2rem}
 .devtabs button{background:none;border:1px solid var(--line);color:var(--dim);border-radius:999px;padding:.2rem .6rem;font:.78rem var(--sans);cursor:pointer}
 .devtabs button[aria-pressed=true]{background:color-mix(in srgb,var(--accent2) 18%,transparent);color:var(--ink);border-color:var(--accent2)}
@@ -626,6 +644,7 @@ body.code #q::placeholder{color:var(--accent2)}
     <p class="hint">Some Civitai downloads need a key (civitai.com → Account settings → API keys). It stays on this computer.</p></div>
   <div class="group"><div class="lbl">Processing</div><div id="devbox" class="imgmodels"><p class="hint">Loading…</p></div>
     <p class="hint">Graphics card is fastest. Choose Processor if your graphics card is old, small or unsupported but your processor is strong: it works, just slower (a picture takes minutes instead of seconds; music and video much longer).</p></div>
+  <div class="group"><div class="lbl">Taste engine</div><div id="tastebox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Library &amp; memory</div><div id="libbox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Storage</div><div id="stobox" class="imgmodels"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Remote access</div><div id="rembox"><p class="hint">Loading…</p></div></div>
@@ -1657,6 +1676,50 @@ function renderLibrary(){const box=$('#libbox');if(!box||!LIB)return;const ix=LI
  const op=$('#libopen');if(op)op.onclick=()=>jpost('/api/library/open');
  $('#librescan').onclick=()=>jpost('/api/library/rescan').then(o=>{LIB=o;renderLibrary();const t=setInterval(async()=>{await loadLibrary();if(!LIB||!LIB.indexing.busy)clearInterval(t)},2500)}).catch(err=>toast(err.message))}
 $('#openSettings').addEventListener('click',loadLibrary);
+/* ---------- taste engine: learning a design style from examples */
+let TASTE=null,tastePoll=null;
+async function loadTaste(){try{TASTE=await fetch('/api/taste').then(x=>x.json())}catch(e){TASTE=null}renderTaste()}
+async function tasteDo(body){try{const o=await jpost('/api/taste',body);TASTE=o;if(o.errors&&o.errors.length)toast(o.errors[0]);renderTaste();return o}catch(e){toast(e.message)}}
+async function uploadOne(f){const r=await fetch('/api/upload',{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:f});
+ const o=await r.json().catch(()=>({}));if(!r.ok||!o.id)throw new Error(o.error||('could not upload '+f.name));return o.id}
+function renderTaste(){const box=$('#tastebox');if(!box||!TASTE)return;const st=TASTE.settings,hw=TASTE.hardware,g=hw.gpu||{};
+ const gpu=g.vendor?`${esc(g.name||g.vendor)}${g.vram_mb?' · '+Math.round(g.vram_mb/1024)+' GB':''}`:'no usable graphics card';
+ let h=`<p class="hint" style="margin:0 0 .4rem">ORACLE can learn a design style from examples you give it (thumbnails, posters, logos, pictures) and use it when it makes things for you. This computer: ${gpu}, ${hw.ram_gb} GB memory.</p><div class="tiers" role="radiogroup" aria-label="Taste engine level">`;
+ for(const t of TASTE.tiers){const [nm,...rest]=t.info.split(': ');
+  h+=`<label class="tier${t.allowed?'':' off'}"><input type="radio" name="tier" value="${t.id}"${st.tier===t.id?' checked':''}${t.allowed?'':' disabled'}><span><b>${esc(nm)}</b>${t.id===hw.recommended?'<span class="rec">recommended</span>':''}${t.allowed?'':' <i>(too much for this computer)</i>'}<br>${esc(rest.join(': '))}</span></label>`}
+ h+='</div>'+(hw.notes||[]).map(n=>`<p class="hint">${esc(n)}</p>`).join('');
+ if(st.tier!=='off'){
+  h+=`<div class="addrow" style="align-items:center"><b style="flex:1;font:600 .85rem var(--sans)">Styles</b><button class="btn" id="styNew">+ New style</button></div>`;
+  if(!TASTE.profiles.length)h+='<p class="hint">Make a style, then add 3–20 examples of the look you want (screenshots or downloads of thumbnails, posters, logos, pictures). The more consistent the examples, the clearer the style.</p>';
+  for(const p of TASTE.profiles){const s=p.summary||{},act=st.active===p.id;
+   const waiting=p.examples.filter(e=>e.status==='waiting'||e.status==='analysing').length;
+   h+=`<div class="style${act?' active':''}" data-id="${esc(p.id)}"><div class="top"><input class="nm" value="${esc(p.name)}" aria-label="Style name">
+    <label class="mrow" style="gap:.3rem;font:.78rem var(--sans)"><input type="radio" name="styact" ${act?'checked':''}> use for new work</label>
+    <button class="iconbtn sdel" title="Delete this style" aria-label="Delete style">🗑</button></div>
+    <div class="exs">${p.examples.map(e=>`<div class="ex" title="${esc(e.name)}${e.error?' · '+esc(e.error):''}"><img loading="lazy" src="/api/taste/img/${esc(p.id)}/${esc(e.file)}" alt=""><button class="x" data-ex="${esc(e.id)}" aria-label="Remove example">✕</button>${e.status!=='done'?`<span class="st">${e.status==='error'?'⚠ couldn’t read':e.status==='analysing'?'studying…':'waiting…'}</span>`:e.error?'<span class="st">⚠ pixels only</span>':''}</div>`).join('')}</div>
+    <div class="addrow"><button class="btn sadd">+ Add examples</button><input type="file" class="spick" accept="image/*" multiple hidden>${p.examples.length?'<button class="btn sre" title="Study every example again (e.g. after changing the level)">↻ Re-study</button>':''}</div>
+    ${waiting?`<p class="hint">Studying ${waiting} example${waiting===1?'':'s'}…${st.tier!=='lite'?' The first time, ORACLE downloads its vision model, which can take a few minutes.':''}</p>`:''}
+    ${s.text?`<div class="sw">${(s.palette||[]).map(c=>`<span style="background:${esc(c)}" title="${esc(c)}"></span>`).join('')}</div><div class="sum"><b>What ORACLE learned:</b> ${esc(s.text)}</div>`:''}
+    <textarea class="snotes" placeholder="Your notes on this style (they win over what ORACLE learned), e.g. “always yellow text with a thick black outline”">${esc(p.notes||'')}</textarea></div>`}
+  h+=`<p class="hint">A style marked “use for new work” steers new pictures, thumbnails and posters. Name another in a request to use it instead (“…in my ${esc((TASTE.profiles[0]||{}).name||'Neon posters')} style”), or say “no style” to skip it.</p>`}
+ box.innerHTML=h;
+ box.querySelectorAll('input[name=tier]').forEach(r=>r.onchange=()=>tasteDo({action:'tier',tier:r.value}).then(o=>o&&toast(r.value==='off'?'Taste engine off':'Taste engine: '+r.value)));
+ const nb=$('#styNew');if(nb)nb.onclick=()=>tasteDo({action:'create',name:'Style '+(TASTE.profiles.length+1)});
+ box.querySelectorAll('.style').forEach(el=>{const id=el.dataset.id;
+  el.querySelector('.nm').onchange=e=>tasteDo({action:'rename',id,name:e.target.value});
+  el.querySelector('input[name=styact]').onchange=()=>tasteDo({action:'active',id});
+  el.querySelector('.sdel').onclick=()=>{if(confirm('Delete this style and its examples?'))tasteDo({action:'delete',id})};
+  el.querySelector('.snotes').onchange=e=>tasteDo({action:'notes',id,notes:e.target.value});
+  const pick=el.querySelector('.spick');el.querySelector('.sadd').onclick=()=>pick.click();
+  pick.onchange=async()=>{const fs=[...pick.files];if(!fs.length)return;toast(`Adding ${fs.length} example${fs.length===1?'':'s'}…`);const ids=[];
+   for(const f of fs){try{ids.push(await uploadOne(f))}catch(e){toast(e.message)}}
+   if(ids.length)await tasteDo({action:'add',id,uploads:ids})};
+  const re=el.querySelector('.sre');if(re)re.onclick=()=>tasteDo({action:'reanalyse',id});
+  el.querySelectorAll('.ex .x').forEach(b=>b.onclick=()=>tasteDo({action:'remove',id,example:b.dataset.ex}))});
+ const busy=TASTE.profiles.some(p=>p.busy||p.examples.some(e=>e.status==='waiting'||e.status==='analysing'));
+ clearTimeout(tastePoll);if(busy)tastePoll=setTimeout(tasteTick,2500)}
+function tasteTick(){const a=document.activeElement;if(a&&a.closest&&a.closest('#tastebox textarea,#tastebox input.nm')){tastePoll=setTimeout(tasteTick,2500);return}loadTaste()}
+$('#openSettings').addEventListener('click',loadTaste);
 let MS=null;
 async function loadMeta(){try{MS=await fetch('/api/metasearch').then(x=>x.json())}catch(e){MS=null}renderMeta()}
 function renderMeta(){const box=$('#msbox');if(!box||!MS)return;

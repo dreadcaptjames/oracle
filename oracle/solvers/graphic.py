@@ -42,7 +42,8 @@ class GraphicSolver:
             except Exception as e:
                 subject_note = f"Couldn't cut you out of the photo ({e}); made the thumbnail without you."
         w, h, label, paint = graphics.FORMATS[spec["format"]]
-        trace = [f"Format: {label}, {w}×{h}",
+        trace = ([f"Followed your learned style “{spec['style_profile']}” (Settings → Taste engine)."]
+                 if spec.get("style_profile") else []) + [f"Format: {label}, {w}×{h}",
                  ("Planned by the language model" if spec["expanded"] else "Planned from your request")
                  + f": headline “{spec['headline']}”, "
                  + (f"theme {spec['theme'].get('name', '')} ({spec['theme'].get('font')})" if spec.get("theme")

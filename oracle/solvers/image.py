@@ -98,9 +98,15 @@ class ImageSolver:
         base = dict(base or {})
         m = imagemodels.get(model_id or base.get("model_id"))
         preset = imagemodels.PRESETS[m["preset"]]
+        style = None
         if (question or "").strip():
-            say("writing the image prompt" + (" as tags" if preset["style"] == "tags" else ""))
-            p = self.write_prompt(question, preset["style"])
+            from .. import taste
+            style = taste.for_request(question)
+            say("writing the image prompt" + (" as tags" if preset["style"] == "tags" else "")
+                + (f" in your “{style['name']}” style" if style else ""))
+            p = self.write_prompt(question + ("\n\n" + taste.brief(style) if style else ""), preset["style"])
+            if style and not p["expanded"]:
+                p["prompt"] = p["prompt"] + ", " + taste.prompt_words(style)
         else:  # an empty studio: the user writes the prompt there
             p = {"prompt": "", "negative": "", "shape": "square", "expanded": False}
         prompt = p["prompt"]
@@ -128,7 +134,7 @@ class ImageSolver:
                 "clip_skip": base.get("clip_skip") if same_model else preset["clip_skip"],
                 "seed": None, "batch": 1, "loras": base.get("loras", []) if same_model else [],
                 "strength": strength, "init_image": init_image, "expanded": p["expanded"], "question": question,
-                "fix_faces": None, "upscale": 0}
+                "fix_faces": None, "upscale": 0, "style_profile": style["name"] if style else ""}
 
     def paint(self, st: dict, on_status=None) -> Answer:
         """Paint from (possibly user-edited) studio settings."""
@@ -140,6 +146,8 @@ class ImageSolver:
                  + (f" · CLIP skip {st['clip_skip']}" if st.get("clip_skip") else "") + f" · on {g.get('name')}",
                  ("Prompt written by the language model:\n" if st.get("expanded") else "Prompt:\n") + st["prompt"],
                  "Avoiding: " + st["negative"]]
+        if st.get("style_profile"):
+            trace.append(f"Followed your learned style “{st['style_profile']}” (Settings → Taste engine).")
         if st.get("loras"):
             trace.append("LoRAs: " + ", ".join(f"{l.get('name', l['id'])} ×{l.get('weight', 0.8)}" for l in st["loras"]))
         if st.get("init_image"):
@@ -370,10 +378,14 @@ class CombineSolver(EditSolver):
         if self.llm is not None and self.llm.available():
             say("planning the composition")
             try:
-                raw = self.llm.generate(f"User's request: {question}\n\nThe photos:\n{listing}",
+                from .. import taste
+                style = taste.for_request(question)
+                plan["style_profile"] = style["name"] if style else ""
+                raw = self.llm.generate(f"User's request: {question}\n\nThe photos:\n{listing}"
+                                        + ("\n\n" + taste.brief(style) if style else ""),
                                         system=DIRECTOR_SYSTEM + (THUMBNAIL_BRIEF if purpose else ""), temperature=0.5)
                 m = re.search(r"\{.*\}", raw, re.S)
-                plan = json.loads(m.group(0)) if m else {}
+                plan = dict(json.loads(m.group(0)) if m else {}, style_profile=plan.get("style_profile", ""))
             except Exception:
                 plan = {}
         if not isinstance(plan.get("instruction"), str) or len(plan["instruction"]) < 20:

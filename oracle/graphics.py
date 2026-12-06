@@ -553,9 +553,15 @@ def plan(question: str, llm=None, fmt: str | None = None) -> dict:
     exact = quoted_text(question)
     spec = {"format": fmt, "headline": exact or "", "emphasis": "", "subtext": "", "badge": "",
             "style": style_of(question), "position": "auto", "size": 1.0, "image_prompt": "", "expanded": False}
+    from . import taste
+    style = taste.for_request(question)
+    sbrief = taste.brief(style, "graphic") if style else ""
+    if style:
+        spec["style_profile"] = style["name"]
     if llm is not None and llm.available():
         try:
-            raw = llm.generate(f"Format: {FORMATS[fmt][2]} ({FORMATS[fmt][0]}x{FORMATS[fmt][1]})\nRequest: {question}",
+            raw = llm.generate(f"Format: {FORMATS[fmt][2]} ({FORMATS[fmt][0]}x{FORMATS[fmt][1]})\nRequest: {question}"
+                               + (f"\n\n{sbrief}" if sbrief else ""),
                                system=PLAN_SYSTEM, temperature=0.5)
             m = re.search(r"\{.*\}", raw, re.S)
             data = json.loads(m.group(0)) if m else {}
@@ -587,10 +593,19 @@ def plan(question: str, llm=None, fmt: str | None = None) -> dict:
         from . import logos
         spec["logo"] = logos.match(question)
     from . import themes
-    theme = themes.match_game(question)
+    theme = None
+    if style and (style.get("summary") or {}).get("typography") and llm is not None:
+        from .typefaces import catalog_text  # the learned lettering wins over a game's usual look
+        theme = themes.design(question + "\n\n" + sbrief, llm, catalog_text())
+    theme = theme or themes.match_game(question)
     if theme is None and llm is not None:
         from .typefaces import catalog_text
-        theme = themes.design(question, llm, catalog_text())
+        theme = themes.design(question + (f"\n\n{sbrief}" if sbrief else ""), llm, catalog_text())
+    if theme is None and style:  # no language model: at least the learned colours
+        s = style["summary"]
+        theme = themes.clean({"name": style["name"], "font": "Anton", "upper": True, "fill": s.get("light", "#ffffff"),
+                              "accent": s.get("accent", "#ffd400"), "stroke": s.get("dark", "#000000"),
+                              "stroke_w": 0.05, "effect": "shadow"})
     if theme:
         spec["theme"] = theme
         if fmt == "youtube" and not spec.get("logo"):
@@ -605,6 +620,8 @@ def plan(question: str, llm=None, fmt: str | None = None) -> dict:
         topic = re.sub(_TEXT.pattern, "", question, flags=re.I)
         spec["image_prompt"] = (f"{topic}, one clear subject, bold saturated colours, dramatic lighting, high contrast, "
                                 "simple clean background")
+        if style:
+            spec["image_prompt"] += ", " + taste.prompt_words(style)
     return spec
 
 
