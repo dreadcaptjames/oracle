@@ -33,7 +33,8 @@ ENGINE = {
     "name": "ACE-Step",
     "python_releases": "https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest",
     "python_version": "3.11",
-    "torch": ["torch", "torchaudio"],
+    # torchaudio 2.9+ moved saving audio to torchcodec, which ACE-Step doesn't install: stay on 2.8
+    "torch": ["torch==2.8.*", "torchaudio==2.8.*"],
     "torch_index_nvidia": "https://download.pytorch.org/whl/cu126",
     "torch_index_amd": "https://download.pytorch.org/whl/rocm6.4",
     "packages": ["https://github.com/ace-step/ACE-Step/archive/refs/heads/main.zip"],
@@ -172,7 +173,9 @@ def ensure_packages(progress=None) -> Path:
     elif g["vendor"] == "amd" and sys.platform.startswith("linux"):
         torch_args += ["--index-url", e["torch_index_amd"]]  # PyTorch for AMD GPUs (ROCm)
     _pip(py, torch_args, progress, "installing PyTorch for your GPU (about 3 GB)")
-    _pip(py, list(e["packages"]), progress, f"installing {e['name']}")
+    pins = env_dir() / "constraints.txt"  # ACE-Step's own requirements must not swap the GPU build of PyTorch
+    pins.write_text("\n".join(x for x in e["torch"] if "=" in x) + "\n")
+    _pip(py, list(e["packages"]) + ["-c", str(pins)], progress, f"installing {e['name']}")
     stamp.write_text(json.dumps({"spec": hashlib.sha1(spec.encode()).hexdigest(), "when": time.time()}))
     return py
 

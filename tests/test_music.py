@@ -142,3 +142,9 @@ def test_failures_are_reported_not_raised(monkeypatch):
     monkeypatch.setattr(music_solver.songgen, "generate", boom)
     a = Oracle(use_llm=False).ask("make a song about the sea")
     assert a.solver == "music" and "no network" in a.answer
+
+
+def test_capitalised_instrument_names_are_understood():
+    p = music.normalise({"instruments": {"chords": "Electric Piano", "bass": "Fingered  Bass", "lead": "Banjo"}}, "lofi beat")
+    assert (p["chords_inst"], p["bass_inst"]) == ("electric piano", "fingered bass")
+    assert p["lead_inst"] in music.GM  # unknown names fall back to the style's own

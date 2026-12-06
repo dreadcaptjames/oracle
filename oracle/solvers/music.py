@@ -88,7 +88,18 @@ class MusicSolver:
                 if instrumental and not user_lyrics(question):
                     lyrics = "[instrumental]"
                 dur = duration or brief.get("duration") or (120 if lyrics != "[instrumental]" else 90)
-                r = songgen.generate(tags, lyrics, dur, progress=on_status)
+                try:
+                    r = songgen.generate(tags, lyrics, dur, progress=on_status)
+                except Exception as err:
+                    # the song engine couldn't run here: compose an instrumental instead of giving up
+                    say("the song engine failed, so composing an instrumental instead")
+                    a = self.solve(question, on_status=on_status, mode="compose")
+                    if a.meta.get("kind") == "unknown":  # both failed: say why the song engine failed first
+                        raise Exception(f"{err} (and the composer fallback also failed: "
+                                        f"{a.answer.replace('I couldn' + chr(39) + 't make that music: ', '')})")
+                    a.reasoning = [f"The song engine ({songgen.engine()['name']}) failed: {str(err)[:400]}",
+                                   "So ORACLE's composer made an instrumental instead (no vocals)."] + a.reasoning
+                    return a
                 r["title"] = title or brief.get("title") or (re.sub(r"\s+", " ", question).strip()[:60])
                 trace = [f"Sung and played by {songgen.engine()['name']} on your GPU"]
                 if not brief and not tags and lyrics == "[instrumental]" and not instrumental:

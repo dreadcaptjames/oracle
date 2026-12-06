@@ -135,7 +135,9 @@ def normalise(plan: dict, request: str = "") -> dict:
     while total > 96:  # keep pieces under a few minutes
         sections.pop(); total = sum(s["bars"] for s in sections)
     inst = plan.get("instruments") or {}
-    pick = lambda role: inst.get(role) if str(inst.get(role, "")).lower() in GM else st[role]
+    def pick(role):  # the model writes "Electric Piano"; GM's names are lower case
+        name = re.sub(r"\s+", " ", str(inst.get(role) or "")).strip().lower()
+        return name if name in GM else st[role]
     return {"title": str(plan.get("title") or "Untitled")[:60], "style": style,
             "tempo": max(50, min(int(plan.get("tempo") or st["tempo"]), 180)), "key_root": root, "scale": scale,
             "mode": mode, "sections": sections, "seed": int(plan.get("seed") or random.randint(1, 10**6)),
