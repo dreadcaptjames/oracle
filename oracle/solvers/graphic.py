@@ -80,6 +80,16 @@ class GraphicSolver:
 
     @staticmethod
     def answer(out: Path, bg: Path, spec: dict, trace: list) -> Answer:
+        a = GraphicSolver._answer(out, bg, spec, trace)
+        if spec.get("style_profile"):
+            from .. import taste
+            sty = next((p for p in taste.profiles() if p["name"] == spec["style_profile"]), None)
+            if sty:
+                a.meta["style"] = {"id": sty["id"], "name": sty["name"]}
+        return a
+
+    @staticmethod
+    def _answer(out: Path, bg: Path, spec: dict, trace: list) -> Answer:
         w, h = graphics.FORMATS[spec["format"]][:2]
         look = (spec.get("theme") or {}).get("name") or spec["style"]
         return Answer(spec["headline"], f"graphic:{look}", 0.9, trace, format="image",

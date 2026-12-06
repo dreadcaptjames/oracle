@@ -217,3 +217,109 @@ def test_server_flow(home, monkeypatch):
         assert post("/api/taste", {"action": "nope"})["status"] == 400
     finally:
         srv.shutdown()
+
+
+def styled(home, name="Red gaming", n=2):
+    taste.set_tier("lite")
+    p = taste.create(name)
+    for i in range(n):
+        taste.add_example(p["id"], picture(home / f"{name}{i}.png", "left"))
+    taste.analyse(p["id"])
+    return taste.load(p["id"])
+
+
+def test_feedback_tunes_the_style_and_learns_what_to_avoid(home):
+    p = styled(home)
+    from PIL import Image
+    bright = home / "bright.png"
+    Image.new("RGB", (640, 360), (250, 250, 240)).save(bright)
+    taste.feedback(p["id"], bright, -1, "rate")
+    s = taste.load(p["id"])["summary"]
+    assert s["disliked"] == 1 and "too bright" in s["avoid"] and "avoid: too bright" in s["text"]
+    assert "too bright" in taste.negative_words(taste.load(p["id"]))
+    liked = picture(home / "liked.png", "left", ((30, 200, 40), (10, 10, 10)))
+    taste.feedback(p["id"], liked, 1, "pick")
+    s = taste.load(p["id"])["summary"]
+    assert s["liked"] == 1 and any(taste._dist(c, "#1ec828") < 60 for c in s["palette"])  # the liked green joins
+    taste.feedback(p["id"], bright, 0, "rate")  # cleared
+    assert taste.load(p["id"])["summary"]["disliked"] == 0
+
+
+def test_downloads_count_only_with_auto_learn_and_never_beat_a_rating(home):
+    p = styled(home)
+    pic = picture(home / "r.png", "right")
+    taste.set_auto(p["id"], False)
+    taste.feedback(p["id"], pic, 1, "download")
+    assert taste.load(p["id"])["feedback"] == []
+    taste.set_auto(p["id"], True)
+    taste.feedback(p["id"], pic, -1, "rate")
+    taste.feedback(p["id"], pic, 1, "download")
+    assert taste.load(p["id"])["feedback"][0]["vote"] == -1
+
+
+def test_undo_restores_examples_notes_and_feedback(home):
+    p = styled(home, n=3)
+    taste.set_notes(p["id"], "yellow text")
+    taste.remove_example(p["id"], p["examples"][0]["id"])
+    assert len(taste.load(p["id"])["examples"]) == 2
+    taste.undo(p["id"])
+    q = taste.load(p["id"])
+    assert len(q["examples"]) == 3 and taste.example_path(p["id"], q["examples"][0]["file"])  # the file came back
+    taste.undo(p["id"])
+    assert taste.load(p["id"])["notes"] == ""
+    h = taste.history(p["id"])
+    assert len(h) == 1 and "added" in h[0]["label"] and "more" in h[0]["label"]  # three adds made one step
+    taste.undo(p["id"])
+    assert taste.load(p["id"])["examples"] == []
+    with pytest.raises(ValueError):
+        taste.undo(p["id"])
+
+
+def test_critic_scores_and_names_fixes(home):
+    p = styled(home)
+    good = picture(home / "good.png", "left")
+    v = taste.score(p, good)
+    assert v["score"] >= taste.PASS and not v["issues"]
+    from PIL import Image
+    bad = home / "bad.png"
+    Image.new("RGB", (640, 360), (240, 240, 250)).save(bad)
+    v = taste.score(p, bad)
+    assert v["score"] < taste.PASS and "darker" in v["fixes"] and any("palette" in f for f in v["fixes"])
+
+
+def test_image_solver_variants_and_critic_retry(home, monkeypatch):
+    from oracle.solvers.image import ImageSolver
+    from PIL import Image
+    p = styled(home)
+    taste.set_options(variants=2)
+    calls = []
+
+    def fake_generate(prompt, negative, w, h, seed=None, progress=None, **k):
+        calls.append(prompt)
+        out = imagegen.images_dir() / f"t{len(calls)}.png"
+        if len(calls) <= 2:  # the first two miss the style (pale)
+            Image.new("RGB", (640, 360), (235, 235, 245)).save(out)
+        else:  # the critic's retry matches
+            picture(out, "left")
+        return {"path": str(out), "seed": len(calls), "seconds": 1,
+                "settings": {"model": "m", "loras": [], "width": w, "height": h, "seed": len(calls)}}
+    monkeypatch.setattr(imagegen, "images_dir", lambda: (home / "imgs").mkdir(exist_ok=True) or home / "imgs")
+    monkeypatch.setattr(imagegen, "generate", fake_generate)
+    monkeypatch.setattr(ImageSolver, "finish", staticmethod(lambda path, st, settings, say, trace: (path, {})))
+    a = ImageSolver(None).solve("a lighthouse")
+    assert len(calls) == 3 and "darker" in calls[2]
+    imgs = a.meta["images"]
+    assert len(imgs) == 3 and imgs[0]["file"] == "t3.png" and imgs[0]["style_score"] > imgs[1]["style_score"]
+    assert a.meta["style"]["id"] == p["id"] and "painted again" in " ".join(a.reasoning)
+    assert "too bright" not in a.meta["negative"]
+    taste.set_options(critic=False, variants=1)
+    calls.clear()
+    a = ImageSolver(None).solve("a lighthouse")
+    assert len(calls) == 1 and len(a.meta["images"]) == 1
+
+
+def test_no_model_prompt_has_no_brief_text(home):
+    from oracle.solvers.image import ImageSolver
+    styled(home)
+    st = ImageSolver(None).plan("a lighthouse at night")
+    assert "Follow the user's" not in st["prompt"] and "lighthouse at night" in st["prompt"].split(",")[0]

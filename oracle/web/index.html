@@ -445,6 +445,9 @@ aside.on{transform:none}
 .style .sw{display:flex;gap:.25rem;flex-wrap:wrap}.style .sw span{width:1.3rem;height:1.3rem;border-radius:.3rem;border:1px solid var(--line)}
 .style textarea{width:100%;min-height:3.2rem;resize:vertical;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:.5rem;padding:.4rem .5rem;font:.82rem/1.4 var(--sans)}
 .style .sum{font:.8rem/1.45 var(--sans);color:var(--dim)}
+.tvote{display:inline-flex;gap:.15rem;align-items:center;margin-left:auto}
+.tvote button.on{background:color-mix(in srgb,var(--accent2) 30%,transparent);border-radius:.4rem}
+.tvote .tscore{font:600 .68rem var(--sans);color:var(--faint);border:1px solid var(--line);border-radius:999px;padding:0 .35rem}
 .devtabs{display:flex;flex-wrap:wrap;gap:.3rem;margin:.1rem 0 .2rem}
 .devtabs button{background:none;border:1px solid var(--line);color:var(--dim);border-radius:999px;padding:.2rem .6rem;font:.78rem var(--sans);cursor:pointer}
 .devtabs button[aria-pressed=true]{background:color-mix(in srgb,var(--accent2) 18%,transparent);color:var(--ink);border-color:var(--accent2)}
@@ -1329,8 +1332,9 @@ function fillImage(d,r){
   if(b.dataset.act==='drive')return toDrive({kind:'image',file:b.dataset.f},'the picture');
   if(b.dataset.act==='animate')return streamCard('/api/video/animate',{image:b.dataset.f,question:'animate: '+m.prompt},'animate: '+m.prompt);
   const o=await fetch('/api/image/'+b.dataset.act,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({file:b.dataset.f})}).then(x=>x.json());
-  if(b.dataset.act==='save'){b.textContent='saved ✓';toast('Saved to '+o.path)}});
+  if(b.dataset.act==='save'){b.textContent='saved ✓';toast('Saved to '+o.path);tasteSignal(r,'download',{file:b.dataset.f})}});
  d.querySelector('.copy').onclick=e=>{copyFlash(e.target,m.prompt,'copy prompt')};
+ tasteButtons(d,r,slot);
  const vb=slot.querySelector('.vary');if(vb)vb.onclick=()=>vary(d,r,2);
  const gt=slot.querySelector('.gtext');if(gt)gt.onclick=()=>textPanel(d,r)}
 const GSTYLES=[['bold','Bold (classic thumbnail)'],['punch','Punchy yellow'],['boxed','Boxed highlight'],['clean','Clean & modern'],
@@ -1677,6 +1681,24 @@ function renderLibrary(){const box=$('#libbox');if(!box||!LIB)return;const ix=LI
  $('#librescan').onclick=()=>jpost('/api/library/rescan').then(o=>{LIB=o;renderLibrary();const t=setInterval(async()=>{await loadLibrary();if(!LIB||!LIB.indexing.busy)clearInterval(t)},2500)}).catch(err=>toast(err.message))}
 $('#openSettings').addEventListener('click',loadLibrary);
 /* ---------- taste engine: learning a design style from examples */
+let TASTEON=null;fetch('/api/taste').then(x=>x.json()).then(o=>{TASTE=o;TASTEON=o.settings.tier!=='off'&&!!o.settings.active}).catch(()=>{});
+function tasteSignal(r,action,body){const sid=(r.meta.style||{}).id;if(!sid&&!TASTEON)return Promise.resolve(null);
+ return jpost('/api/taste',Object.assign({action,id:sid||''},body)).then(o=>{TASTE=o;return o}).catch(e=>{if(action!=='download')toast(e.message);return null})}
+function tasteButtons(d,r,slot){const m=r.meta;if(!(m.style||TASTEON))return;
+ r.meta.votes=r.meta.votes||{};const multi=m.images.length>1;
+ slot.querySelectorAll('figure').forEach((fig,i)=>{const im=m.images[i];if(!im)return;const cap=fig.querySelector('figcaption');if(!cap)return;
+  const v=r.meta.votes[im.file]||0;
+  const box=document.createElement('span');box.className='tvote';
+  box.innerHTML=(im.style_score!=null?`<span class="tscore" title="How well this matches your style (the critic's score)">${im.style_score}</span>`:'')+
+   (multi?`<button data-v="pick" class="${v===2?'on':''}" title="This is the one: teach the style to prefer it">★ pick</button>`:'')+
+   `<button data-v="1" class="${v===1||v===2?'on':''}" title="Good match: teach the style">👍</button><button data-v="-1" class="${v===-1?'on':''}" title="Not my style: teach it to avoid this">👎</button>`;
+  cap.append(box);
+  box.querySelectorAll('button').forEach(b=>b.onclick=async()=>{const k=b.dataset.v;let o;
+   if(k==='pick'){o=await tasteSignal(r,'pick',{file:im.file,others:m.images.filter(x=>x.file!==im.file).map(x=>x.file)});
+    if(o){m.images.forEach(x=>r.meta.votes[x.file]=x.file===im.file?2:-1);toast('Picked: the style leans towards this one')}}
+   else{const nv=(+k===v||(v===2&&+k===1))?0:+k;o=await tasteSignal(r,'rate',{file:im.file,vote:nv});
+    if(o){r.meta.votes[im.file]=nv;toast(nv>0?'👍 Learned: more like this':nv<0?'👎 Learned: less like this':'Rating cleared')}}
+   if(o){if(typeof updateHist==='function')updateHist();fillImage(d,r)}})})}
 let TASTE=null,tastePoll=null;
 async function loadTaste(){try{TASTE=await fetch('/api/taste').then(x=>x.json())}catch(e){TASTE=null}renderTaste()}
 async function tasteDo(body){try{const o=await jpost('/api/taste',body);TASTE=o;if(o.errors&&o.errors.length)toast(o.errors[0]);renderTaste();return o}catch(e){toast(e.message)}}
@@ -1689,6 +1711,9 @@ function renderTaste(){const box=$('#tastebox');if(!box||!TASTE)return;const st=
   h+=`<label class="tier${t.allowed?'':' off'}"><input type="radio" name="tier" value="${t.id}"${st.tier===t.id?' checked':''}${t.allowed?'':' disabled'}><span><b>${esc(nm)}</b>${t.id===hw.recommended?'<span class="rec">recommended</span>':''}${t.allowed?'':' <i>(too much for this computer)</i>'}<br>${esc(rest.join(': '))}</span></label>`}
  h+='</div>'+(hw.notes||[]).map(n=>`<p class="hint">${esc(n)}</p>`).join('');
  if(st.tier!=='off'){
+  h+=`<div class="mrow" style="gap:.5rem;font:.82rem var(--sans);flex-wrap:wrap;align-items:center"><span class="nm">Variants per picture<span class="mnote">Paint several versions when a style is in use, so you can ★ pick one (each pick teaches the style). More variants take longer.</span></span>
+   <select id="tvar" aria-label="Variants per picture">${[1,2,3,4].map(n=>`<option${st.variants===n?' selected':''}>${n}</option>`).join('')}</select></div>
+   <label class="mrow" style="gap:.5rem;font:.82rem var(--sans)"><input type="checkbox" id="tcrit"${st.critic?' checked':''}> <span class="nm">Critic<span class="mnote">Checks each picture against the style and, if it misses, paints one more try with fixes and keeps the better one.${st.tier==='lite'?' On Lite it checks colours, light and layout from the pixels.':' The vision model also judges mood and effects.'}</span></span></label>`;
   h+=`<div class="addrow" style="align-items:center"><b style="flex:1;font:600 .85rem var(--sans)">Styles</b><button class="btn" id="styNew">+ New style</button></div>`;
   if(!TASTE.profiles.length)h+='<p class="hint">Make a style, then add 3–20 examples of the look you want (screenshots or downloads of thumbnails, posters, logos, pictures). The more consistent the examples, the clearer the style.</p>';
   for(const p of TASTE.profiles){const s=p.summary||{},act=st.active===p.id;
@@ -1700,9 +1725,14 @@ function renderTaste(){const box=$('#tastebox');if(!box||!TASTE)return;const st=
     <div class="addrow"><button class="btn sadd">+ Add examples</button><input type="file" class="spick" accept="image/*" multiple hidden>${p.examples.length?'<button class="btn sre" title="Study every example again (e.g. after changing the level)">↻ Re-study</button>':''}</div>
     ${waiting?`<p class="hint">Studying ${waiting} example${waiting===1?'':'s'}…${st.tier!=='lite'?' The first time, ORACLE downloads its vision model, which can take a few minutes.':''}</p>`:''}
     ${s.text?`<div class="sw">${(s.palette||[]).map(c=>`<span style="background:${esc(c)}" title="${esc(c)}"></span>`).join('')}</div><div class="sum"><b>What ORACLE learned:</b> ${esc(s.text)}</div>`:''}
+    <div class="mrow" style="gap:.5rem;font:.78rem var(--sans);flex-wrap:wrap;align-items:center"><label style="display:flex;gap:.35rem;align-items:center"><input type="checkbox" class="sauto"${p.auto_learn!==false?' checked':''}> learn from pictures I download</label>
+     <span class="hint" style="margin-left:auto">${p.learned.liked} 👍 · ${p.learned.disliked} 👎</span></div>
+    ${p.history.length?`<div class="addrow" style="align-items:center"><button class="btn sundo" title="Undo the last change to this style">↶ Undo: ${esc(p.history[0].label)}</button></div>`:''}
     <textarea class="snotes" placeholder="Your notes on this style (they win over what ORACLE learned), e.g. “always yellow text with a thick black outline”">${esc(p.notes||'')}</textarea></div>`}
-  h+=`<p class="hint">A style marked “use for new work” steers new pictures, thumbnails and posters. Name another in a request to use it instead (“…in my ${esc((TASTE.profiles[0]||{}).name||'Neon posters')} style”), or say “no style” to skip it.</p>`}
- box.innerHTML=h;
+  h+=`<p class="hint">A style marked “use for new work” steers new pictures, thumbnails and posters, and 👍 👎 ★ under results teach it. Name another in a request to use it instead (“…in my ${esc((TASTE.profiles[0]||{}).name||'Neon posters')} style”), or say “no style” to skip it.</p>`}
+ box.innerHTML=h;TASTEON=st.tier!=='off'&&!!st.active;
+ const tv=$('#tvar');if(tv)tv.onchange=()=>tasteDo({action:'options',variants:+tv.value});
+ const tc=$('#tcrit');if(tc)tc.onchange=()=>tasteDo({action:'options',critic:tc.checked});
  box.querySelectorAll('input[name=tier]').forEach(r=>r.onchange=()=>tasteDo({action:'tier',tier:r.value}).then(o=>o&&toast(r.value==='off'?'Taste engine off':'Taste engine: '+r.value)));
  const nb=$('#styNew');if(nb)nb.onclick=()=>tasteDo({action:'create',name:'Style '+(TASTE.profiles.length+1)});
  box.querySelectorAll('.style').forEach(el=>{const id=el.dataset.id;
@@ -1715,6 +1745,8 @@ function renderTaste(){const box=$('#tastebox');if(!box||!TASTE)return;const st=
    for(const f of fs){try{ids.push(await uploadOne(f))}catch(e){toast(e.message)}}
    if(ids.length)await tasteDo({action:'add',id,uploads:ids})};
   const re=el.querySelector('.sre');if(re)re.onclick=()=>tasteDo({action:'reanalyse',id});
+  el.querySelector('.sauto').onchange=e=>tasteDo({action:'auto',id,on:e.target.checked});
+  const un=el.querySelector('.sundo');if(un)un.onclick=()=>tasteDo({action:'undo',id}).then(o=>o&&toast('Undone'));
   el.querySelectorAll('.ex .x').forEach(b=>b.onclick=()=>tasteDo({action:'remove',id,example:b.dataset.ex}))});
  const busy=TASTE.profiles.some(p=>p.busy||p.examples.some(e=>e.status==='waiting'||e.status==='analysing'));
  clearTimeout(tastePoll);if(busy)tastePoll=setTimeout(tasteTick,2500)}

@@ -1162,6 +1162,34 @@ def make_handler(oracle, remote=False, lock=None):
                         return self._send(200, json.dumps(out).encode(), "application/json")
                 elif act == "remove":
                     taste.remove_example(b.get("id"), str(b.get("example") or ""))
+                elif act in ("rate", "pick", "download"):
+                    from . import imagegen
+                    pid = b.get("id") or taste.settings()["active"]
+                    if not pid or not taste.load(pid):
+                        raise ValueError("no style to learn into")
+
+                    def pic(name):
+                        f = imagegen.images_dir() / Path(str(name or "")).name
+                        if not f.is_file():
+                            raise ValueError("that picture is gone")
+                        return f
+                    if act == "rate":
+                        taste.feedback(pid, pic(b.get("file")), int(b.get("vote") or 0), "rate")
+                    elif act == "download":
+                        taste.feedback(pid, pic(b.get("file")), 1, "download")
+                    else:
+                        taste.feedback(pid, pic(b.get("file")), 1, "pick")
+                        for o in (b.get("others") or [])[:6]:
+                            try:
+                                taste.feedback(pid, pic(o), -1, "pass")
+                            except ValueError:
+                                pass
+                elif act == "undo":
+                    taste.undo(b.get("id"))
+                elif act == "auto":
+                    taste.set_auto(b.get("id"), bool(b.get("on")))
+                elif act == "options":
+                    taste.set_options(b.get("variants"), b.get("critic"))
                 elif act == "reanalyse":
                     pr = taste.load(b.get("id"))
                     if pr:

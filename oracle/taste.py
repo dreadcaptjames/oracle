@@ -104,7 +104,20 @@ def settings() -> dict:
     except Exception:
         d = {}
     tier = d.get("tier") if d.get("tier") in TIERS else "off"
-    return {"tier": tier, "active": d.get("active") or ""}
+    v = d.get("variants")
+    return {"tier": tier, "active": d.get("active") or "",
+            "variants": v if isinstance(v, int) and 1 <= v <= 4 else 1,
+            "critic": bool(d.get("critic", True))}
+
+
+def set_options(variants=None, critic=None) -> dict:
+    d = settings()
+    if variants is not None:
+        d["variants"] = max(1, min(int(variants), 4))
+    if critic is not None:
+        d["critic"] = bool(critic)
+    _save_settings(d)
+    return d
 
 
 def _save_settings(d: dict):
@@ -177,7 +190,7 @@ def profiles() -> list:
 def create(name: str) -> dict:
     name = (name or "").strip()[:60] or "My style"
     p = {"id": "s" + uuid.uuid4().hex[:10], "name": name, "created": time.time(), "notes": "", "examples": [],
-         "summary": {}}
+         "summary": {}, "feedback": [], "auto_learn": True}
     with _lock:
         _write(p)
         if not settings()["active"]:
@@ -196,6 +209,9 @@ def rename(pid: str, name: str) -> dict:
 def set_notes(pid: str, notes: str) -> dict:
     with _lock:
         p = load(pid) or _missing()
+        if str(notes or "")[:2000] == p.get("notes", ""):
+            return p
+        remember(p, "notes changed")
         p["notes"] = str(notes or "")[:2000]
         _write(p)
     return p
@@ -232,6 +248,7 @@ def add_example(pid: str, src: Path, name: str | None = None) -> dict:
             im.save(out)
         ex = {"id": eid, "file": out.name, "name": (name or src.name)[:120], "added": time.time(),
               "status": "waiting", "pixels": None, "vision": None, "error": ""}
+        remember(p, f"added {ex['name'][:40]}", group="add")
         p["examples"].append(ex)
         _write(p)
     return ex
@@ -240,9 +257,10 @@ def add_example(pid: str, src: Path, name: str | None = None) -> dict:
 def remove_example(pid: str, eid: str) -> dict:
     with _lock:
         p = load(pid) or _missing()
-        for e in [e for e in p["examples"] if e["id"] == eid]:
-            (_dir(pid) / "examples" / e["file"]).unlink(missing_ok=True)
-        p["examples"] = [e for e in p["examples"] if e["id"] != eid]
+        gone = [e for e in p["examples"] if e["id"] == eid]
+        if gone:
+            remember(p, f"removed {gone[0]['name'][:40]}")
+        p["examples"] = [e for e in p["examples"] if e["id"] != eid]  # the file stays, so Undo can bring it back
         p["summary"] = summarise(p)
         _write(p)
     return p
@@ -253,6 +271,95 @@ def example_path(pid: str, file: str) -> Path | None:
         return None
     f = _dir(pid) / "examples" / file
     return f if f.is_file() else None
+
+
+# ---------------------------------------------------------------- history (undo)
+
+HISTORY = 25
+
+
+def _hist_path(pid: str) -> Path:
+    return _dir(pid) / "history.json"
+
+
+def history(pid: str) -> list:
+    try:
+        return json.loads(_hist_path(pid).read_text())
+    except Exception:
+        return []
+
+
+def remember(p: dict, label: str, group: str = ""):
+    """Save the profile as it is before a change, so the change can be undone. Changes of the same group within a
+    minute (adding a batch of examples) make one step."""
+    h = history(p["id"])
+    now = time.time()
+    if group and h and h[-1].get("group") == group and now - h[-1]["time"] < 60:
+        h[-1]["label"] = (h[-1]["label"].split(" (+")[0] + f" (+{h[-1].get('n', 1)} more)")
+        h[-1]["n"] = h[-1].get("n", 1) + 1
+    else:
+        h.append({"time": now, "label": label, "group": group, "n": 1,
+                  "state": {k: p.get(k) for k in ("examples", "feedback", "notes", "summary")}})
+    _hist_path(p["id"]).write_text(json.dumps(h[-HISTORY:]))
+
+
+def undo(pid: str) -> dict:
+    with _lock:
+        p = load(pid) or _missing()
+        h = history(pid)
+        if not h:
+            raise ValueError("nothing to undo")
+        last = h.pop()
+        p.update(last["state"])
+        p["summary"] = summarise(p)
+        _write(p)
+        _hist_path(pid).write_text(json.dumps(h))
+    return p
+
+
+# ---------------------------------------------------------------- feedback (learning from what you choose)
+
+AUTO_SOURCES = ("download", "keep")
+WEIGHT = {"pick": 1.0, "rate": 1.0, "download": 0.6, "keep": 0.6, "pass": 0.5}
+
+
+def set_auto(pid: str, on: bool) -> dict:
+    with _lock:
+        p = load(pid) or _missing()
+        p["auto_learn"] = bool(on)
+        _write(p)
+    return p
+
+
+def feedback(pid: str, picture: Path, vote: int, source: str = "rate") -> dict | None:
+    """Learn from a result: vote +1 (liked, picked, kept) or -1 (disliked, passed over). Automatic signals
+    (downloads) only count when the style's auto-learn is on. The latest vote on a picture wins; vote 0 clears it."""
+    if not enabled():
+        return None
+    with _lock:
+        p = load(pid) or _missing()
+        if source in AUTO_SOURCES and not p.get("auto_learn", True):
+            return p
+        name = Path(picture).name
+        fb = [f for f in p.get("feedback", []) if f["file"] != name]
+        old = next((f for f in p.get("feedback", []) if f["file"] == name), None)
+        if old and source in AUTO_SOURCES and old["source"] not in AUTO_SOURCES:
+            return p  # a rating the user gave beats a download
+        if vote:
+            px = old["pixels"] if old else pixels(Path(picture))
+            fb.append({"file": name, "vote": 1 if vote > 0 else -1, "source": source, "time": time.time(), "pixels": px})
+        label = {1: "liked", -1: "disliked"}.get(1 if vote > 0 else -1 if vote < 0 else 0, "cleared rating on")
+        if source == "pick":
+            label = "picked"
+        elif source == "pass":
+            label = "passed over"
+        elif source in AUTO_SOURCES:
+            label = "downloaded"
+        remember(p, f"{label} a result", group="fb-" + source if source in ("pass",) else "")
+        p["feedback"] = fb[-200:]
+        p["summary"] = summarise(p)
+        _write(p)
+    return p
 
 
 # ---------------------------------------------------------------- analysis
@@ -416,35 +523,68 @@ def _word(v: float, lo: float, hi: float, words=("low", "medium", "high")) -> st
     return words[0] if v < lo else words[2] if v > hi else words[1]
 
 
+METRICS = ("brightness", "contrast", "saturation", "warmth", "detail")
+AVOID = {"brightness": ("too dark", "too bright"), "contrast": ("flat, low contrast", "harsh contrast"),
+         "saturation": ("washed-out colour", "oversaturated colour"), "warmth": ("too cold", "too warm"),
+         "detail": ("too empty", "too busy")}
+
+
 def summarise(p: dict) -> dict:
-    """What the examples have in common."""
-    ex = [e for e in p.get("examples", []) if e.get("pixels")]
-    if not ex:
+    """What the examples have in common, adjusted by what the user liked and disliked."""
+    items = [(e["pixels"], 1.0) for e in p.get("examples", []) if e.get("pixels")]
+    fb = [f for f in p.get("feedback", []) if f.get("pixels")]
+    liked = [f for f in fb if f["vote"] > 0]
+    disliked = [f for f in fb if f["vote"] < 0]
+    items += [(f["pixels"], 0.6 * WEIGHT.get(f["source"], 1.0)) for f in liked]
+    if not items:
         return {}
-    n = len(ex)
-    # palette: merge similar colours across examples, weighted by how much of each picture they cover
+    wsum = sum(w for _, w in items)
+    # palette: merge similar colours across pictures, weighted by how much of each picture they cover
     merged = []
-    for e in ex:
-        for c in e["pixels"]["palette"]:
+    for px, w in items:
+        for c in px["palette"]:
             for m in merged:
                 if _dist(m["hex"], c["hex"]) < 48:
-                    m["w"] += c["share"]
+                    m["w"] += c["share"] * w
                     break
             else:
-                merged.append({"hex": c["hex"], "w": c["share"]})
+                merged.append({"hex": c["hex"], "w": c["share"] * w})
     merged.sort(key=lambda m: -m["w"])
     palette = [m["hex"] for m in merged[:6]]
-    accent = max(palette, key=_sat) if palette else "#ffd400"
-    avg = lambda k: sum(e["pixels"][k] for e in ex) / n
-    most = lambda k: Counter(e["pixels"][k] for e in ex).most_common(1)[0][0]
-    out = {"examples": n, "palette": palette, "accent": accent, "dark": min(palette, key=_lum) if palette else "#000000",
+    avg = lambda k: sum(px[k] * w for px, w in items) / wsum
+
+    def most(k):
+        c = Counter()
+        for px, w in items:
+            c[px[k]] += w
+        return c.most_common(1)[0][0]
+    means = {k: round(avg(k), 3) for k in METRICS}
+    out = {"examples": len([e for e in p.get("examples", []) if e.get("pixels")]), "palette": palette,
+           "accent": max(palette, key=_sat) if palette else "#ffd400",
+           "dark": min(palette, key=_lum) if palette else "#000000",
            "light": max(palette, key=_lum) if palette else "#ffffff",
-           "brightness": _word(avg("brightness"), 0.35, 0.62, ("dark", "balanced", "bright")),
-           "contrast": _word(avg("contrast"), 0.38, 0.55), "saturation": _word(avg("saturation"), 0.3, 0.55,
+           "means": means,
+           "brightness": _word(means["brightness"], 0.35, 0.62, ("dark", "balanced", "bright")),
+           "contrast": _word(means["contrast"], 0.38, 0.55), "saturation": _word(means["saturation"], 0.3, 0.55,
                                                                                  ("muted", "moderate", "vivid")),
-           "warmth": _word(avg("warmth"), -0.04, 0.06, ("cool", "neutral", "warm")),
-           "detail": _word(avg("detail"), 0.35, 0.7, ("clean", "moderate", "busy")),
-           "subject_x": most("subject_x"), "calm_side": most("calm_side"), "shape": most("shape")}
+           "warmth": _word(means["warmth"], -0.04, 0.06, ("cool", "neutral", "warm")),
+           "detail": _word(means["detail"], 0.35, 0.7, ("clean", "moderate", "busy")),
+           "subject_x": most("subject_x"), "calm_side": most("calm_side"), "shape": most("shape"),
+           "liked": len(liked), "disliked": len(disliked)}
+    # what the disliked results did differently from the style: things to avoid
+    avoid = []
+    if disliked:
+        for k in METRICS:
+            d = sum(f["pixels"][k] for f in disliked) / len(disliked) - means[k]
+            scale = 0.12 if k != "warmth" else 0.05
+            if abs(d) > scale:
+                avoid.append(AVOID[k][1 if d > 0 else 0])
+        bad = Counter(c["hex"] for f in disliked for c in f["pixels"]["palette"][:3])
+        for hx, _ in bad.most_common(4):
+            if all(_dist(hx, q) > 70 for q in palette):
+                avoid.append(f"dominant {hx}")
+                break
+    out["avoid"] = avoid
     vis = [e["vision"] for e in p.get("examples", []) if e.get("vision")]
     if vis:
         kw = Counter(k for v in vis for k in v.get("keywords", []))
@@ -496,6 +636,10 @@ def describe_summary(s: dict) -> str:
         parts.append("effects: " + ", ".join(s["effects"]))
     if s.get("keywords"):
         parts.append("keywords: " + ", ".join(s["keywords"]))
+    if s.get("avoid"):
+        parts.append("avoid: " + ", ".join(s["avoid"]))
+    if s.get("liked") or s.get("disliked"):
+        parts.append(f"tuned by {s.get('liked', 0)} liked and {s.get('disliked', 0)} disliked result(s)")
     return "; ".join(parts) + "."
 
 
@@ -548,12 +692,89 @@ def prompt_words(p: dict) -> str:
     return ", ".join(w.strip() for w in words if w.strip() and not w.startswith(" "))
 
 
+def negative_words(p: dict) -> str:
+    s = p.get("summary") or {}
+    return ", ".join(a for a in s.get("avoid", []) if not a.startswith("dominant"))
+
+
+# ---------------------------------------------------------------- critic
+
+def score(p: dict, picture: Path) -> dict:
+    """How well a result matches the style, from its pixels: {'score': 0-100, 'issues': [...], 'fixes': [...]}."""
+    s = p.get("summary") or {}
+    if not s.get("palette"):
+        return {"score": 100, "issues": [], "fixes": []}
+    px = pixels(Path(picture))
+    issues, fixes, pen = [], [], 0.0
+    # colours: each of the style's main colours should appear somewhere in the result
+    got = [c["hex"] for c in px["palette"]]
+    misses = [c for c in s["palette"][:3] if min(_dist(c, g) for g in got) > 70]
+    if misses:
+        pen += 12 * len(misses)
+        issues.append("colours drift from the style's palette")
+        fixes.append("colour palette " + ", ".join(s["palette"][:4]))
+    means = s.get("means") or {}
+    tol = {"brightness": 0.15, "contrast": 0.15, "saturation": 0.15, "warmth": 0.06, "detail": 0.3}
+    fixes_for = {"brightness": ("brighter", "darker"), "contrast": ("more contrast", "softer contrast"),
+                 "saturation": ("more saturated colour", "more muted colour"), "warmth": ("warmer tones", "cooler tones"),
+                 "detail": ("more detail", "simpler, cleaner background")}  # (when too low, when too high)
+    for k in METRICS:
+        if k not in means:
+            continue
+        d = px[k] - means[k]
+        if abs(d) > tol[k]:
+            pen += min(20, 60 * (abs(d) - tol[k]) + 6)
+            fix = fixes_for[k][1 if d > 0 else 0]
+            issues.append(f"{k} off ({'too high' if d > 0 else 'too low'})")
+            fixes.append(fix)
+    if s.get("subject_x") in ("left", "right") and px["subject_x"] not in (s["subject_x"], "center"):
+        pen += 10
+        issues.append(f"subject on the {px['subject_x']}, the style puts it on the {s['subject_x']}")
+        fixes.append(f"main subject on the {s['subject_x']} third")
+    return {"score": max(0, round(100 - pen)), "issues": issues, "fixes": fixes, "pixels": px}
+
+
+CRITIC_ASK = """You are an art director checking whether a picture matches a saved style. The style:
+{brief}
+
+Look at the picture. Reply with JSON only: {{"score": 0-10, "fixes": ["short prompt phrases that would bring it
+closer to the style"]}}. Judge the look (colour, light, mood, composition, effects), not the subject."""
+
+
+def critique(p: dict, picture: Path, llm=None) -> dict:
+    """Pixel score, plus the vision model's opinion on Standard and Full."""
+    out = score(p, picture)
+    if settings()["tier"] in ("standard", "full") and llm is not None:
+        try:
+            from . import attachments
+            model = setup.recommended_vision_model()
+            raw = llm.generate("Does this match the style?", system=CRITIC_ASK.format(brief=brief(p)), model=model,
+                               images=[attachments.vision_image(Path(picture))], temperature=0.1)
+            m = re.search(r"\{.*\}", raw or "", re.S)
+            d = json.loads(m.group(0)) if m else {}
+            v = float(d.get("score"))
+            out["vision_score"] = max(0.0, min(v, 10.0))
+            out["score"] = round(0.5 * out["score"] + 5 * out["vision_score"])
+            out["fixes"] += [str(f)[:80] for f in d.get("fixes", []) if isinstance(f, str)][:4]
+        except Exception:
+            pass
+    out.pop("pixels", None)
+    return out
+
+
+PASS = 62  # below this, the critic asks for another try
+
+
 def status() -> dict:
     hw = hardware()
     st = settings()
     ps = profiles()
     for p in ps:
         p["busy"] = busy(p["id"])
+        p["history"] = [{"label": h["label"], "time": h["time"]} for h in history(p["id"])[-5:]][::-1]
+        fb = p.pop("feedback", None) or []
+        p["learned"] = {"liked": sum(1 for f in fb if f["vote"] > 0), "disliked": sum(1 for f in fb if f["vote"] < 0)}
+        p.setdefault("auto_learn", True)
     return {"settings": st, "hardware": hw, "tiers": [{"id": t, "info": TIER_INFO[t],
                                                        "allowed": TIERS.index(t) <= TIERS.index(hw["max"])}
                                                       for t in TIERS], "profiles": ps}

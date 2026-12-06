@@ -105,14 +105,17 @@ class ImageSolver:
             say("writing the image prompt" + (" as tags" if preset["style"] == "tags" else "")
                 + (f" in your “{style['name']}” style" if style else ""))
             p = self.write_prompt(question + ("\n\n" + taste.brief(style) if style else ""), preset["style"])
-            if style and not p["expanded"]:
-                p["prompt"] = p["prompt"] + ", " + taste.prompt_words(style)
+            if style and not p["expanded"]:  # no language model: the request itself plus the style's words
+                p["prompt"] = plain_prompt(question) + ", " + taste.prompt_words(style)
         else:  # an empty studio: the user writes the prompt there
             p = {"prompt": "", "negative": "", "shape": "square", "expanded": False}
         prompt = p["prompt"]
         if prompt and preset["prefix"] and not prompt.lower().startswith(preset["prefix"].split(",")[0].strip().lower()):
             prompt = preset["prefix"] + prompt
         negative = ", ".join(x for x in (p["negative"], preset["negative"]) if x)
+        if style:
+            from .. import taste
+            negative = ", ".join(x for x in (negative, taste.negative_words(style)) if x)
         sizes = sizes_for(preset)
         shape = shape_of(question) or p["shape"]
         w, h = sizes.get(shape, sizes["square"])
@@ -132,9 +135,10 @@ class ImageSolver:
                 "cfg": base.get("cfg") if same_model else preset["cfg"],
                 "sampler": base.get("sampler") if same_model else preset["sampler"],
                 "clip_skip": base.get("clip_skip") if same_model else preset["clip_skip"],
-                "seed": None, "batch": 1, "loras": base.get("loras", []) if same_model else [],
+                "seed": None, "batch": (__import__("oracle.taste", fromlist=["x"]).settings()["variants"] if style else 1), "loras": base.get("loras", []) if same_model else [],
                 "strength": strength, "init_image": init_image, "expanded": p["expanded"], "question": question,
-                "fix_faces": None, "upscale": 0, "style_profile": style["name"] if style else ""}
+                "fix_faces": None, "upscale": 0, "style_profile": style["name"] if style else "",
+                "style_id": style["id"] if style else ""}
 
     def paint(self, st: dict, on_status=None) -> Answer:
         """Paint from (possibly user-edited) studio settings."""
@@ -178,10 +182,11 @@ class ImageSolver:
         trace.append("Painted " + ", ".join(f"seed {x['seed']} in {x['seconds']} s" for x in images) + ".")
         studio = {k: v for k, v in st.items() if k not in ("init_image", "expanded")}
         studio.update(model=settings["model"], loras=settings["loras"], seed=images[0]["seed"])
-        return Answer(st["prompt"], f"image:{settings['model']}", 0.9, trace, format="image",
-                      meta={"kind": "image", "prompt": st["prompt"], "negative": st["negative"],
-                            "width": settings["width"], "height": settings["height"], "images": images,
-                            "settings": studio})
+        meta = {"kind": "image", "prompt": st["prompt"], "negative": st["negative"],
+                "width": settings["width"], "height": settings["height"], "images": images, "settings": studio}
+        if st.get("style_id"):
+            meta["style"] = {"id": st["style_id"], "name": st.get("style_profile", "")}
+        return Answer(st["prompt"], f"image:{settings['model']}", 0.9, trace, format="image", meta=meta)
 
     @staticmethod
     def finish(path, st, settings, say, trace) -> tuple:
@@ -220,7 +225,58 @@ class ImageSolver:
             st = self.plan(question, on_status, init_image, model_id, base)
         except Exception as e:
             return Answer(f"I couldn't paint that: {e}", "image", 0.0, [], meta={"kind": "unknown"})
-        return self.paint(st, on_status)
+        a = self.paint(st, on_status)
+        if st.get("style_id") and a.meta.get("images"):
+            a = self.critic(st, a, on_status)
+        return a
+
+    def critic(self, st: dict, a: Answer, on_status=None) -> Answer:
+        """Score the results against the learned style; if the best one misses, paint once more with the critic's
+        fixes and keep whichever matches better."""
+        from .. import taste
+        style = taste.load(st["style_id"])
+        if not style or not taste.settings()["critic"]:
+            return a
+        say = on_status or (lambda m: None)
+        say("checking the result against your style")
+        files = a.meta["images"]
+        verdicts = []
+        for img in files:
+            try:
+                v = taste.critique(style, imagegen.images_dir() / img["file"], self.llm)
+            except Exception:
+                continue
+            img["style_score"] = v["score"]
+            verdicts.append((v["score"], img, v))
+        if not verdicts:
+            return a
+        verdicts.sort(key=lambda x: -x[0])
+        best, _, v = verdicts[0]
+        if best >= taste.PASS or not v["fixes"]:
+            a.reasoning.append(f"Style check: {best}/100 against “{style['name']}”"
+                               + (" (best of the variants)." if len(files) > 1 else "."))
+            return a
+        say("the critic asked for another try")
+        retry = dict(st, prompt=st["prompt"] + ", " + ", ".join(dict.fromkeys(v["fixes"]))[:400], seed=None, batch=1)
+        b = self.paint(retry, on_status)
+        if not b.meta.get("images"):
+            a.reasoning.append(f"Style check: {best}/100; another try failed, so kept the first.")
+            return a
+        try:
+            v2 = taste.critique(style, imagegen.images_dir() / b.meta["images"][0]["file"], self.llm)
+        except Exception:
+            v2 = {"score": 0}
+        b.meta["images"][0]["style_score"] = v2["score"]
+        note = (f"Style check: the first try scored {best}/100 against “{style['name']}” ("
+                + "; ".join(v["issues"][:3]) + f"), so ORACLE painted again with: {', '.join(v['fixes'][:5])}. "
+                f"The new one scored {v2['score']}/100")
+        if v2["score"] > best:
+            b.meta["images"] += [x for x in files]  # the better one first, the others still there to pick from
+            b.reasoning = a.reasoning + b.reasoning[-1:] + [note + ", so it's shown first."]
+            return b
+        a.meta["images"] = [x[1] for x in verdicts] + b.meta["images"]
+        a.reasoning.append(note + ", so the first stays first.")
+        return a
 
 
 # ---------------------------------------------------------------- editing existing photos
