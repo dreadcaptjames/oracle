@@ -51,7 +51,7 @@ job = json.load(open(sys.argv[1], encoding="utf-8"))
 def say(msg): print("ORACLE " + msg, flush=True)
 say("loading the song model")
 from acestep.pipeline_ace_step import ACEStepPipeline
-kw = dict(checkpoint_dir=job["checkpoints"], dtype="bfloat16" if job["gpu"] in ("nvidia", "amd") else "float32",
+kw = dict(checkpoint_dir=job["checkpoints"], dtype=job.get("dtype") or ("bfloat16" if job["gpu"] in ("nvidia", "amd") else "float32"),
           torch_compile=False, cpu_offload=job.get("vram_mb", 0) < 16000 and job["gpu"] != "apple", overlapped_decode=True)
 sig = inspect.signature(ACEStepPipeline.__init__).parameters
 pipe = ACEStepPipeline(**{k: v for k, v in kw.items() if k in sig})
@@ -203,7 +203,85 @@ def repair(progress=None):
         args += ["--index-url", e["torch_index_amd"]]
     _pip(py, args, progress, "repairing the song engine: reinstalling matching PyTorch packages")
     (env_dir() / "installed.json").unlink(missing_ok=True)
+    (env_dir() / "gpu.json").unlink(missing_ok=True)
     ensure_packages(progress)
+
+
+PROBE = r'''
+import json, sys
+out = {}
+try:
+    import torch
+    out.update(torch=torch.__version__, hip=getattr(torch.version, "hip", None), cuda=torch.version.cuda,
+               arches=(torch.cuda.get_arch_list() if torch.cuda.is_available() else []),
+               devices=[dict(name=torch.cuda.get_device_name(i),
+                             arch=getattr(torch.cuda.get_device_properties(i), "gcnArchName", ""))
+                        for i in range(torch.cuda.device_count())])
+    def test(dtype):
+        x = torch.randn(256, 256, device="cuda", dtype=dtype)
+        y = torch.nn.functional.softmax(x @ x, dim=-1)
+        c = torch.nn.functional.conv1d(x[None, :8], torch.randn(8, 8, 3, device="cuda", dtype=dtype), padding=1)
+        torch.cuda.synchronize()
+        return float(y.float().sum()) + float(c.float().sum())
+    for name, dt in (("float32", torch.float32), ("bfloat16", torch.bfloat16), ("float16", torch.float16)):
+        try:
+            test(dt); out[name] = "ok"
+        except Exception as e:
+            out[name] = str(e).splitlines()[0][:160]
+except Exception as e:
+    out["error"] = str(e).splitlines()[0][:300]
+print("PROBE " + json.dumps(out))
+'''
+
+
+def _probe(py: Path, env: dict) -> dict:
+    kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+    script = env_dir() / "oracle_probe.py"
+    script.write_text(PROBE, encoding="utf-8")
+    try:
+        r = subprocess.run([str(py), str(script)], capture_output=True, text=True, timeout=240, env=env, **kw)
+        line = [x for x in (r.stdout or "").splitlines() if x.startswith("PROBE ")]
+        return json.loads(line[-1][6:]) if line else {"error": ((r.stderr or "").strip().splitlines() or ["no output"])[-1][:300]}
+    except Exception as e:
+        return {"error": str(e)[:300]}
+
+
+def gpu_setup(progress=None, force: bool = False) -> dict:
+    """Find GPU settings that really run on this computer (which AMD GPU, which chip family, which number
+    format), test each, and remember the first that works. Returns {"env": {...}, "dtype": ..., "report": ...}."""
+    saved = env_dir() / "gpu.json"
+    if saved.exists() and not force:
+        try:
+            return json.loads(saved.read_text())
+        except Exception:
+            pass
+    py = ensure_python(progress)
+    g = imagegen.gpu() or {}
+    base = {}
+    if g.get("vendor") == "amd":
+        from .enhance import amd_env
+        base = amd_env()
+    cands = [base]
+    if g.get("vendor") == "amd":
+        for i in range(4):
+            cands.append(dict(base, HIP_VISIBLE_DEVICES=str(i)))
+        for ov in ("11.0.0", "10.3.0"):
+            cands.append(dict(base, HSA_OVERRIDE_GFX_VERSION=ov))
+    seen, tried = [], []
+    for c in cands:
+        if c in seen:
+            continue
+        seen.append(c)
+        setup._say(progress, "testing the graphics card for the song engine" + (f" ({', '.join(f'{k}={v}' for k, v in c.items())})" if c else ""))
+        r = _probe(py, dict(os.environ, **c))
+        tried.append({"env": c, **r})
+        if r.get("float32") == "ok":
+            dtype = "bfloat16" if r.get("bfloat16") == "ok" else "float16" if r.get("float16") == "ok" else "float32"
+            out = {"env": c, "dtype": dtype, "report": r}
+            saved.write_text(json.dumps(out))
+            return out
+    raise ImageError("the song engine can't run on this graphics card. What was tried: " +
+                     json.dumps(tried)[:1500])
 
 
 def generate(tags: str, lyrics: str, duration: float = 90, seed: int | None = None, progress=None,
@@ -212,6 +290,14 @@ def generate(tags: str, lyrics: str, duration: float = 90, seed: int | None = No
     try:
         return _generate(tags, lyrics, duration, seed, progress, steps)
     except ImageError as err:
+        if re.search(r"invalid device function|no kernel image|hipErrorNoBinaryForGpu|HIP error", str(err), re.I):
+            setup._say(progress, "the graphics card settings didn't work: testing what does (one time)")
+            cfg = gpu_setup(progress, force=True)
+            try:
+                return _generate(tags, lyrics, duration, seed, progress, steps)
+            except ImageError as err2:  # say what the test found, so the next fix isn't a guess
+                raise ImageError(f"{err2} || GPU test passed with {cfg.get('env') or 'default settings'} "
+                                 f"({cfg.get('dtype')}): {json.dumps(cfg.get('report'))[:900]}")
         if not _BROKEN.search(str(err)):
             raise
         setup._say(progress, "the song engine's packages don't match: repairing them (one time)")
@@ -240,6 +326,15 @@ def _generate(tags, lyrics, duration=90, seed=None, progress=None, steps=None) -
     if job["gpu"] == "amd":  # the right AMD GPU, and the nearest chip family ROCm has kernels for
         from .enhance import amd_env
         env.update(amd_env())
+        saved = env_dir() / "gpu.json"  # settings a test showed really work here
+        if saved.exists():
+            try:
+                cfg = json.loads(saved.read_text())
+                env.update(cfg.get("env") or {})
+                job["dtype"] = cfg.get("dtype")
+                (work / "job.json").write_text(json.dumps(job), encoding="utf-8")
+            except Exception:
+                pass
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     setup._say(progress, "starting the song engine")
     t0 = time.time()

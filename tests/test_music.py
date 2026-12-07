@@ -218,3 +218,35 @@ def test_song_engine_repairs_mismatched_packages_once(monkeypatch):
     monkeypatch.setattr(songgen, "repair", lambda progress=None: calls.append("repair"))
     assert songgen.generate("pop", "[verse]\nhi") == {"ok": True}
     assert calls == ["gen", "repair", "gen"]
+
+
+def test_gpu_setup_tries_settings_until_one_runs(monkeypatch, tmp_path):
+    from oracle import songgen, imagegen, enhance
+    monkeypatch.setattr(songgen, "env_dir", lambda: tmp_path)
+    monkeypatch.setattr(songgen, "ensure_python", lambda progress=None: tmp_path / "py")
+    monkeypatch.setattr(imagegen, "gpu", lambda: {"vendor": "amd", "vram_mb": 24000})
+    monkeypatch.setattr(enhance, "amd_env", lambda: {})
+    tried = []
+
+    def probe(py, env):
+        tried.append(env.get("HIP_VISIBLE_DEVICES"))
+        ok = env.get("HIP_VISIBLE_DEVICES") == "1"
+        return {"float32": "ok" if ok else "HIP error: invalid device function", "bfloat16": "nope", "float16": "ok"}
+    monkeypatch.setattr(songgen, "_probe", probe)
+    cfg = songgen.gpu_setup(force=True)
+    assert cfg["env"] == {"HIP_VISIBLE_DEVICES": "1"} and cfg["dtype"] == "float16"
+    assert tried[:3] == [None, "0", "1"] and (tmp_path / "gpu.json").exists()
+
+
+def test_device_error_triggers_gpu_test_and_retry(monkeypatch):
+    from oracle import songgen
+    calls = []
+
+    def gen(*a):
+        calls.append("gen")
+        if len(calls) == 1:
+            raise songgen.ImageError("the song engine failed: HIP error: invalid device function")
+        return {"ok": True}
+    monkeypatch.setattr(songgen, "_generate", gen)
+    monkeypatch.setattr(songgen, "gpu_setup", lambda progress=None, force=False: calls.append("probe") or {"env": {}})
+    assert songgen.generate("pop", "[verse]\nhi") == {"ok": True} and calls == ["gen", "probe", "gen"]
