@@ -237,6 +237,9 @@ def _generate(tags, lyrics, duration=90, seed=None, progress=None, steps=None) -
     (work / "job.json").write_text(json.dumps(job), encoding="utf-8")
     env = dict(os.environ, PYTHONUNBUFFERED="1", HF_HUB_DISABLE_TELEMETRY="1",
                HF_HOME=str(env_dir() / "hf"), TQDM_MININTERVAL="1", **devices.env("music"))
+    if job["gpu"] == "amd":  # the right AMD GPU, and the nearest chip family ROCm has kernels for
+        from .enhance import amd_env
+        env.update(amd_env())
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     setup._say(progress, "starting the song engine")
     t0 = time.time()
@@ -268,6 +271,10 @@ def _generate(tags, lyrics, duration=90, seed=None, progress=None, steps=None) -
     jobs.check()
     if p.returncode != 0:
         hint = " ".join(tail[-4:])
+        if re.search(r"invalid device function|no kernel image", hint, re.I):
+            hint = ("PyTorch has no code for this graphics chip. You can set the chip family yourself with the "
+                    "HSA_OVERRIDE_GFX_VERSION environment variable, or switch music to the processor in "
+                    "Settings → Processing (slow). " + hint)
         if re.search(r"out of memory|CUDA error|cudaMalloc", hint, re.I):
             hint = "the GPU ran out of memory; try a shorter song or close other GPU apps. " + hint
         shutil.rmtree(work, ignore_errors=True)

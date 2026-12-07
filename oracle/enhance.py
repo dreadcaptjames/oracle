@@ -133,24 +133,40 @@ say("done")
 
 
 def amd_env(root: str = "/sys/class/kfd/kfd/topology/nodes") -> dict:
-    """ROCm on Linux only ships kernels for some AMD chips. Consumer Radeons run fine when told the
-    nearest supported family (RX 6000: 10.3.0, RX 7000 and newer RDNA3: 11.0.0), unless the user set it."""
-    if not sys.platform.startswith("linux") or os.environ.get("HSA_OVERRIDE_GFX_VERSION"):
+    """ROCm on Linux only ships kernels for some AMD chips, and a processor with its own graphics adds a second
+    AMD GPU that PyTorch may pick first. Both end in "HIP error: invalid device function". So: use only the
+    biggest AMD GPU, and tell ROCm the nearest supported family for consumer Radeons (RX 6000: 10.3.0,
+    RX 7000 / RDNA3: 11.0.0, RX 9000 / RDNA4: 12.0.1). Anything the user set themselves wins."""
+    if not sys.platform.startswith("linux"):
         return {}
-    best = 0
-    for props in Path(root).glob("*/properties"):
+    gpus = []
+    for props in sorted(Path(root).glob("*/properties"), key=lambda p: int(p.parent.name) if p.parent.name.isdigit() else 0):
+        vals = {}
         try:
             for line in props.read_text().splitlines():
-                if line.startswith("gfx_target_version"):
-                    best = max(best, int(line.split()[1]))
-        except (OSError, ValueError, IndexError):
-            pass
-    major, minor = best // 10000, best // 100 % 100
-    if major == 10 and minor == 3:
-        return {"HSA_OVERRIDE_GFX_VERSION": "10.3.0"}
-    if major == 11:
-        return {"HSA_OVERRIDE_GFX_VERSION": "11.0.0"}
-    return {}
+                k, _, v = line.partition(" ")
+                if v.strip().lstrip("-").isdigit():
+                    vals[k] = int(v)
+        except OSError:
+            continue
+        if vals.get("gfx_target_version", 0) > 0:  # CPU nodes have 0
+            gpus.append(vals)
+    if not gpus:
+        return {}
+    pick = max(range(len(gpus)), key=lambda i: (gpus[i].get("simd_count", 0), gpus[i].get("gfx_target_version", 0)))
+    out = {}
+    if len(gpus) > 1 and not (os.environ.get("HIP_VISIBLE_DEVICES") or os.environ.get("ROCR_VISIBLE_DEVICES")):
+        out["HIP_VISIBLE_DEVICES"] = str(pick)
+    v = gpus[pick]["gfx_target_version"]
+    major, minor, step = v // 10000, v // 100 % 100, v % 100
+    if not os.environ.get("HSA_OVERRIDE_GFX_VERSION"):
+        if major == 10 and minor == 3 and step != 0:
+            out["HSA_OVERRIDE_GFX_VERSION"] = "10.3.0"
+        elif major == 11 and (minor, step) not in ((0, 0), (0, 1)):
+            out["HSA_OVERRIDE_GFX_VERSION"] = "11.0.0"
+        elif major == 12 and (minor, step) not in ((0, 0), (0, 1)):
+            out["HSA_OVERRIDE_GFX_VERSION"] = "12.0.1"
+    return out
 
 
 def _run_worker(script_text: str, name: str, job: dict, progress, verb: str, extra_env: dict | None = None):
