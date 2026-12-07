@@ -187,9 +187,39 @@ def status() -> dict:
             "engine": engine()["name"], "gpu": imagegen.gpu()}
 
 
+_BROKEN = re.compile(r"torchvision::\w+ does not exist|undefined symbol|Failed to import transformers|"
+                     r"No module named '(torch\w*|transformers|diffusers|acestep)'|DLL load failed|"
+                     r"partially initialized module 'torch", re.I)
+
+
+def repair(progress=None):
+    """Mismatched PyTorch packages: reinstall the pinned set over whatever is there."""
+    py = ensure_python(progress)
+    e, g = engine(), imagegen.gpu()
+    args = ["--force-reinstall", "--no-deps"] + list(e["torch"])
+    if g["vendor"] == "nvidia" and sys.platform != "darwin":
+        args += ["--index-url", e["torch_index_nvidia"]]
+    elif g["vendor"] == "amd" and sys.platform.startswith("linux"):
+        args += ["--index-url", e["torch_index_amd"]]
+    _pip(py, args, progress, "repairing the song engine: reinstalling matching PyTorch packages")
+    (env_dir() / "installed.json").unlink(missing_ok=True)
+    ensure_packages(progress)
+
+
 def generate(tags: str, lyrics: str, duration: float = 90, seed: int | None = None, progress=None,
              steps: int | None = None) -> dict:
     """Render a song. lyrics may be '[instrumental]'. Returns music.compose-like info."""
+    try:
+        return _generate(tags, lyrics, duration, seed, progress, steps)
+    except ImageError as err:
+        if not _BROKEN.search(str(err)):
+            raise
+        setup._say(progress, "the song engine's packages don't match: repairing them (one time)")
+        repair(progress)
+        return _generate(tags, lyrics, duration, seed, progress, steps)
+
+
+def _generate(tags, lyrics, duration=90, seed=None, progress=None, steps=None) -> dict:
     py = ensure_packages(progress)
     from . import devices
     e = engine()

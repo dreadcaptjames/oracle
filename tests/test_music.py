@@ -203,3 +203,18 @@ def test_from_lyrics_records_a_song_and_never_falls_back_to_midi(monkeypatch):
     monkeypatch.setattr(music_solver.songgen, "generate", boom)
     a = music_solver.MusicSolver(LLM()).from_lyrics(LYRICS)
     assert a.meta["kind"] == "unknown" and "no GPU" in a.answer
+
+
+def test_song_engine_repairs_mismatched_packages_once(monkeypatch):
+    from oracle import songgen
+    calls = []
+
+    def gen(*a):
+        calls.append("gen")
+        if len(calls) == 1:
+            raise songgen.ImageError("the song engine failed: operator torchvision::nms does not exist")
+        return {"ok": True}
+    monkeypatch.setattr(songgen, "_generate", gen)
+    monkeypatch.setattr(songgen, "repair", lambda progress=None: calls.append("repair"))
+    assert songgen.generate("pop", "[verse]\nhi") == {"ok": True}
+    assert calls == ["gen", "repair", "gen"]
