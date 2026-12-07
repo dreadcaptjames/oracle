@@ -128,7 +128,7 @@ class MusicSolver:
         meta = {"kind": "song", "title": name, "tags": brief["tags"], "lyrics": sung, "duration_asked": dur,
                 "files": ["mp3", "wav"], "audio": {"base": r["base"], "duration": r["duration"], "peaks": r["peaks"]},
                 "mode": "song", "quality": quality}
-        return Answer(name, f"music:{songgen.engine()['name']}", 0.9, trace, format="audio", meta=meta)
+        return Answer(name, f"music:{songgen.engine_name()}", 0.9, trace, format="audio", meta=meta)
 
     def solve(self, question, on_status=None, mode=None, tags=None, lyrics=None, duration=None, title=None) -> Answer:
         say = on_status or (lambda m: None)
@@ -166,11 +166,11 @@ class MusicSolver:
                     if a.meta.get("kind") == "unknown":  # both failed: say why the song engine failed first
                         raise Exception(f"{err} (and the composer fallback also failed: "
                                         f"{a.answer.replace('I couldn' + chr(39) + 't make that music: ', '')})")
-                    a.reasoning = [f"The song engine ({songgen.engine()['name']}) failed: {str(err)[:400]}",
+                    a.reasoning = [f"The song engine ({songgen.engine_name()}) failed: {str(err)[:400]}",
                                    "So ORACLE's composer made an instrumental instead (no vocals)."] + a.reasoning
                     return a
                 r["title"] = title or brief.get("title") or (re.sub(r"\s+", " ", question).strip()[:60])
-                trace = [f"Sung and played by {songgen.engine()['name']} on your GPU"]
+                trace = [f"Sung and played by {songgen.engine_name()}"]
                 if not brief and not tags and lyrics == "[instrumental]" and not instrumental:
                     trace.append("No language model was available to write lyrics, so this one is instrumental.")
                 trace += [
@@ -182,5 +182,5 @@ class MusicSolver:
             return Answer(f"I couldn't make that music: {e}", "music", 0.0, [], meta={"kind": "unknown"})
         meta["audio"] = {"base": r["base"], "duration": r["duration"], "peaks": r["peaks"]}
         meta["mode"] = mode
-        return Answer(meta["title"], f"music:{'composer' if mode == 'compose' else songgen.engine()['name']}", 0.9,
+        return Answer(meta["title"], f"music:{'composer' if mode == 'compose' else songgen.engine_name()}", 0.9,
                       trace, format="audio", meta=meta)

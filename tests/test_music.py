@@ -206,6 +206,7 @@ def test_from_lyrics_records_a_song_and_never_falls_back_to_midi(monkeypatch):
 
 
 def test_song_engine_repairs_mismatched_packages_once(monkeypatch):
+    monkeypatch.setenv("ORACLE_SONG_ENGINE", "torch")
     from oracle import songgen
     calls = []
 
@@ -252,6 +253,7 @@ def test_gpu_report_is_readable(monkeypatch):
 
 
 def test_device_error_triggers_gpu_test_and_retry(monkeypatch):
+    monkeypatch.setenv("ORACLE_SONG_ENGINE", "torch")
     from oracle import songgen
     calls = []
 
@@ -314,3 +316,44 @@ def test_amd_moves_to_newest_rocm_pytorch_when_nothing_runs(monkeypatch, tmp_pat
     e = songgen.engine()
     assert e["torch_index_amd"].endswith("rocm7.1") and e["torch"] == ["torch==2.10.0"] and e["rocm_upgraded"] == "rocm7.1"
     assert songgen._upgrade_rocm() is False  # only once
+
+
+def test_cpp_song_engine_runs_lm_then_synth(monkeypatch, tmp_path):
+    from oracle import songcpp, songgen, music, imagegen
+    monkeypatch.setattr(music, "music_dir", lambda: tmp_path)
+    monkeypatch.setattr(songcpp, "home", lambda: tmp_path / "eng")
+    (tmp_path / "eng").mkdir()
+    monkeypatch.setattr(songcpp, "ensure_programs", lambda progress=None: tmp_path / "eng" / "bin")
+    monkeypatch.setattr(songcpp, "ensure_models", lambda progress=None: tmp_path / "eng" / "models")
+    monkeypatch.setattr(imagegen, "free_gpu_memory", lambda: None)
+    monkeypatch.setattr(music, "to_mp3", lambda wav, mp3: mp3.write_bytes(b"x"))
+    monkeypatch.setattr(music, "peaks", lambda wav: [0.1])
+    import wave
+    calls = []
+
+    def run(args, cwd, progress, phase):
+        calls.append(Path(args[0]).name)
+        if "ace-lm" in args[0]:
+            req = json.loads((cwd / "request.json").read_text())
+            assert req["lyrics"].startswith("[verse]") and req["caption"] == "sea shanty" and req["duration"] == 95
+            assert "inference_steps" not in req  # 60 is for the old engine
+            (cwd / "request0.json").write_text(json.dumps(req))
+        else:
+            with wave.open(str(cwd / "request00.wav"), "wb") as w:
+                w.setnchannels(2); w.setsampwidth(2); w.setframerate(44100); w.writeframes(b"\0" * 44100 * 4)
+        return []
+    monkeypatch.setattr(songcpp, "_run", run)
+    monkeypatch.setattr(songcpp.subprocess, "run", lambda a, **k: __import__("shutil").copy(a[a.index("-i") + 1], a[-1]))
+    r = songcpp.generate("sea shanty", "[verse]\nheave away", 95, seed=7, steps=60)
+    assert calls == ["ace-lm", "ace-synth"] and r["duration"] == 1.0 and r["seed"] == 7
+    assert not any(p.name.startswith("work-") for p in tmp_path.iterdir())  # cleaned up
+
+
+def test_song_engine_prefers_cpp(monkeypatch):
+    from oracle import songcpp, songgen
+    monkeypatch.delenv("ORACLE_SONG_ENGINE", raising=False)
+    monkeypatch.setattr(songcpp, "available", lambda: True)
+    monkeypatch.setattr(songcpp, "generate", lambda *a, **k: {"engine": "cpp"})
+    monkeypatch.setattr(songgen, "_generate", lambda *a, **k: {"engine": "torch"})
+    assert songgen.generate("pop", "[verse]\nhi") == {"engine": "cpp"}
+    assert songgen.engine_name() == "ACE-Step 1.5"
