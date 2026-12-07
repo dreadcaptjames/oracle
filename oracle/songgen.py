@@ -263,25 +263,70 @@ def gpu_setup(progress=None, force: bool = False) -> dict:
         base = amd_env()
     cands = [base]
     if g.get("vendor") == "amd":
-        for i in range(4):
+        # settings from the rest of the system (a global HSA_OVERRIDE_GFX_VERSION, a system ROCm on the
+        # library path) can make PyTorch's own ROCm load the wrong code: None removes a variable
+        clean = {k: None for k in _ROCM_VARS}
+        cands += [clean]
+        # ROCR_VISIBLE_DEVICES hides the other GPU (e.g. the processor's own graphics) from the whole runtime,
+        # not just from PyTorch as HIP_VISIBLE_DEVICES does
+        for i in range(2):
+            cands += [dict(clean, ROCR_VISIBLE_DEVICES=str(i)),
+                      dict(clean, ROCR_VISIBLE_DEVICES=str(i), HSA_OVERRIDE_GFX_VERSION="11.0.0")]
+        cands += [dict(clean, HSA_OVERRIDE_GFX_VERSION="11.0.0")]
+        for i in range(2):
             cands.append(dict(base, HIP_VISIBLE_DEVICES=str(i)))
-        for ov in ("11.0.0", "10.3.0"):
-            cands.append(dict(base, HSA_OVERRIDE_GFX_VERSION=ov))
     seen, tried = [], []
     for c in cands:
         if c in seen:
             continue
         seen.append(c)
-        setup._say(progress, "testing the graphics card for the song engine" + (f" ({', '.join(f'{k}={v}' for k, v in c.items())})" if c else ""))
-        r = _probe(py, dict(os.environ, **c))
-        tried.append({"env": c, **r})
+        shown = {k: v for k, v in c.items() if v is not None}
+        setup._say(progress, "testing the graphics card for the song engine" +
+                   (f" ({', '.join(f'{k}={v}' for k, v in shown.items())})" if shown else ""))
+        r = _probe(py, apply_env(dict(os.environ), c))
+        tried.append({"env": shown, "clean": any(v is None for v in c.values()), **r})
         if r.get("float32") == "ok":
             dtype = "bfloat16" if r.get("bfloat16") == "ok" else "float16" if r.get("float16") == "ok" else "float32"
             out = {"env": c, "dtype": dtype, "report": r}
             saved.write_text(json.dumps(out))
             return out
-    raise ImageError("the song engine can't run on this graphics card. What was tried: " +
-                     json.dumps(tried)[:1500])
+    raise ImageError("the song engine can't run on this graphics card. " + _gpu_report(tried))
+
+
+_ROCM_VARS = ("HSA_OVERRIDE_GFX_VERSION", "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES",
+              "GPU_DEVICE_ORDINAL", "LD_LIBRARY_PATH", "LD_PRELOAD", "ROCM_PATH", "ROCM_HOME", "HIP_PATH",
+              "HSA_PATH", "HIP_PLATFORM", "PYTORCH_ROCM_ARCH")
+
+
+def apply_env(env: dict, changes: dict) -> dict:
+    for k, v in (changes or {}).items():
+        if v is None:
+            env.pop(k, None)
+        else:
+            env[k] = str(v)
+    return env
+
+
+def _gpu_report(tried: list) -> str:
+    """A short, readable account of the GPU test, with what in this system could interfere."""
+    first = next((t for t in tried if t.get("torch")), tried[0] if tried else {})
+    sysinfo = {k: os.environ[k] for k in _ROCM_VARS if os.environ.get(k)}
+    rocm = ""
+    for f in ("/opt/rocm/.info/version", "/opt/rocm/.info/version-dev"):
+        try:
+            rocm = Path(f).read_text().strip(); break
+        except OSError:
+            pass
+    lines = [f"PyTorch {first.get('torch')} (HIP {first.get('hip')}), built for: {', '.join(first.get('arches') or []) or '?'}.",
+             "System: kernel " + (os.uname().release if hasattr(os, "uname") else "?") +
+             (f", system ROCm {rocm}" if rocm else ", no system ROCm in /opt/rocm") +
+             (f", inherited settings {sysinfo}" if sysinfo else ", no ROCm settings inherited") + "."]
+    for t in tried:
+        devs = ", ".join(f"{d.get('name')} ({d.get('arch')})" for d in t.get("devices") or []) or "no GPU"
+        what = ", ".join(f"{k}={v}" for k, v in t["env"].items()) or "automatic"
+        lines.append(f"• {what}{' (system settings removed)' if t.get('clean') else ''}: {devs} → "
+                     f"{t.get('float32') or t.get('error')}")
+    return "\n".join(lines)[:2500]
 
 
 def generate(tags: str, lyrics: str, duration: float = 90, seed: int | None = None, progress=None,
@@ -330,7 +375,7 @@ def _generate(tags, lyrics, duration=90, seed=None, progress=None, steps=None) -
         if saved.exists():
             try:
                 cfg = json.loads(saved.read_text())
-                env.update(cfg.get("env") or {})
+                apply_env(env, cfg.get("env") or {})
                 job["dtype"] = cfg.get("dtype")
                 (work / "job.json").write_text(json.dumps(job), encoding="utf-8")
             except Exception:

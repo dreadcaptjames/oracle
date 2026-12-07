@@ -228,14 +228,26 @@ def test_gpu_setup_tries_settings_until_one_runs(monkeypatch, tmp_path):
     monkeypatch.setattr(enhance, "amd_env", lambda: {})
     tried = []
 
+    monkeypatch.setenv("HSA_OVERRIDE_GFX_VERSION", "10.3.0")  # a stray global setting
+
     def probe(py, env):
-        tried.append(env.get("HIP_VISIBLE_DEVICES"))
-        ok = env.get("HIP_VISIBLE_DEVICES") == "1"
+        tried.append((env.get("ROCR_VISIBLE_DEVICES"), env.get("HSA_OVERRIDE_GFX_VERSION")))
+        ok = env.get("ROCR_VISIBLE_DEVICES") == "0" and "HSA_OVERRIDE_GFX_VERSION" not in env
         return {"float32": "ok" if ok else "HIP error: invalid device function", "bfloat16": "nope", "float16": "ok"}
     monkeypatch.setattr(songgen, "_probe", probe)
     cfg = songgen.gpu_setup(force=True)
-    assert cfg["env"] == {"HIP_VISIBLE_DEVICES": "1"} and cfg["dtype"] == "float16"
-    assert tried[:3] == [None, "0", "1"] and (tmp_path / "gpu.json").exists()
+    assert cfg["env"]["ROCR_VISIBLE_DEVICES"] == "0" and cfg["env"]["HSA_OVERRIDE_GFX_VERSION"] is None
+    assert cfg["dtype"] == "float16" and tried[:3] == [(None, "10.3.0"), (None, None), ("0", None)]
+    env = songgen.apply_env({"HSA_OVERRIDE_GFX_VERSION": "10.3.0", "PATH": "x"}, cfg["env"])
+    assert env == {"PATH": "x", "ROCR_VISIBLE_DEVICES": "0"}
+
+
+def test_gpu_report_is_readable(monkeypatch):
+    from oracle import songgen
+    r = songgen._gpu_report([{"env": {"ROCR_VISIBLE_DEVICES": "0"}, "clean": True, "torch": "2.8.0+rocm6.4", "hip": "6.4",
+                              "arches": ["gfx1100"], "devices": [{"name": "AMD Radeon RX 7900 XTX", "arch": "gfx1100"}],
+                              "float32": "HIP error: invalid device function"}])
+    assert "PyTorch 2.8.0+rocm6.4" in r and "RX 7900 XTX (gfx1100)" in r and "system settings removed" in r
 
 
 def test_device_error_triggers_gpu_test_and_retry(monkeypatch):
