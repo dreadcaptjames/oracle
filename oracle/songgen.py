@@ -34,7 +34,9 @@ ENGINE = {
     "python_releases": "https://api.github.com/repos/astral-sh/python-build-standalone/releases/latest",
     "python_version": "3.11",
     # torchaudio 2.9+ moved saving audio to torchcodec, which ACE-Step doesn't install: stay on 2.8
-    "torch": ["torch==2.8.*", "torchaudio==2.8.*"],
+    # torchvision must be the build made for the same PyTorch, or loading the model fails with
+    # "operator torchvision::nms does not exist": 0.23 goes with 2.8
+    "torch": ["torch==2.8.*", "torchaudio==2.8.*", "torchvision==0.23.*"],
     "torch_index_nvidia": "https://download.pytorch.org/whl/cu126",
     "torch_index_amd": "https://download.pytorch.org/whl/rocm6.4",
     "packages": ["https://github.com/ace-step/ACE-Step/archive/refs/heads/main.zip"],
