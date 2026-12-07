@@ -296,7 +296,58 @@ def gpu_setup(progress=None, force: bool = False) -> dict:
             out = {"env": c, "dtype": dtype, "report": r}
             saved.write_text(json.dumps(out))
             return out
+    if g.get("vendor") == "amd" and sys.platform.startswith("linux") and _upgrade_rocm(progress):
+        return gpu_setup(progress, force=True)  # same tests on the newer PyTorch
     raise ImageError("the song engine can't run on this graphics card. " + _gpu_report(tried))
+
+
+def _ver(tag: str) -> tuple:
+    return tuple(int(x) for x in re.findall(r"\d+", tag))
+
+
+def rocm_indexes() -> list:
+    """PyTorch's ROCm builds that exist right now, newest first (read from PyTorch's download index)."""
+    req = urllib.request.Request("https://download.pytorch.org/whl/", headers={"User-Agent": "oracle-engine"})
+    html = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
+    tags = set(re.findall(r'(rocm\d+(?:\.\d+)*)/', html))
+    return sorted(tags, key=_ver, reverse=True)
+
+
+def _upgrade_rocm(progress=None) -> bool:
+    """PyTorch's bundled ROCm can be too old for a new Linux kernel's GPU driver: then nothing runs, on any
+    setting. Move the song engine to PyTorch's newest ROCm build (once). Returns True if it changed."""
+    over = music.music_dir() / "song-engine.json"
+    cur = json.loads(over.read_text()) if over.exists() else {}
+    if cur.get("rocm_upgraded"):
+        return False
+    try:
+        tags = rocm_indexes()
+    except Exception:
+        return False
+    now = re.search(r"rocm[\d.]+", engine()["torch_index_amd"])
+    if not tags or (now and _ver(tags[0]) <= _ver(now.group(0))):
+        return False
+    newest = tags[0]
+    setup._say(progress, f"this computer's GPU driver is newer than the song engine's PyTorch: moving to PyTorch for {newest} (one time, about 3 GB)")
+    py = ensure_python(progress)
+    index = f"https://download.pytorch.org/whl/{newest}"
+    _pip(py, ["--upgrade", "--force-reinstall", "--no-deps", "torch", "torchaudio", "torchvision",
+              "--index-url", index], progress, f"installing PyTorch for {newest}")
+    # the PyTorch dependencies (and torchcodec, which newer torchaudio saves audio with)
+    _pip(py, ["torch", "torchaudio", "torchvision", "torchcodec", "--index-url", index,
+              "--extra-index-url", "https://pypi.org/simple"], progress, "completing PyTorch")
+    ver = subprocess.run([str(py), "-c", "import torch;print(torch.__version__.split('+')[0])"],
+                         capture_output=True, text=True).stdout.strip().splitlines()[-1:]
+    cur.update(rocm_upgraded=newest, torch_index_amd=index,
+               torch=[f"torch=={ver[0]}"] if ver else ["torch"])  # keep this build from now on
+    over.write_text(json.dumps(cur))
+    # record the new spec so the next song doesn't reinstall the old PyTorch
+    e = engine(); g = imagegen.gpu()
+    gpu_key = True if g["vendor"] == "nvidia" else "amd" if g["vendor"] == "amd" else False
+    spec = json.dumps([e["torch"], e["packages"], gpu_key], sort_keys=True)
+    (env_dir() / "installed.json").write_text(json.dumps({"spec": hashlib.sha1(spec.encode()).hexdigest(), "when": time.time()}))
+    (env_dir() / "gpu.json").unlink(missing_ok=True)
+    return True
 
 
 _ROCM_VARS = ("HSA_OVERRIDE_GFX_VERSION", "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES",

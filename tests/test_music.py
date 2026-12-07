@@ -283,3 +283,33 @@ def test_gpu_setup_puts_pytorchs_own_libraries_first(monkeypatch, tmp_path):
     monkeypatch.setattr(songgen, "_probe", probe)
     cfg = songgen.gpu_setup(force=True)
     assert cfg["env"]["LD_LIBRARY_PATH"] == str(lib) and cfg["dtype"] == "bfloat16" and len(seen) == 2
+
+
+def test_amd_moves_to_newest_rocm_pytorch_when_nothing_runs(monkeypatch, tmp_path):
+    from oracle import songgen, imagegen, enhance, music
+    monkeypatch.setattr(music, "music_dir", lambda: tmp_path)
+    monkeypatch.setattr(songgen, "env_dir", lambda: tmp_path)
+    monkeypatch.setattr(songgen, "ensure_python", lambda progress=None: tmp_path / "py")
+    monkeypatch.setattr(songgen, "torch_lib_dir", lambda: None)
+    monkeypatch.setattr(imagegen, "gpu", lambda: {"vendor": "amd", "vram_mb": 24000})
+    monkeypatch.setattr(enhance, "amd_env", lambda: {})
+    monkeypatch.setattr(songgen.sys, "platform", "linux")
+    monkeypatch.setattr(songgen, "rocm_indexes", lambda: ["rocm7.1", "rocm6.4"])
+    pips = []
+    monkeypatch.setattr(songgen, "_pip", lambda py, args, progress, label: pips.append(args))
+    monkeypatch.setattr(songgen.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": "2.10.0\n"})())
+    upgraded = {"done": False}
+
+    def probe(py, env):
+        return {"float32": "ok" if upgraded["done"] else "HIP error: invalid device function", "bfloat16": "ok"}
+    monkeypatch.setattr(songgen, "_probe", probe)
+    real = songgen._upgrade_rocm
+
+    def up(progress=None):
+        r = real(progress); upgraded["done"] = r; return r
+    monkeypatch.setattr(songgen, "_upgrade_rocm", up)
+    cfg = songgen.gpu_setup(force=True)
+    assert cfg["dtype"] == "bfloat16" and "https://download.pytorch.org/whl/rocm7.1" in pips[0]
+    e = songgen.engine()
+    assert e["torch_index_amd"].endswith("rocm7.1") and e["torch"] == ["torch==2.10.0"] and e["rocm_upgraded"] == "rocm7.1"
+    assert songgen._upgrade_rocm() is False  # only once
