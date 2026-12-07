@@ -332,7 +332,7 @@ def test_cpp_song_engine_runs_lm_then_synth(monkeypatch, tmp_path):
     calls = []
 
     def run(args, cwd, progress, phase):
-        calls.append(Path(args[0]).name)
+        calls.append(Path(args[0]).stem)
         if "ace-lm" in args[0]:
             req = json.loads((cwd / "request.json").read_text())
             assert req["lyrics"].startswith("[verse]") and req["caption"] == "sea shanty" and req["duration"] == 95
