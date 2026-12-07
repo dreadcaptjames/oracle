@@ -1,0 +1,138 @@
+# Builds acestep.cpp (ACE-Step 1.5 song model in C++/GGML, no PyTorch) for every platform ORACLE ships on,
+# smoke-tests it with a short song, and publishes the programs to this repository's "acestep-cpp" release,
+# where ORACLE downloads them from. Run it from the Actions tab; rerun to pick up a newer acestep.cpp.
+name: Song engine (acestep.cpp)
+
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: "acestep.cpp branch, tag or commit to build"
+        default: "master"
+      smoke:
+        description: "Generate a short test song on the processor before publishing"
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+
+env:
+  UPSTREAM: https://github.com/ServeurpersoCom/acestep.cpp.git
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Tools
+        run: sudo apt-get update && sudo apt-get install -y cmake ninja-build libvulkan-dev glslc spirv-headers
+      - name: Source
+        run: |
+          git clone --recurse-submodules "$UPSTREAM" src
+          cd src && git checkout "${{ inputs.ref }}" && git submodule update --init --recursive
+          git rev-parse HEAD > ../commit.txt
+      - name: Build (Vulkan + CPU)
+        run: |
+          cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON -DGGML_NATIVE=OFF \
+                -DGGML_CPU_ALL_VARIANTS=ON -DGGML_BACKEND_DL=ON -DCMAKE_BUILD_RPATH='$ORIGIN' -DCMAKE_INSTALL_RPATH='$ORIGIN'
+          cmake --build build -j "$(nproc)"
+      - name: Package
+        run: |
+          mkdir -p pkg
+          for b in ace-lm ace-synth ace-server ace-understand; do cp build/$b pkg/; done
+          cp build/*.so* pkg/ 2>/dev/null || true
+          find build -maxdepth 3 -name '*.so*' -exec cp -n {} pkg/ \;
+          cp commit.txt pkg/
+          ls -la pkg
+          (cd pkg && ./ace-lm --help 2>&1 | head -5 || true)
+          tar -C pkg -czf acestep-linux-x86_64-vulkan.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with: {name: linux, path: acestep-linux-x86_64-vulkan.tar.gz}
+      - name: Smoke test (10 s song on the processor)
+        if: ${{ inputs.smoke }}
+        run: |
+          pip install -q huggingface_hub
+          mkdir -p models
+          for f in vae-BF16.gguf Qwen3-Embedding-0.6B-Q8_0.gguf acestep-5Hz-lm-0.6B-Q8_0.gguf acestep-v15-turbo-Q8_0.gguf; do
+            python -c "from huggingface_hub import hf_hub_download as d; d('Serveurperso/ACE-Step-1.5-GGUF','$f',local_dir='models')"
+          done
+          mkdir work && cd work
+          cat > request.json <<'JSON'
+          {"caption": "sea shanty, male choir, accordion, stomping drums", "lyrics": "[verse]\nHeave away my bonny lads\nThe sea is rising high\n\n[chorus]\nWhite caps in her eyes\nWhite caps in her eyes",
+           "duration": 10, "seed": 42, "output_format": "wav16"}
+          JSON
+          ../pkg/ace-lm --models ../models --request request.json --device CPU
+          ls -la; cat request0.json | head -c 600; echo
+          ../pkg/ace-synth --models ../models --request request0.json --device CPU
+          ls -la
+          test -n "$(ls request0* | grep -E '\.(wav|mp3)$')"
+  windows:
+    runs-on: windows-2022
+    steps:
+      - name: Ninja
+        run: choco install ninja -y --no-progress
+      - uses: jakoch/install-vulkan-sdk-action@v1
+        with: {install_runtime: false, cache: true, stripdown: true}
+      - name: Source
+        shell: bash
+        run: |
+          git clone --recurse-submodules "$UPSTREAM" src
+          cd src && git checkout "${{ inputs.ref }}" && git submodule update --init --recursive
+          git rev-parse HEAD > ../commit.txt
+      - name: Build (Vulkan + CPU)
+        shell: cmd
+        run: |
+          call "C:\Program Files\Microsoft Visual Studio\2022\Enterprise\VC\Auxiliary\Build\vcvars64.bat"
+          cmake -S src -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DGGML_VULKAN=ON -DGGML_NATIVE=OFF -DGGML_CPU_ALL_VARIANTS=ON -DGGML_BACKEND_DL=ON
+          cmake --build build -j 4
+      - name: Package
+        shell: bash
+        run: |
+          mkdir -p pkg
+          for b in ace-lm ace-synth ace-server ace-understand; do cp build/$b.exe pkg/; done
+          find build -maxdepth 3 -name '*.dll' -exec cp -n {} pkg/ \;
+          cp commit.txt pkg/
+          ls -la pkg
+          (cd pkg && 7z a ../acestep-windows-x64-vulkan.zip . >/dev/null)
+      - uses: actions/upload-artifact@v4
+        with: {name: windows, path: acestep-windows-x64-vulkan.zip}
+  macos:
+    runs-on: macos-14
+    steps:
+      - name: Source
+        run: |
+          git clone --recurse-submodules "$UPSTREAM" src
+          cd src && git checkout "${{ inputs.ref }}" && git submodule update --init --recursive
+          git rev-parse HEAD > ../commit.txt
+      - name: Build (Metal)
+        run: |
+          cmake -S src -B build -DCMAKE_BUILD_TYPE=Release -DGGML_METAL=ON -DGGML_METAL_EMBED_LIBRARY=ON \
+                -DCMAKE_BUILD_RPATH='@loader_path' -DCMAKE_INSTALL_RPATH='@loader_path'
+          cmake --build build -j "$(sysctl -n hw.ncpu)"
+      - name: Package
+        run: |
+          mkdir -p pkg
+          for b in ace-lm ace-synth ace-server ace-understand; do cp build/$b pkg/; done
+          find build -maxdepth 3 \( -name '*.dylib' -o -name '*.metallib' \) -exec cp -n {} pkg/ \;
+          cp commit.txt pkg/
+          ls -la pkg
+          tar -C pkg -czf acestep-macos-arm64-metal.tar.gz .
+      - uses: actions/upload-artifact@v4
+        with: {name: macos, path: acestep-macos-arm64-metal.tar.gz}
+  publish:
+    needs: [linux, windows, macos]
+    if: always() && needs.linux.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: {path: dist, merge-multiple: true}
+      - run: ls -la dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: acestep-cpp
+          name: Song engine (acestep.cpp builds)
+          body: "Builds of acestep.cpp (ACE-Step 1.5 in C++/GGML) that ORACLE downloads for songs. Not an ORACLE release."
+          prerelease: true
+          make_latest: false
+          files: dist/*
+          fail_on_unmatched_files: false
