@@ -229,6 +229,7 @@ def test_gpu_setup_tries_settings_until_one_runs(monkeypatch, tmp_path):
     tried = []
 
     monkeypatch.setenv("HSA_OVERRIDE_GFX_VERSION", "10.3.0")  # a stray global setting
+    monkeypatch.setattr(songgen, "torch_lib_dir", lambda: None)
 
     def probe(py, env):
         tried.append((env.get("ROCR_VISIBLE_DEVICES"), env.get("HSA_OVERRIDE_GFX_VERSION")))
@@ -262,3 +263,23 @@ def test_device_error_triggers_gpu_test_and_retry(monkeypatch):
     monkeypatch.setattr(songgen, "_generate", gen)
     monkeypatch.setattr(songgen, "gpu_setup", lambda progress=None, force=False: calls.append("probe") or {"env": {}})
     assert songgen.generate("pop", "[verse]\nhi") == {"ok": True} and calls == ["gen", "probe", "gen"]
+
+
+def test_gpu_setup_puts_pytorchs_own_libraries_first(monkeypatch, tmp_path):
+    from oracle import songgen, imagegen, enhance
+    lib = tmp_path / "python" / "lib" / "python3.11" / "site-packages" / "torch" / "lib"
+    lib.mkdir(parents=True)
+    monkeypatch.setattr(songgen, "env_dir", lambda: tmp_path)
+    monkeypatch.setattr(songgen, "ensure_python", lambda progress=None: tmp_path / "py")
+    monkeypatch.setattr(imagegen, "gpu", lambda: {"vendor": "amd", "vram_mb": 24000})
+    monkeypatch.setattr(enhance, "amd_env", lambda: {})
+    monkeypatch.setenv("ROCM_PATH", "/opt/rocm")
+    seen = []
+
+    def probe(py, env):
+        seen.append(env.get("LD_LIBRARY_PATH"))
+        ok = env.get("LD_LIBRARY_PATH") == str(lib) and "ROCM_PATH" not in env
+        return {"float32": "ok" if ok else "HIP error: invalid device function", "bfloat16": "ok"}
+    monkeypatch.setattr(songgen, "_probe", probe)
+    cfg = songgen.gpu_setup(force=True)
+    assert cfg["env"]["LD_LIBRARY_PATH"] == str(lib) and cfg["dtype"] == "bfloat16" and len(seen) == 2

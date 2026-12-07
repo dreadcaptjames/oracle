@@ -266,6 +266,12 @@ def gpu_setup(progress=None, force: bool = False) -> dict:
         # settings from the rest of the system (a global HSA_OVERRIDE_GFX_VERSION, a system ROCm on the
         # library path) can make PyTorch's own ROCm load the wrong code: None removes a variable
         clean = {k: None for k in _ROCM_VARS}
+        # a system ROCm (e.g. /opt/rocm listed in ld.so.conf) can supply its own, newer copies of libraries that
+        # PyTorch also brings: mixing the two fails with "invalid device function". Put PyTorch's first.
+        own = torch_lib_dir()
+        if own:
+            mine = dict(clean, LD_LIBRARY_PATH=str(own))
+            cands += [mine, dict(mine, ROCR_VISIBLE_DEVICES="0"), dict(mine, ROCR_VISIBLE_DEVICES="1")]
         cands += [clean]
         # ROCR_VISIBLE_DEVICES hides the other GPU (e.g. the processor's own graphics) from the whole runtime,
         # not just from PyTorch as HIP_VISIBLE_DEVICES does
@@ -296,6 +302,15 @@ def gpu_setup(progress=None, force: bool = False) -> dict:
 _ROCM_VARS = ("HSA_OVERRIDE_GFX_VERSION", "HIP_VISIBLE_DEVICES", "ROCR_VISIBLE_DEVICES", "CUDA_VISIBLE_DEVICES",
               "GPU_DEVICE_ORDINAL", "LD_LIBRARY_PATH", "LD_PRELOAD", "ROCM_PATH", "ROCM_HOME", "HIP_PATH",
               "HSA_PATH", "HIP_PLATFORM", "PYTORCH_ROCM_ARCH")
+
+
+def torch_lib_dir() -> Path | None:
+    """PyTorch's own library folder inside the private environment (it bundles its ROCm/CUDA libraries)."""
+    base = env_dir() / "python"
+    for cand in sorted(base.glob("**/site-packages/torch/lib")):
+        if cand.is_dir():
+            return cand
+    return None
 
 
 def apply_env(env: dict, changes: dict) -> dict:
