@@ -454,6 +454,15 @@ a.cite:hover{background:color-mix(in srgb,var(--accent) 28%,transparent)}
 #styletoggle{background:none;border:1px solid var(--line);border-radius:2rem;padding:.1rem .6rem;color:var(--dim);font:.74rem var(--sans);margin-left:.35rem}
 #styletoggle[aria-pressed=true]{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
 #privtoggle{background:none;border:1px solid var(--line);border-radius:2rem;padding:.1rem .6rem;color:var(--dim);font:.74rem var(--sans);margin-left:.35rem}
+#convMenuWrap{position:relative;display:inline-flex}
+#convMenu{position:absolute;right:0;top:calc(100% + .35rem);z-index:60;min-width:13rem;max-width:min(20rem,80vw);background:var(--panel,var(--bg));border:1px solid var(--line);border-radius:.6rem;padding:.3rem;box-shadow:0 8px 28px rgba(0,0,0,.35);display:flex;flex-direction:column}
+#convMenu[hidden]{display:none}
+#convMenu .cm-title{font:.74rem var(--sans);color:var(--dim);padding:.35rem .55rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;border-bottom:1px solid var(--line);margin-bottom:.2rem}
+#convMenu button{background:none;border:0;text-align:left;color:inherit;font:.88rem var(--sans);padding:.45rem .55rem;border-radius:.4rem;cursor:pointer}
+#convMenu button:hover,#convMenu button:focus-visible{background:color-mix(in srgb,var(--accent) 14%,transparent)}
+#convMenu button.danger{color:#e66}
+#hist li .ren{background:none;border:0;cursor:pointer;opacity:.55;font-size:.85rem}
+#hist li .ren:hover{opacity:1}
 #privtoggle[aria-pressed=true]{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,transparent)}
 #fullbar{display:flex;gap:.7rem;align-items:center;justify-content:space-between;margin:0 0 .5rem;padding:.55rem .8rem;border:1px solid color-mix(in srgb,var(--accent) 45%,transparent);border-radius:.8rem;background:color-mix(in srgb,var(--accent) 8%,transparent);font:.8rem/1.35 var(--sans);color:var(--ink)}
 #fullbar[hidden]{display:none}
@@ -791,6 +800,8 @@ body.code #q::placeholder{color:var(--accent2)}
       <circle cx="50" cy="44.5" r="12" fill="var(--accent)"/></svg><b>ORACLE</b></div>
     <div class="status" id="status" title=""><span class="dot" id="dot"></span><span id="stext">connecting…</span></div>
     <button class="iconbtn" id="codeBtn" aria-pressed="false" aria-label="Code workspace" title="Code: work on a project (GitHub repo or folder)">&lt;/&gt;</button>
+    <span id="convMenuWrap"><button class="iconbtn" id="convMenuBtn" aria-haspopup="true" aria-expanded="false" aria-label="This conversation" title="Rename or delete this conversation" hidden>⋯</button>
+     <div id="convMenu" role="menu" hidden><div class="cm-title" id="cmTitle"></div><button type="button" role="menuitem" id="cmRename">✎ Rename</button><button type="button" role="menuitem" id="cmDelete" class="danger">🗑 Delete</button></div></span>
     <button class="iconbtn" id="tempBtn" aria-pressed="false" aria-label="Temporary conversation" title="Temporary conversation: not saved, not remembered">⏳</button>
     <button class="iconbtn newconv" id="newTop" aria-label="New conversation" title="New conversation (Ctrl+Shift+O)">✎</button>
     <button class="iconbtn" id="openSettings" aria-label="Appearance" title="Appearance">⚙</button>
@@ -2560,7 +2571,7 @@ function privUI(){const b=$('#privtoggle');if(!b)return;b.setAttribute('aria-pre
 $('#privtoggle').onclick=()=>{conv.private=!conv.private;privUI();if(conv.turns.length){persistConv()}
  toast(conv.private?'Private: this conversation won\'t be used in your other conversations':'This conversation can be remembered in your other conversations')};
 function save(r){conv.turns.push(r);persistConv();placeholder()}
-function placeholder(){q.placeholder=document.body.classList.contains('code')&&typeof CP!=='undefined'?(CP.ws?'Tell the coding agent what to do in this project…':'Describe what to build: ORACLE starts a new project…'):conv.turns.length?'Reply to continue this conversation…':'What do you seek to know?';privUI();fullness()}
+function placeholder(){q.placeholder=document.body.classList.contains('code')&&typeof CP!=='undefined'?(CP.ws?'Tell the coding agent what to do in this project…':'Describe what to build: ORACLE starts a new project…'):conv.turns.length?'Reply to continue this conversation…':'What do you seek to know?';privUI();fullness();convMenuUI()}
 function updateHist(){persistConv()}
 const ago=t=>{const s=(Date.now()-t)/1000;return s<60?'just now':s<3600?Math.floor(s/60)+' min ago':s<86400?Math.floor(s/3600)+' h ago':
  s<7*86400?Math.floor(s/86400)+' d ago':new Date(t).toLocaleDateString()};
@@ -2582,7 +2593,24 @@ function renderConvs(){const ul=$('#hist');ul.innerHTML='';const all=loadConvs()
   li.title=c.title;li.onclick=()=>{openConv(c);closePanels()};
   const x=document.createElement('button');x.className='del';x.type='button';x.textContent='🗑';x.title='Delete this conversation';
   x.setAttribute('aria-label','Delete conversation: '+(c.title||'Conversation'));x.onclick=e=>{e.stopPropagation();deleteConv(c)};
-  li.append(x);ul.append(li)}}
+  const rn=document.createElement('button');rn.className='ren';rn.type='button';rn.textContent='✎';rn.title='Rename this conversation';
+  rn.setAttribute('aria-label','Rename conversation: '+(c.title||'Conversation'));rn.onclick=e=>{e.stopPropagation();renameConv(c)};
+  li.append(rn,x);ul.append(li)}}
+function renameConv(c){const cur=c.id===conv.id?conv:c;const t=prompt('Rename conversation',cur.title||'Conversation');
+ if(t==null)return;const name=t.trim().slice(0,300);if(!name)return toast('A name can\'t be empty');
+ cur.title=name;if(c.id===conv.id)conv.title=name;
+ const list=loadConvs();const i=list.findIndex(x=>x.id===c.id);
+ if(i>=0){list[i].title=name;list[i].updated=Date.now();if(c.id===conv.id)conv.updated=list[i].updated;storeConvs(list);syncConv(list[i])}
+ renderConvs();convMenuUI();toast('Renamed')}
+function convMenuUI(){const b=$('#convMenuBtn');if(!b)return;b.hidden=!conv.turns.length||!!conv.temp;if(b.hidden)closeConvMenu();
+ $('#cmTitle').textContent=conv.title||(conv.turns[0]&&conv.turns[0].question)||'Conversation'}
+function closeConvMenu(){$('#convMenu').hidden=true;$('#convMenuBtn').setAttribute('aria-expanded','false')}
+$('#convMenuBtn').onclick=e=>{e.stopPropagation();const m=$('#convMenu');convMenuUI();m.hidden=!m.hidden;
+ $('#convMenuBtn').setAttribute('aria-expanded',String(!m.hidden));if(!m.hidden)$('#cmRename').focus()};
+document.addEventListener('click',e=>{if(!e.target.closest('#convMenuWrap'))closeConvMenu()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#convMenu').hidden){closeConvMenu();$('#convMenuBtn').focus()}});
+$('#cmRename').onclick=()=>{closeConvMenu();if(conv.turns.length&&!loadConvs().some(x=>x.id===conv.id))persistConv();renameConv(conv)};
+$('#cmDelete').onclick=()=>{closeConvMenu();if(!loadConvs().some(x=>x.id===conv.id))return startNew();deleteConv(conv)};
 function deleteConv(c){if(c.id===conv.id&&busy)return toast('Stop or wait for the current answer first');
  if(!confirm('Delete "'+(c.title||'Conversation').slice(0,80)+'"? This cannot be undone.'))return;jpost('/api/convs/delete',{id:c.id}).catch(()=>{});
  storeConvs(loadConvs().filter(x=>x.id!==c.id));
