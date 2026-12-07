@@ -313,6 +313,20 @@ def rocm_indexes() -> list:
     return sorted(tags, key=_ver, reverse=True)
 
 
+def _has_wheels(tag: str, pyver: str = "cp311") -> bool:
+    """Does this ROCm folder really hold PyTorch, torchaudio and torchvision for our Python on this computer?
+    (A new folder can exist before anything is built into it.)"""
+    for pkg in ("torch", "torchaudio", "torchvision"):
+        try:
+            req = urllib.request.Request(f"https://download.pytorch.org/whl/{tag}/{pkg}/", headers={"User-Agent": "oracle-engine"})
+            html = urllib.request.urlopen(req, timeout=30).read().decode("utf-8", "replace")
+        except Exception:
+            return False
+        if not re.search(rf"{pyver}-{pyver}-(?:manylinux\w*|linux)_x86_64", html):
+            return False
+    return True
+
+
 def _upgrade_rocm(progress=None) -> bool:
     """PyTorch's bundled ROCm can be too old for a new Linux kernel's GPU driver: then nothing runs, on any
     setting. Move the song engine to PyTorch's newest ROCm build (once). Returns True if it changed."""
@@ -325,9 +339,11 @@ def _upgrade_rocm(progress=None) -> bool:
     except Exception:
         return False
     now = re.search(r"rocm[\d.]+", engine()["torch_index_amd"])
-    if not tags or (now and _ver(tags[0]) <= _ver(now.group(0))):
+    newer = [t for t in tags if not now or _ver(t) > _ver(now.group(0))][:8]
+    setup._say(progress, "looking for a newer PyTorch for AMD GPUs")
+    newest = next((t for t in newer if _has_wheels(t)), None)
+    if not newest:
         return False
-    newest = tags[0]
     setup._say(progress, f"this computer's GPU driver is newer than the song engine's PyTorch: moving to PyTorch for {newest} (one time, about 3 GB)")
     py = ensure_python(progress)
     index = f"https://download.pytorch.org/whl/{newest}"

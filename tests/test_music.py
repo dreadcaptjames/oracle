@@ -294,7 +294,8 @@ def test_amd_moves_to_newest_rocm_pytorch_when_nothing_runs(monkeypatch, tmp_pat
     monkeypatch.setattr(imagegen, "gpu", lambda: {"vendor": "amd", "vram_mb": 24000})
     monkeypatch.setattr(enhance, "amd_env", lambda: {})
     monkeypatch.setattr(songgen.sys, "platform", "linux")
-    monkeypatch.setattr(songgen, "rocm_indexes", lambda: ["rocm7.1", "rocm6.4"])
+    monkeypatch.setattr(songgen, "rocm_indexes", lambda: ["rocm10.1", "rocm7.1", "rocm6.4"])
+    monkeypatch.setattr(songgen, "_has_wheels", lambda tag, pyver="cp311": tag != "rocm10.1")  # empty folder
     pips = []
     monkeypatch.setattr(songgen, "_pip", lambda py, args, progress, label: pips.append(args))
     monkeypatch.setattr(songgen.subprocess, "run", lambda *a, **k: type("R", (), {"stdout": "2.10.0\n"})())
