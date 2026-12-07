@@ -181,6 +181,23 @@ def _run(args: list, cwd: Path, progress, phase: str) -> list:
     return tail
 
 
+def language_of(text: str) -> str:
+    """The lyrics' language, for the commonest cases: English, or a script that names its language."""
+    words = re.sub(r"\[[^\]]*\]", " ", text or "")
+    letters = [c for c in words if c.isalpha()]
+    if len(letters) < 20:
+        return ""
+    for lang, lo, hi in (("ja", 0x3040, 0x30FF), ("ko", 0xAC00, 0xD7AF), ("zh", 0x4E00, 0x9FFF), ("ru", 0x0400, 0x04FF),
+                         ("ar", 0x0600, 0x06FF), ("hi", 0x0900, 0x097F), ("el", 0x0370, 0x03FF)):
+        if sum(lo <= ord(c) <= hi for c in letters) > len(letters) * 0.3:
+            return lang
+    if sum(c.isascii() for c in letters) > len(letters) * 0.97:
+        common = set(re.findall(r"[a-z']+", words.lower()))
+        if len(common & {"the", "and", "you", "i", "my", "to", "a", "of", "in", "me", "is", "it", "your", "on"}) >= 3:
+            return "en"
+    return ""
+
+
 def generate(caption: str, lyrics: str, duration: float = 120, seed: int | None = None, progress=None,
              steps: int | None = None, bpm: int | None = None, key: str = "") -> dict:
     """Render a song. lyrics may be '[instrumental]'. Returns songgen.generate-like info."""
@@ -194,6 +211,9 @@ def generate(caption: str, lyrics: str, duration: float = 120, seed: int | None 
     instrumental = not lyrics or lyrics.strip().lower() in ("[instrumental]", "[inst]")
     req = {"caption": caption[:1000], "lyrics": "[Instrumental]" if instrumental else lyrics,
            "duration": max(10.0, min(float(duration), 600.0)), "seed": seed, "output_format": "wav16"}
+    lang = language_of(lyrics)
+    if lang and not instrumental:  # left to itself the small planner can guess wrong (it picked Tamil for English)
+        req["vocal_language"] = lang
     if bpm:
         req["bpm"] = int(bpm)
     if key:
