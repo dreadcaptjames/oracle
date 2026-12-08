@@ -6,9 +6,16 @@
                 then searches again (1, 2 or 3 extra rounds for Instant, Think, All in)
   4. notes      each source is read and boiled down to the facts relevant to the question, with
                 its credibility noted; irrelevant sources are dropped
-  5. report     an executive summary, key findings with confidence levels, a section per
+  5. analysis   the model reads all the notes together and interprets them: what the evidence shows for
+                each sub-question, how strong it is, the patterns and mechanisms behind it, which
+                conflicts matter and why, and what it means for the user (the "so what")
+  6. report     an executive summary, key findings with confidence levels, a section per
                 sub-question, where sources disagree and why, what remains uncertain, and
                 recommendations where useful, every claim cited [n] to the numbered sources
+
+  7. brief      a compact knowledge brief (facts, figures, names, concrete descriptions, conclusions) kept
+                with the answer; the rest of the conversation draws on it, so a later picture, video,
+                song or question can use what the research found
 
 Sizes: Instant ~8 sources, Think ~16, All in ~30.
 """
@@ -31,7 +38,25 @@ NOTES_SYSTEM = """Extract what this source says that's relevant to the research 
 units), claims and who makes them. Quote short exact phrases for important numbers. Note the source's credibility
 (official/academic/major outlet/blog/marketing) and date if visible. If it's irrelevant, reply only IRRELEVANT."""
 
-REPORT_SYSTEM = """You are a senior research analyst writing the final report from numbered source notes. Requirements:
+ANALYZE_SYSTEM = """You are a senior analyst interpreting research evidence. You are NOT summarising sources one by one:
+you are working out what the evidence, taken together, MEANS. Using the numbered source notes, write analyst's notes:
+- For each sub-question: the answer the evidence supports, how strong that support is (how many independent,
+  credible sources; data vs. opinion), and the reasoning that connects the evidence to the answer [n].
+- Patterns across sources: what keeps recurring, causes and mechanisms, trends over time, surprising facts.
+- Conflicts: where sources disagree, the likely reason (date, method, incentive, definitions) and which to trust.
+- Gaps: what the evidence can't settle.
+- Implications: what this means for the user's actual question; the "so what".
+Cite source numbers [n]. Be concrete: numbers, names, dates. Plain prose and bullets, no report formatting."""
+
+BRIEF_SYSTEM = """Condense this research into a knowledge brief that another assistant will use later in the same
+conversation, for answering questions AND for creative work (pictures, videos, songs, pages) on the topic. Include:
+the core conclusions; key facts and figures with units and dates; names and terms; and concrete, sensory
+descriptions (appearance, colours, sizes, shapes, movement, sounds, places, habitats, materials) wherever the
+research gives them. Dense bullet points, no citations, no filler, at most 350 words. Start with "Topic: <topic>"."""
+
+REPORT_SYSTEM = """You are a senior research analyst writing the final report from numbered source notes and your
+analyst's notes. Interpret, don't just list: every section should say what the findings mean, not only what each source
+says. Requirements:
 - Cite every factual claim with the source number(s) like [3] or [2][7]; never cite a number that isn't listed.
 - Prefer credible, recent, independent sources; when sources disagree, say so and explain which you trust and why.
 - Distinguish established facts from estimates and opinions. Give confidence levels for key findings.
@@ -93,9 +118,11 @@ class DeepResearch:
                 if len(sources) >= limit:
                     break
 
-    def run(self, question: str) -> Answer:
+    def run(self, question: str, knowledge: str = "") -> Answer:
         n_q, rounds, limit = self.SIZES[self.level]
         context = "\n".join(f"{m['role']}: {m['content'][:500]}" for m in self.history[-6:])
+        if knowledge:  # earlier research in this conversation: build on it, don't redo it
+            context = f"Research already done in this conversation (build on it; don't repeat it):\n{knowledge}\n\n{context}"
         self.say("research: planning the investigation")
         plan = _json(self._gen((f"Conversation so far:\n{context}\n\n" if context else "") + f"Research request: {question}",
                                PLAN_SYSTEM), {})
@@ -135,8 +162,13 @@ class DeepResearch:
         numbered = [dict(s, n=i + 1, notes=n) for i, (s, n) in enumerate(kept)]
         trace.append(f"Read {len(sources)} sources over {1 + done_rounds} round(s); kept {len(numbered)} relevant ones.")
         block = "\n\n".join(f"[{s['n']}] {s['title']} — {s['url']}\n{s['notes'].strip()[:1800]}" for s in numbered)
+        self.say("research: interpreting the findings")
+        head = f"Research question: {question}\nGoal: {goal}\nSub-questions: {subs}\n\nSource notes:\n\n{block}"
+        analysis = self._gen(head, ANALYZE_SYSTEM, 0.2).strip()
+        if analysis:
+            trace.append("Analyst's notes:\n" + analysis[:6000])
         self.say("research: writing the report")
-        report = self._gen(f"Research question: {question}\nGoal: {goal}\nSub-questions: {subs}\n\nSource notes:\n\n{block}",
+        report = self._gen(head + (f"\n\nAnalyst's notes (your interpretation of the evidence):\n{analysis}" if analysis else ""),
                            REPORT_SYSTEM, 0.25, stream=True)
         cited = sorted({int(x) for x in re.findall(r"\[(\d+)\]", report) if 0 < int(x) <= len(numbered)})
         bad = sorted({int(x) for x in re.findall(r"\[(\d+)\]", report) if not 0 < int(x) <= len(numbered)})
@@ -144,8 +176,16 @@ class DeepResearch:
             trace.append(f"Removed citations to sources that don't exist: {bad}")
             report = re.sub(r"\[(\d+)\]", lambda m: m.group(0) if 0 < int(m.group(1)) <= len(numbered) else "", report)
         trace.append(f"The report cites {len(cited)} of {len(numbered)} sources.")
+        self.say("research: saving what it learned for the rest of the conversation")
+        try:
+            brief = self._gen(f"Research question: {question}\n\nReport:\n{report[:12000]}", BRIEF_SYSTEM, 0.1).strip()
+        except Exception:
+            brief = ""
+        brief = re.sub(r"\[\d+\]", "", brief)[:4000] or report[:3000]
         return Answer(report.strip(), f"research:{self.model}", 0.8 if len(cited) >= 3 else 0.6, trace, format="markdown",
                       meta={"kind": "sourced" if cited else "likely", "research": {"sources": len(numbered),
-                                                                                   "rounds": 1 + done_rounds},
+                                                                                   "rounds": 1 + done_rounds,
+                                                                                   "topic": goal[:200], "brief": brief},
+                            "knowledge": True,
                             "sources": [{"n": s["n"], "title": s["title"], "url": s["url"]} for s in numbered],
                             "cited": cited})

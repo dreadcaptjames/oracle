@@ -231,6 +231,7 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .meta .sp{flex:1}
 .link{background:none;border:none;color:var(--dim);font:.76rem var(--sans);padding:.15rem .2rem}
 .link:hover{color:var(--accent)}
+.link.know.on{color:var(--accent)}
 .trace{display:grid;grid-template-rows:0fr;transition:grid-template-rows .35s ease}
 .trace.open{grid-template-rows:1fr}
 .trace>div{overflow:hidden}
@@ -1209,6 +1210,8 @@ function shareLinks(r){const txt=r.raw||r.answer||'';if(!['markdown','text'].inc
  const code=/^code/.test(r.solver||'')&&/```/.test(txt);
  return (CONN.google.connected?'<button class="link gdoc" title="Save this answer as a Google Doc"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-upload"></use></svg> Docs</button>':'')+
   (code&&CONN.github.connected?'<button class="link gist" title="Publish the code as a GitHub gist"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-upload"></use></svg> Gist</button>':'')}
+function knowBtn(r){const m=r.meta||{};if(!m.research||!m.research.brief)return'';const on=m.knowledge!==false;
+ return `<button class="link know${on?' on':''}" aria-pressed="${on}" title="${on?'Later answers, pictures, videos and songs in this conversation draw on this research. Click to stop.':'This research is ignored by the rest of the conversation. Click to use it again.'}">${uiIcon('memory')} ${on?'knowledge: on':'knowledge: off'}</button>`}
 function fill(d,r){
  const isVPlan=r.format==='video_plan',isPlan=r.format==='image_plan',isImage=r.format==='image',isVideo=r.format==='video',isAudio=r.format==='audio';
  const isMd=r.format==='markdown'||r.format==='design',isDesign=r.format==='design',k=(r.meta&&r.meta.kind)||r.kind||'unknown';
@@ -1221,7 +1224,7 @@ function fill(d,r){
   (isPlan||isVPlan?'<div class="studio-slot"></div>':isAudio?'<div class="aud-slot"></div>':isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
   `<div class="meta"><span class="badge">${esc(label)}</span><span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
    <span>${Math.round(r.confidence*100)}%</span><span class="sp"></span>
-   <button class="link copy">copy</button><button class="link again" title="Ask again"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg> ask again</button><button class="link reply" title="Ask a follow-up about this answer"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reply"></use></svg> reply</button><button class="link rmturn" title="Remove this question and answer from the conversation"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg> remove</button>${harder(r)}${shareLinks(r)}
+   <button class="link copy">copy</button><button class="link again" title="Ask again"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg> ask again</button><button class="link reply" title="Ask a follow-up about this answer"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reply"></use></svg> reply</button><button class="link rmturn" title="Remove this question and answer from the conversation"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg> remove</button>${knowBtn(r)}${harder(r)}${shareLinks(r)}
    ${steps?'<button class="link why" aria-expanded="false">show reasoning ▾</button>':''}</div>
   <div class="trace"><div><ol>${steps}</ol></div></div>`;
  const w=d.querySelector('.why');if(w)w.onclick=()=>{const t=d.querySelector('.trace'),o=t.classList.toggle('open');
@@ -1229,6 +1232,8 @@ function fill(d,r){
  d.querySelector('.copy').onclick=e=>{copyFlash(e.target,r.raw||r.answer,'copy')};
  d.querySelector('.again').onclick=()=>ask(r.question);
  d.querySelector('.rmturn').onclick=()=>removeTurn(d);
+ const kb=d.querySelector('.know');if(kb)kb.onclick=()=>{r.meta.knowledge=r.meta.knowledge===false;fill(d,r);persistConv();
+  toast(r.meta.knowledge?'This research is part of the conversation’s knowledge again':'Later answers won’t draw on this research')};
  const gdoc=d.querySelector('.gdoc');if(gdoc)gdoc.onclick=()=>toDrive({kind:'answer',text:`# ${r.question}\n\n${r.raw||r.answer}`,title:r.question.slice(0,90)},'the answer');
  const gist=d.querySelector('.gist');if(gist)gist.onclick=()=>{const m=(r.raw||r.answer).match(/```(\w*)\n([\s\S]*?)```/);
   toGitHub({kind:'code',lang:m?m[1]:'',text:m?m[2]:(r.raw||r.answer),description:r.question.slice(0,200)},{name:r.question.slice(0,40)})};

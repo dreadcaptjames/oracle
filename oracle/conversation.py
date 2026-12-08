@@ -110,6 +110,47 @@ def context(history: list, limit_chars: int = 6000) -> str:
     return "\n\n".join(reversed(parts))
 
 
+def knowledge(history: list, limit_chars: int = 12000) -> str:
+    """What the research runs in this conversation found (newest last), as briefs the models can build on.
+    A research answer counts unless the user switched it off (meta.knowledge false)."""
+    out = []
+    for turn in history or []:
+        meta = turn.get("meta") or {}
+        r = meta.get("research")
+        if not isinstance(r, dict) or meta.get("knowledge") is False:
+            continue
+        b = str(r.get("brief") or "").strip() or _short(turn.get("answer", ""), 2500)
+        out.append(b)
+    text, total = [], 0
+    for b in reversed(out):  # keep the newest when there's too much
+        if total + len(b) > limit_chars and text:
+            break
+        text.append(b); total += len(b)
+    return "\n\n---\n\n".join(reversed(text))
+
+
+INFORM_SYSTEM = """Earlier in this conversation the user ran research. You are given the research briefs and a new
+creative request (a picture, video, animation, song, poster or page). Rewrite the request so it uses the research
+wherever it is relevant: accurate names, appearance, colours, sizes, anatomy, behaviour, settings, eras, facts,
+terminology. Keep the user's intent, subject, style and every detail they gave; only add accurate specifics. If the
+research has nothing to do with the request, return the request unchanged. Reply with the request only, no preamble,
+at most 120 words."""
+
+
+def inform(request: str, history: list, llm, model=None) -> str:
+    """A creative request enriched with what this conversation's research found (or unchanged)."""
+    k = knowledge(history, 8000)
+    if not k or llm is None or not hasattr(llm, "generate") or not str(request or "").strip():
+        return request
+    try:
+        out = llm.generate(f"Research briefs:\n{k}\n\nCreative request: {request}", system=INFORM_SYSTEM,
+                           model=model, temperature=0.2)
+    except Exception:
+        return request
+    out = re.sub(r"^\s*(rewritten request|request)\s*:\s*", "", str(out or "").strip(), flags=re.I).strip().strip('"')
+    return out if 3 <= len(out) <= 2000 else request
+
+
 def messages(history: list, limit_chars: int | None = None) -> list:
     """The conversation as chat messages (oldest first), the way ChatGPT/Claude/Gemini see it:
     each question and ORACLE's full reply. Pictures, songs, videos and pages appear as short
@@ -139,6 +180,10 @@ def messages(history: list, limit_chars: int | None = None) -> list:
         total += len(q) + len(a)
     msgs = []
     dropped = len(history) - len(pairs)
+    k = knowledge(history[:dropped], 8000) if dropped > 0 else ""
+    if k:  # research that scrolled out of view stays known
+        msgs += [{"role": "user", "content": "[Research from earlier in this conversation, for reference]\n" + k},
+                 {"role": "assistant", "content": "Noted. I'll build on that research."}]
     if dropped > 0:
         msgs += [{"role": "user", "content": f"[{dropped} earlier messages of this conversation are not shown]"},
                  {"role": "assistant", "content": "Understood."}]

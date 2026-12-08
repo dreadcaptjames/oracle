@@ -1591,7 +1591,7 @@ def clean_history(raw) -> list:
         meta = t.get("meta") if isinstance(t.get("meta"), dict) else {}
         keep = {k: meta[k] for k in ("kind", "prompt", "negative", "images", "video", "audio", "title", "tags",
                                      "lyrics", "mode", "attachments", "width", "height", "shape", "settings", "graphic", "edit",
-                                     "effort", "final", "creative", "project") if k in meta}
+                                     "effort", "final", "creative", "project", "research", "knowledge") if k in meta}
         if isinstance(meta.get("html"), str):
             keep["html"] = meta["html"][:400_000]
         out.append({"question": str(t.get("question", ""))[:4000], "answer": str(t.get("raw") or t.get("answer") or "")[:20_000],

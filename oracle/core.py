@@ -209,7 +209,8 @@ class Oracle:
         eff = getattr(self, "_effort", None)
         if kind == "research":
             from .research import DeepResearch
-            return DeepResearch(self.llm, model, eff, on_token, on_status, hist).run(q)
+            return DeepResearch(self.llm, model, eff, on_token, on_status, hist).run(
+                q, conv.knowledge(getattr(self, "_history", []) or [], 6000))
         from .writing import LyricsSolver, WritingSolver
         cls = LyricsSolver if kind == "lyrics" else WritingSolver
         return cls(self.llm, model, hist, eff, on_token, on_status).solve(q)
@@ -306,13 +307,13 @@ class Oracle:
             return self._edit(q, on_status, images[0])
         if cmd in ("song", "music"):
             from .solvers.music import MusicSolver
-            return MusicSolver(self.llm).solve(q, on_status=on_status, mode="compose" if cmd == "music" else "song")
+            return MusicSolver(self.llm).solve(self._inform(q, on_status), on_status=on_status, mode="compose" if cmd == "music" else "song")
         if cmd in ("thumbnail", "poster", "cover"):
             from .solvers.graphic import GraphicSolver
             fmt = {"thumbnail": "youtube", "poster": "poster", "cover": "cover"}[cmd]
             if images:
                 return self._thumb(q, images, on_status, fmt)
-            return GraphicSolver(self.llm).solve(q, on_status=on_status, background=images[0] if images else None, fmt=fmt)
+            return GraphicSolver(self.llm).solve(self._inform(q, on_status), on_status=on_status, background=images[0] if images else None, fmt=fmt)
         if self.llm is None:
             return None
         if cmd == "design":
@@ -335,6 +336,7 @@ class Oracle:
                                                     direction=getattr(self, "_direction", None))
 
     def _design(self, question, on_token, on_status):
+        question = self._inform(question, on_status)
         from .solvers.design import DesignSolver
         model = self.coding_model(on_status)
         if not model:
@@ -482,7 +484,7 @@ class Oracle:
             return done(self._thumb(q, [str(i["path"]) for i in images], on_status))
         if images and wants_graphic(q):  # "make a thumbnail from this photo"
             from .solvers.graphic import GraphicSolver
-            return done(GraphicSolver(self.llm).solve(q, on_status=on_status, background=str(images[0]["path"])))
+            return done(GraphicSolver(self.llm).solve(self._inform(q, on_status), on_status=on_status, background=str(images[0]["path"])))
         from .solvers.image import wants_combine, wants_edit
         if len(images) >= 2 and (wants_combine(q) or wants_edit(q)):  # several photos -> one picture
             from .solvers.image import CombineSolver
@@ -515,7 +517,22 @@ class Oracle:
             return done(self._code(full, on_token, on_status))
         return done(self._read(q, docs, on_token, on_status))
 
+    def _inform(self, question, on_status):
+        """Fold this conversation's research into a creative request (birds researched -> accurate birds)."""
+        from . import conversation as conv
+        hist = getattr(self, "_history", []) or []
+        if self.llm is None or not conv.knowledge(hist, 100):
+            return question
+        try:
+            if not self.llm.available():
+                return question
+        except Exception:
+            return question
+        on_status("drawing on this conversation's research")
+        return conv.inform(question, hist, self.llm, getattr(self.llm, "model", None))
+
     def _image(self, question, on_status, init_image=None, base=None):
+        question = self._inform(question, on_status)
         from .solvers.image import ImageSolver
         solver = ImageSolver(self.llm)
         if getattr(self, "_image_mode", None) == "plan":
@@ -528,6 +545,7 @@ class Oracle:
         return solver.solve(question, on_status=on_status, init_image=init_image, base=base)
 
     def _video(self, question, on_status, init_image=None, base=None):
+        question = self._inform(question, on_status)
         from .solvers.video import VideoSolver, mode_of
         solver = VideoSolver(self.llm)
         if getattr(self, "_image_mode", None) == "plan" and (init_image or mode_of(question) != "slides"):
@@ -634,11 +652,11 @@ class Oracle:
         from .solvers.music import wants_music
         if wants_music(question) and getattr(self, "images", True):
             from .solvers.music import MusicSolver
-            return MusicSolver(self.llm).solve(question, on_status=on_status)
+            return MusicSolver(self.llm).solve(self._inform(question, on_status), on_status=on_status)
         from .graphics import wants_graphic
         if wants_graphic(question) and getattr(self, "images", True):
             from .solvers.graphic import GraphicSolver
-            return GraphicSolver(self.llm).solve(question, on_status=on_status)
+            return GraphicSolver(self.llm).solve(self._inform(question, on_status), on_status=on_status)
         from .solvers.image import wants_image
         if wants_image(question) and getattr(self, "images", True):
             return self._image(question, on_status)
