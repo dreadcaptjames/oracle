@@ -420,3 +420,10 @@ def test_mixdown_saves_the_rendered_wav_as_a_new_song(monkeypatch, tmp_path):
             assert e.code == 400
     finally:
         srv.shutdown()
+
+
+def test_lyrics_with_a_chord_chart_first_can_still_be_sung():
+    from oracle.writing import song_sections
+    t = "# Salt\n## Chords\nVerse: Am G Am\nChorus: C G\n\n## Lyrics\n[Verse 1]\nOh the wind cuts cold\n[Chorus]\nHeave away\n"
+    assert song_sections(t) == [("[verse]", ["Oh the wind cuts cold"]), ("[chorus]", ["Heave away"])]
+    assert song_sections("[Verse]\nla la\n\n## Chords\nAm G") == [("[verse]", ["la la"])]

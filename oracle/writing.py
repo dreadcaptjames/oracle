@@ -261,11 +261,16 @@ def song_sections(text: str) -> list:
     """Read lyrics written any common way ([Verse 1], Verse 1:, **Chorus**, (Chorus x2), ## Bridge) into
     [(kind, lines)]. Chord lines, inline [Am] chords, the title and the chords appendix are dropped; a chorus
     marked but left empty ("Chorus", "(Chorus x2)") repeats the first chorus's words."""
-    body = re.split(r"(?im)^\s*#{1,4}\s*chords?\b", text or "")[0]
-    out, cur, first = [], None, {}
-    for raw in body.splitlines():
+    out, cur, first, chords = [], None, {}, False
+    for raw in (text or "").splitlines():
         line = raw.rstrip()
         m = _SECTION.match(line)
+        if re.match(r"(?i)^\s*(#{1,4}\s*|\*\*)?(chords?|chord chart|chord progressions?)\b", line):
+            chords = True  # a chords appendix, before or after the lyrics: skip it up to the next section
+            continue
+        if chords and not (m or re.match(r"^\s*#", line)):
+            continue
+        chords = False
         if m:
             word = m.group(1).lower().replace(" ", "-")
             kind = _ACE["pre" if word.startswith("pre") else "post" if word.startswith("post") else word]
