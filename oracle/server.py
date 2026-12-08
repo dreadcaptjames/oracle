@@ -554,7 +554,8 @@ def make_handler(oracle, remote=False, lock=None):
                             q, on_status=lambda m: self._event("status", m), mode=body.get("mode") or None,
                             tags=(str(body["tags"])[:1000] if body.get("tags") else None),
                             lyrics=(str(body["lyrics"])[:6000] if body.get("lyrics") else None),
-                            duration=body.get("duration"), title=(str(body["title"])[:80] if body.get("title") else None))
+                            duration=body.get("duration"), title=(str(body["title"])[:80] if body.get("title") else None),
+                            quality=str(body.get("quality") or "")[:20])
                     self._event("answer", result(q, a))
                 except jobs.Cancelled:
                     self._stopped()

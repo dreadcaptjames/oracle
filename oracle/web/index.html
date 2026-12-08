@@ -1070,6 +1070,7 @@ const COMMANDS=[
  ['Create','animate','✨','Bring a photo to life (attach one, or the last picture)','force','gentle wind in the trees'],
  ['Create','song','🎤','Song with vocals and lyrics','force','upbeat indie pop about road trips'],
  ['Create','music','🎹','Instrumental piece','force','calm lo-fi piano'],
+ ['Create','musicstudio','🎚️','Music studio: song or instrumental with your lyrics, style, vocals, length, quality (then mix and master)','action',''],
  ['Build','design','📐','Web page, UI or graphic (HTML)','force','landing page for a coffee roaster'],
  ['Build','game','🎮','HTML5 game or 3D project','force','a snake game with neon graphics'],
  ['Build','code','⌨️','Write and test code','force','a python function that merges sorted lists'],
@@ -1122,8 +1123,8 @@ function pickSlash(i){const c=slashList[i];if(!c)return;slashClose();
  if(c[4]==='action'){q.value='';grow();setGo();runAction(c[1]);return}
  q.value='/'+c[1]+' ';q.placeholder=c[5]?'e.g. '+c[5]:'type your question';grow();setGo();q.focus();q.setSelectionRange(q.value.length,q.value.length);
  $('#hint').textContent='⟡ /'+c[1]+': '+c[3]}
-function runAction(name){if(name==='new')$('#newTop').click();else if(name==='attach')$('#attach').click();
- else if(name==='settings')$('#openSettings').click();else if(name==='help')slashHelp()}
+function runAction(name,rest){if(name==='new')$('#newTop').click();else if(name==='attach')$('#attach').click();
+ else if(name==='settings')$('#openSettings').click();else if(name==='help')slashHelp();else if(name==='musicstudio')openMStudio(rest)}
 function slashHelp(){const by={};COMMANDS.forEach(c=>(by[c[0]]=by[c[0]]||[]).push(c));
  const text=Object.entries(by).map(([g,cs])=>`### ${g}\n`+cs.map(c=>`- **/${c[1]}** — ${c[3]}${c[5]?` (e.g. \`/${c[1]} ${c[5]}\`)`:''}`).join('\n')).join('\n\n');
  document.body.classList.add('asked');const d=newCard('/help');feed.append(d);
@@ -1594,6 +1595,31 @@ function fillAudio(d,r){
  d.querySelector('.copy').textContent='copy lyrics';d.querySelector('.copy').onclick=e=>copyFlash(e.target,m.lyrics||m.tags,'copy lyrics');
  const mx=slot.querySelector('.mixer');if(mx)mx.ontoggle=()=>mx.open&&mixUI(d,r);
  if(!sung&&m.kind!=='song')d.querySelector('.copy').hidden=true}
+
+/* =========================================================== music studio (/musicstudio) */
+function openMStudio(prefill){document.body.classList.add('asked');const d=newCard('/musicstudio');d.classList.remove('pending');feed.append(d);
+ const at=d.querySelector('.answer-text');at.innerHTML=`<div class="studio mstudio">
+  <label>What should it sound like? <input class="ms-desc" placeholder="e.g. a rowdy sea shanty with a big crew chorus" value="${esc(prefill||'')}"></label>
+  <div class="row"><label>Type <select class="ms-type"><option value="song">Song with vocals</option><option value="instrumental">Instrumental (song engine)</option><option value="compose">Composed (ORACLE's arranger, fast)</option></select></label>
+   <label>Vocals <select class="ms-vocal"><option value="auto">Fit the song</option><option value="female">Female</option><option value="male">Male</option><option value="duet">Duet</option><option value="choir">With choir</option><option value="rap">Rap</option></select></label>
+   <label>Length <select class="ms-len"><option value="">Fit the song</option><option value="60">1:00</option><option value="90">1:30</option><option value="150">2:30</option><option value="210">3:30</option><option value="240">4:00</option></select></label>
+   <label>Quality <select class="ms-q"><option value="draft">Quick draft</option><option value="standard" selected>Standard</option><option value="studio">Studio (best, slowest)</option></select></label></div>
+  <label>Style tags <input class="ms-style" placeholder="optional: genre, instruments, mood, BPM, key — empty lets ORACLE decide"></label>
+  <label>Title <input class="ms-title" placeholder="optional"></label>
+  <label class="ms-lyr">Lyrics <textarea class="ms-lyrics" rows="8" placeholder="optional: paste your own, with [Verse] / [Chorus] labels. Leave empty and ORACLE writes them."></textarea></label>
+  <div class="dtools"><button class="btn ms-go">♪ Create</button><span class="hint">Every song card has 🎚 Mix &amp; master for stems, EQ and compression.</span></div></div>`;
+ const v=c=>at.querySelector(c).value.trim(),ty=at.querySelector('.ms-type'),sync=()=>{const sing=ty.value==='song';
+  at.querySelector('.ms-lyr').hidden=!sing;at.querySelector('.ms-vocal').closest('label').hidden=!sing;
+  at.querySelector('.ms-q').closest('label').hidden=ty.value==='compose'};ty.onchange=sync;sync();
+ at.querySelector('.ms-go').onclick=()=>{const desc=v('.ms-desc'),lyr=v('.ms-lyrics'),style=v('.ms-style'),title=v('.ms-title'),len=v('.ms-len'),q=v('.ms-q'),voc=v('.ms-vocal');
+  if(!desc&&!lyr&&!style)return toast('Describe the music, or paste lyrics');
+  const label=title||desc||style||'my lyrics';
+  if(ty.value==='song'&&lyr)return streamCard('/api/audio/rerender',{question:desc||label,from_lyrics:true,lyrics:lyr,style:[style,desc].filter(Boolean).join(', '),
+   vocal:voc,length:len||null,quality:q,title},label+' (recorded)');
+  const inst=ty.value!=='song',ask=(inst?'instrumental ':'')+(desc||style)+(!inst&&voc!=='auto'?`, ${voc} vocals`:'');
+  streamCard('/api/audio/rerender',{question:ask,mode:ty.value==='compose'?'compose':'song',tags:style?(inst?'instrumental, ':'')+style:null,
+   lyrics:inst&&ty.value!=='compose'?'[instrumental]':null,duration:len?+len:null,title:title||null,quality:q},label)};
+ d.querySelector('.ms-desc').focus();toBottom(true)}
 /* =========================================================== mix & master (Web Audio) */
 const STEMS=['vocals','backing_vocals','drums','bass','guitar','keyboard','percussion','strings','synth','brass','woodwinds','fx'];
 const MIXP={natural:{},warm:{low:2,high:-1.5,comp:.3,verb:.12},bright:{low:1,mid:1,high:3,comp:.5,verb:.08,width:1.15},
@@ -2358,7 +2384,7 @@ addEventListener('drop',e=>{if(!e.dataTransfer.files.length)return;e.preventDefa
 async function ask(text,opts){opts=opts||{};
  let question=(text??q.value).trim();const sending=text==null?readyAtts():(opts.atts||[]);
  const sl=parseSlash(question);let force=opts.force||null;
- if(sl){if(sl.kind==='action'){q.value='';grow();setGo();runAction(sl.cmd);return}
+ if(sl){if(sl.kind==='action'){q.value='';grow();setGo();runAction(sl.cmd,sl.rest);return}
   if(sl.kind==='effort')opts.effort={instant:'instant',think:'think',allin:'deep'}[sl.cmd];else force=sl.cmd;
   if(!sl.rest&&!sending.length&&sl.cmd!=='animate'&&sl.cmd!=='studio'){toast(`Write what you want after /${sl.cmd}`);return}}
  if(busy||uploading()||(!question&&!sending.length))return;

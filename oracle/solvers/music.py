@@ -130,7 +130,8 @@ class MusicSolver:
                 "mode": "song", "quality": quality}
         return Answer(name, f"music:{songgen.engine_name()}", 0.9, trace, format="audio", meta=meta)
 
-    def solve(self, question, on_status=None, mode=None, tags=None, lyrics=None, duration=None, title=None) -> Answer:
+    def solve(self, question, on_status=None, mode=None, tags=None, lyrics=None, duration=None, title=None,
+              quality="") -> Answer:
         say = on_status or (lambda m: None)
         mode = mode or mode_of(question)
         try:
@@ -156,7 +157,7 @@ class MusicSolver:
                     lyrics = "[instrumental]"
                 dur = duration or brief.get("duration") or (120 if lyrics != "[instrumental]" else 90)
                 try:
-                    r = songgen.generate(tags, lyrics, dur, progress=on_status)
+                    r = songgen.generate(tags, lyrics, dur, progress=on_status, **({"quality": quality} if quality else {}))
                 except Exception as err:
                     if lyrics and lyrics != "[instrumental]":
                         raise  # words need a singer: a MIDI instrumental isn't what was asked for
