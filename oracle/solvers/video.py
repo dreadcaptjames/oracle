@@ -17,10 +17,26 @@ _NOT_VIDEO = re.compile(r"\b(function|class|script|python|javascript|code|api|pr
                         r"|\b(what|who|which|when)\b.{0,40}\b(movie|film)\b", re.I)
 _SLIDES = re.compile(r"\b(slide ?show|montage|ken burns|photo reel|mood reel|reel of)\b", re.I)
 
-PROMPT_SYSTEM = """You write prompts for a text-to-video model that makes 2-3 second clips.
-Describe ONE continuous shot: subject, its motion, camera movement (slow dolly, pan, orbit, static), setting,
-lighting, colour, style. Concrete and visual; motion must be simple and physically plausible. Under 60 words.
-Reply with JSON only: {"prompt": "...", "shape": "landscape|portrait|square"}"""
+PROMPT_SYSTEM = """You direct a short AI video clip (3-5 seconds) for a text-to-video model. The model knows little about
+specific named things, so YOU must spell out exactly what the subject looks like. Reply with JSON only:
+{"subject": "the subject's exact name as the user gave it (e.g. 'Lockheed SR-71 Blackbird') plus its true identifying
+             visual features: shape, proportions, colours, materials, markings, distinctive parts. 25-50 words, factual",
+ "first_frame": "a still-photo prompt for the clip's OPENING moment: the subject (with its identifying features), where it
+                 is, framing, camera angle, lighting, setting, style. 40-70 words. Photorealistic unless the user asked
+                 for a style",
+ "prompt": "the motion prompt, 80-130 words: start with the subject and its identifying features, then the action in
+            time order (what happens at the start, middle and end of the clip), how it moves (speed, direction, what
+            moves: wheels, wings, smoke, exhaust, hair, water), the camera (static, tracking, pan, dolly, low angle),
+            setting, lighting, atmosphere, style. One continuous shot. Only what the user asked for, made concrete",
+ "shape": "landscape|portrait|square"}
+Rules: keep every name, model number and detail the user gave, word for word. Never swap the subject for a generic or
+different one. Be accurate: if you know what something really looks like, say so precisely. Show the action the user
+asked for actually happening, not a static pose."""
+
+ANIMATE_SYSTEM = """You write the motion prompt for an image-to-video model that animates a given picture (the picture is
+the first frame). Describe the subject as it appears and what happens next: the motion in time order (start, middle,
+end), what moves and how (speed, direction), camera movement, and atmosphere. Keep the subject, setting and style of the
+picture; don't invent a different scene. 60-110 words. Reply with JSON only: {"prompt": "...", "shape": "landscape|portrait|square"}"""
 
 SHOTS_SYSTEM = """Plan a 4-shot visual sequence (like a short mood reel) for the user's request.
 Each shot is a vivid still-image prompt (subject, composition, lighting, palette, style), under 45 words, and the
@@ -53,6 +69,28 @@ def shape_of(question: str) -> str:
     return {"wide": "landscape"}.get(s, s)
 
 
+_NAME = re.compile(r"\b(?:[A-Z][A-Za-z]*-?\d+[A-Za-z0-9-]*|[A-Z]{2,}[A-Za-z0-9-]*|[A-Z][a-z]+(?:\s+[A-Z][a-z]+)+)\b")
+
+
+def keep_names(question: str, prompt: str) -> str:
+    """Model numbers and proper names the user gave (SR-71, F-22, Boeing 747, Golden Gate Bridge) must stay in the
+    prompt: the language model sometimes 'helpfully' turns them into something generic."""
+    low = prompt.lower()
+    missing = [n for n in dict.fromkeys(m.group(0) for m in _NAME.finditer(question))
+               if n.lower() not in low and n.split()[0].lower() not in {"make", "create", "show", "please", "can", "a", "an", "the", "i"}]
+    return (", ".join(missing) + ": " + prompt) if missing else prompt
+
+
+def keyframes_on() -> bool:
+    """Settings: paint the first frame with the image model before filming (on unless switched off)."""
+    import json as _j
+    from .. import imagegen
+    try:
+        return _j.loads((imagegen.root() / "video-settings.json").read_text()).get("keyframe", True) is not False
+    except Exception:
+        return True
+
+
 def _plain(question: str) -> str:
     q = re.sub(rf"^\s*(please\s+)?(can you\s+)?{_VERB}\s+(me\s+)?(an?\s+)?((short|quick|long)\s+)?({_NOUN}s?\s+(of|showing|with|about)\s+)?",
                "", question.strip(), flags=re.I)
@@ -63,11 +101,11 @@ class VideoSolver:
     def __init__(self, llm=None):
         self.llm = llm
 
-    def _json(self, system, question):
+    def _json(self, system, question, temperature=0.6):
         if self.llm is None or not self.llm.available():
             return {}
         try:
-            raw = self.llm.generate(f"Request: {question}", system=system, temperature=0.6)
+            raw = self.llm.generate(f"Request: {question}", system=system, temperature=temperature)
             m = re.search(r"\{.*\}", raw, re.S)
             return json.loads(m.group(0)) if m else {}
         except Exception:
@@ -80,10 +118,15 @@ class VideoSolver:
         m = videogen.model(model_id or base.get("model_id"))
         if init_image and not m["image"]:
             m = videogen.model(videogen.DEFAULT)
-        say("writing a motion prompt")
-        plan = self._json(PROMPT_SYSTEM, question)
+        say("directing the shot")
+        plan = self._json(ANIMATE_SYSTEM if init_image else PROMPT_SYSTEM, question, 0.3)
         prompt = plan.get("prompt") if isinstance(plan.get("prompt"), str) and len(plan.get("prompt")) > 5 \
             else _plain(question)
+        prompt = keep_names(question, prompt)
+        first = plan.get("first_frame") if isinstance(plan.get("first_frame"), str) and len(plan["first_frame"]) > 10 \
+            else ""
+        if first:
+            first = keep_names(question, first)
         shape = shape_of(question) or plan.get("shape") or base.get("shape") or "landscape"
         if shape not in m["sizes"]:
             shape = "landscape"
@@ -99,10 +142,46 @@ class VideoSolver:
         return {"model_id": m["id"], "model": m["name"], "prompt": prompt, "negative": videogen.NEGATIVE,
                 "shape": shape, "width": w, "height": h, "seconds": base.get("seconds") if same and base.get("seconds") else seconds,
                 "fps": pick("fps"), "steps": pick("steps"), "cfg": pick("cfg"), "flow_shift": pick("flow_shift"),
-                "seed": None, "init_image": init_image, "expanded": bool(plan.get("prompt")), "question": question}
+                "seed": None, "init_image": init_image, "expanded": bool(plan.get("prompt")), "question": question,
+                "first_frame": "" if init_image else (first or _plain(question)),
+                "keyframe": bool(m["image"] or videogen.model(videogen.DEFAULT)["image"]) and not init_image and keyframes_on()}
+
+    def keyframe(self, st: dict, on_status=None) -> str | None:
+        """Paint the clip's first frame with the image model, which knows what things look like far better than the
+        video model, so the video starts from the right subject and only has to add the motion."""
+        from pathlib import Path
+        from .. import imagegen
+        from .image import ImageSolver, sizes_for
+        say = on_status or (lambda m: None)
+        say("painting the first frame so the video gets the subject right")
+        img = ImageSolver(self.llm)
+        ist = img.plan(st.get("first_frame") or st["prompt"], on_status)
+        from .. import imagemodels
+        sizes = sizes_for(imagemodels.PRESETS[ist["preset"]])
+        ar = (st.get("width") or 832) / (st.get("height") or 480)
+        ist["width"], ist["height"] = min(sizes.values(), key=lambda s: abs(s[0] / s[1] - ar))
+        ist.update(batch=1, upscale=0, style_id="", style_profile="")
+        a = img.paint(ist, on_status)
+        files = (a.meta or {}).get("images") or []
+        if not files:
+            raise RuntimeError(a.answer)
+        p = imagegen.images_dir() / files[0]["file"]
+        return str(p) if Path(p).is_file() else None
 
     def render(self, st: dict, on_status=None) -> Answer:
         trace = [("Prompt written by the language model:\n" if st.get("expanded") else "Prompt:\n") + st["prompt"]]
+        if st.get("keyframe") and not st.get("init_image"):
+            try:
+                first = self.keyframe(st, on_status)
+            except Exception as e:
+                if e.__class__.__name__ == "Cancelled":
+                    raise
+                first = None
+                trace.append(f"Couldn't paint a first frame ({e}), so the video model worked from the words alone.")
+            if first:
+                st = dict(st, init_image=first)
+                trace.append("First frame painted by the image model, then animated, so the subject looks right:\n"
+                             + (st.get("first_frame") or ""))
         try:
             v = videogen.generate(st["prompt"], st.get("shape", "landscape"), init_image=st.get("init_image"),
                                   negative=st.get("negative") or videogen.NEGATIVE, seed=st.get("seed"),
