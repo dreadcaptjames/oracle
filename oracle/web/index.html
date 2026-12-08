@@ -136,6 +136,10 @@ body.asked .bar .brand{opacity:1;transform:none;pointer-events:auto}
 .brand b{font:400 .95rem/1 var(--display);letter-spacing:.42em;color:var(--accent)}
 .iconbtn{display:grid;place-items:center;width:2.3rem;height:2.3rem;border-radius:.7rem;border:1px solid transparent;background:none;color:var(--dim);font-size:1.1rem}
 .iconbtn:hover{color:var(--accent);border-color:var(--line)}
+.ui-icon{display:inline-block;width:1em;height:1em;vertical-align:-.16em;flex:none;pointer-events:none;
+ fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.iconbtn .ui-icon,#go .ui-icon,#attach .ui-icon,.playbtn .ui-icon{display:block;margin:auto}
+#go .ui-icon{width:1.15rem;height:1.15rem}
 .status{margin-left:auto;display:flex;gap:.5rem;align-items:center;font:.78rem/1.2 var(--sans);color:var(--dim);
  min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dot{width:.5rem;height:.5rem;border-radius:50%;background:var(--faint);flex-shrink:0}
@@ -674,20 +678,64 @@ body.code #q::placeholder{color:var(--accent2)}
 </style>
 </head>
 <body>
+<svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute"><defs>
+ <symbol id="ui-history" viewBox="0 0 24 24"><path d="M4 6h12M4 12h16M4 18h12m4-12 2-2 2 2-2 2z"/></symbol>
+ <symbol id="ui-code" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-14-4 16"/></symbol>
+ <symbol id="ui-more" viewBox="0 0 24 24"><path d="m3 12 2-2 2 2-2 2zm7 0 2-2 2 2-2 2zm7 0 2-2 2 2-2 2z"/></symbol>
+ <symbol id="ui-temporary" viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M7 3v3c0 3 5 5 5 6s-5 3-5 6v3M17 3v3c0 3-5 5-5 6s5 3 5 6v3m-7-3 2-2 2 2z"/></symbol>
+ <symbol id="ui-new" viewBox="0 0 24 24"><path d="M13 4H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2v3l5-3h6a2 2 0 0 0 2-2v-4M18 2v8m-4-4h8"/></symbol>
+ <symbol id="ui-settings" viewBox="0 0 24 24"><path d="M3 6h3m5 0h10M3 12h10m5 0h3M3 18h3m5 0h10m-15-12 2.5-2.5L11 6 8.5 8.5zm7 6 2.5-2.5L18 12l-2.5 2.5zM6 18l2.5-2.5L11 18l-2.5 2.5z"/></symbol>
+ <symbol id="ui-attach" viewBox="0 0 24 24"><path d="m8 13 6.5-6.5a2.5 2.5 0 0 1 3.5 3.5l-8 8a4 4 0 0 1-5.7-5.7l8.7-8.7a5.5 5.5 0 0 1 7.8 7.8l-8.4 8.4"/></symbol>
+ <symbol id="ui-ask" viewBox="0 0 24 24"><path d="M12 2c1.3 6.5 3.5 8.7 10 10-6.5 1.3-8.7 3.5-10 10-1.3-6.5-3.5-8.7-10-10 6.5-1.3 8.7-3.5 10-10Z" fill="currentColor" stroke="none"/></symbol>
+ <symbol id="ui-instant" viewBox="0 0 24 24"><path d="m13 2-9 12h7l-1 8 10-13h-7z"/></symbol>
+ <symbol id="ui-think" viewBox="0 0 24 24"><path d="M12 2c1.3 6.5 3.5 8.7 10 10-6.5 1.3-8.7 3.5-10 10-1.3-6.5-3.5-8.7-10-10 6.5-1.3 8.7-3.5 10-10Z"/></symbol>
+ <symbol id="ui-deep" viewBox="0 0 24 24"><path d="M12 2c1.3 6.5 3.5 8.7 10 10-6.5 1.3-8.7 3.5-10 10-1.3-6.5-3.5-8.7-10-10 6.5-1.3 8.7-3.5 10-10Zm0 7 3 3-3 3-3-3z"/></symbol>
+ <symbol id="ui-web" viewBox="0 0 24 24"><path d="M3 12h18M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0Zm-5 0a4 9 0 1 1-8 0 4 9 0 1 1 8 0Z"/></symbol>
+ <symbol id="ui-memory" viewBox="0 0 24 24"><path d="M8 10V7a4 4 0 0 1 8 0m-9 3h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2Zm5 3 2 2-2 2-2-2z"/></symbol>
+ <symbol id="ui-edit" viewBox="0 0 24 24"><path d="m4 15-1 6 6-1L21 8l-5-5L4 15zm10-10 5 5M4 15l5 5"/></symbol>
+ <symbol id="ui-delete" viewBox="0 0 24 24"><path d="M4 6h16m-11 0V3h6v3m3 0-1 14H7L6 6m4 4v6m4-6v6"/></symbol>
+ <symbol id="ui-close" viewBox="0 0 24 24"><path d="m5 5 14 14M19 5 5 19"/></symbol>
+ <symbol id="ui-play" viewBox="0 0 24 24"><path d="m8 4 12 8-12 8z"/></symbol>
+ <symbol id="ui-download" viewBox="0 0 24 24"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></symbol>
+ <symbol id="ui-lock" viewBox="0 0 24 24"><path d="M8 10V7a4 4 0 0 1 8 0v3M7 10h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zm5 3 2 2-2 2-2-2z"/></symbol>
+ <symbol id="ui-palette" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18h1a2 2 0 0 0 1.5-3.3 1.5 1.5 0 0 1 1.1-2.5H18a3 3 0 0 0 3-3A9 9 0 0 0 12 3ZM7 12h.1M9 8h.1M14 7h.1M17 10h.1"/></symbol>
+ <symbol id="ui-pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14"/></symbol>
+ <symbol id="ui-stop" viewBox="0 0 24 24"><path d="M6 6h12v12H6z" fill="currentColor" stroke="none"/></symbol>
+ <symbol id="ui-reload" viewBox="0 0 24 24"><path d="M20 10a8 8 0 1 0-1.5 7M20 4v6h-6"/></symbol>
+ <symbol id="ui-reply" viewBox="0 0 24 24"><path d="m9 5-6 6 6 6m-6-6h11a6 6 0 0 1 6 6v2"/></symbol>
+ <symbol id="ui-external" viewBox="0 0 24 24"><path d="M13 4h7v7m0-7-9 9m6 1v6H4V7h6"/></symbol>
+ <symbol id="ui-upload" viewBox="0 0 24 24"><path d="M12 16V3m-5 5 5-5 5 5M4 16v4h16v-4"/></symbol>
+ <symbol id="ui-chat" viewBox="0 0 24 24"><path d="M4 4h16v12H9l-5 4z"/></symbol>
+ <symbol id="ui-plus" viewBox="0 0 24 24"><path d="M12 4v16M4 12h16"/></symbol>
+ <symbol id="ui-forward" viewBox="0 0 24 24"><path d="M3 12h17m-6-6 6 6-6 6"/></symbol>
+ <symbol id="ui-check" viewBox="0 0 24 24"><path d="m5 12 4 4L19 6"/></symbol>
+ <symbol id="ui-folder" viewBox="0 0 24 24"><path d="M3 6h7l2 2h9v12H3z"/></symbol>
+ <symbol id="ui-file" viewBox="0 0 24 24"><path d="M5 3h9l5 5v13H5zm9 0v6h5M8 13h8m-8 4h8"/></symbol>
+ <symbol id="ui-image" viewBox="0 0 24 24"><path d="M3 4h18v16H3zm1 13 5-5 4 4 3-3 4 4m-4-8h.1"/></symbol>
+ <symbol id="ui-video" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM7 5v14M17 5v14m-7-11 5 4-5 4z"/></symbol>
+ <symbol id="ui-audio" viewBox="0 0 24 24"><path d="M9 17V5l11-2v12M9 17a3 2 0 1 1-6 0 3 2 0 1 1 6 0Zm11-2a3 2 0 1 1-6 0 3 2 0 1 1 6 0Z"/></symbol>
+ <symbol id="ui-search" viewBox="0 0 24 24"><path d="M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0zm-2 4 6 6"/></symbol>
+ <symbol id="ui-expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
+ <symbol id="ui-help" viewBox="0 0 24 24"><path d="M9 8a3 3 0 1 1 4 3c-1 .5-1 1.4-1 2m0 4h.1"/></symbol>
+ <symbol id="ui-link" viewBox="0 0 24 24"><path d="m9 15 6-6m-4-1 3-3a4 4 0 0 1 5 5l-3 3m-8-2-3 3a4 4 0 0 0 5 5l3-3"/></symbol>
+ <symbol id="ui-branch" viewBox="0 0 24 24"><path d="M6 4v16m0-8h6a6 6 0 0 0 6-6m-2 0h4V2h-4z"/></symbol>
+ <symbol id="ui-list" viewBox="0 0 24 24"><path d="M8 5h13M8 12h13M8 19h13M3 5h.1M3 12h.1M3 19h.1"/></symbol>
+ <symbol id="ui-warning" viewBox="0 0 24 24"><path d="M12 3 2 21h20zM12 9v5m0 3h.1"/></symbol>
+</defs></svg>
 <div id="wall" aria-hidden="true"></div><canvas id="bg" aria-hidden="true"></canvas><div class="glow" aria-hidden="true"></div>
 <div class="scrim" id="scrim"></div>
 <div id="drop" aria-hidden="true"><div>Drop to attach<small>photos · videos · PDF, Word, text and code files</small></div></div>
 
 <aside id="side" aria-label="Past questions">
-  <div class="panel-head"><h2>Conversations</h2><button class="iconbtn" data-close aria-label="Close">✕</button></div>
-  <button class="btn" id="newchat">✧ New conversation</button>
+  <div class="panel-head"><h2>Conversations</h2><button class="iconbtn" data-close aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button></div>
+  <button class="btn" id="newchat"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-new"></use></svg> New conversation</button>
   <div class="devtabs" id="devtabs" role="group" aria-label="Show conversations started on"></div>
   <ul id="hist"></ul>
   <button class="btn" id="clear">Delete all conversations</button>
 </aside>
 
 <section id="settings" role="dialog" aria-label="Appearance">
-  <div class="panel-head"><h2>Settings</h2><button class="iconbtn" data-close aria-label="Close">✕</button></div>
+  <div class="panel-head"><h2>Settings</h2><button class="iconbtn" data-close aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button></div>
   <div class="group"><div class="lbl">Theme</div><div class="themes" id="themes"></div></div>
   <div class="group"><div class="lbl">Accent colour</div><div class="accents" id="accents"></div>
     <p class="hint">Keeps the theme, swaps its highlight colour.</p></div>
@@ -699,7 +747,7 @@ body.code #q::placeholder{color:var(--accent2)}
     <input type="file" id="wallfile" accept="image/*" hidden></div>
     <div id="wallopts" hidden><div class="slider">Blur <input type="range" id="wallblur" min="0" max="30" step="1" aria-label="Wallpaper blur"></div>
     <div class="slider">Dim <input type="range" id="walldim" min="0" max="0.9" step="0.05" aria-label="Wallpaper dimming"></div></div>
-    <p class="hint">Or press 🖼 wallpaper under any picture ORACLE makes. Kept on this device only.</p></div>
+    <p class="hint">Or press <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-image"></use></svg> wallpaper under any picture ORACLE makes. Kept on this device only.</p></div>
   <div class="group"><div class="lbl">Glass</div><div class="seg" data-key="glass">
     <button data-v="theme">Theme</button><button data-v="solid">Solid</button><button data-v="frosted">Frosted</button><button data-v="clear">Clear</button></div>
     <p class="hint">How see-through the answer cards and the question box are.</p></div>
@@ -781,21 +829,21 @@ body.code #q::placeholder{color:var(--accent2)}
 
 <div class="app">
  <section id="codepane" aria-label="Code workspace">
-  <div class="cp-head"><span class="cp-title">&lt;/&gt; Code</span><select id="cpWs" aria-label="Project"></select>
-   <button class="btn" id="cpIssuesBtn" hidden title="Start a task from one of this repository's GitHub issues">Issues</button><button class="btn" id="cpOpenBtn">+ Open</button><button class="btn" id="cpDelBtn" hidden title="Delete this project from your computer (only for projects not connected to GitHub)">🗑 Delete</button><button class="btn mobonly" id="cpChatBtn" title="Back to the conversation and the question box">💬 Chat</button><button class="iconbtn" id="cpClose" aria-label="Close the code column" title="Close">✕</button></div>
+  <div class="cp-head"><span class="cp-title"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-code"></use></svg> Code</span><select id="cpWs" aria-label="Project"></select>
+   <button class="btn" id="cpIssuesBtn" hidden title="Start a task from one of this repository's GitHub issues">Issues</button><button class="btn" id="cpOpenBtn"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-plus"></use></svg> Open</button><button class="btn" id="cpDelBtn" hidden title="Delete this project from your computer (only for projects not connected to GitHub)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg> Delete</button><button class="btn mobonly" id="cpChatBtn" title="Back to the conversation and the question box"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-chat"></use></svg> Chat</button><button class="iconbtn" id="cpClose" aria-label="Close the code column" title="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button></div>
   <div class="seg cp-tabs" role="tablist"><button data-t="files" aria-pressed="true">Files</button><button data-t="viewer">Viewer</button><button data-t="changes">Changes</button><button data-t="run">Run</button><button data-t="preview">Preview</button></div>
   <div class="cp-body">
    <div class="cp-pane" data-p="files"><input id="cpFilter" placeholder="Filter files…" aria-label="Filter files"><div id="cpTree"><p class="hint">Open a project to start: one of your GitHub repositories, a folder on this computer, or a new project.</p></div></div>
    <div class="cp-pane" data-p="viewer" hidden><div class="cp-path" id="cpPath"></div><pre id="cpView" class="cp-code"></pre></div>
    <div class="cp-pane" data-p="changes" hidden><div id="cpShip"></div><div id="cpChanges"><p class="hint">Files the coding agent changes appear here, to keep or undo.</p></div></div>
-   <div class="cp-pane" data-p="preview" hidden><div class="addrow" style="align-items:center"><span id="cpPrevPath" class="hint" style="flex:1;min-width:0;overflow-wrap:anywhere"></span><button class="btn" id="cpPrevReload">↻ Reload</button><a class="btn" id="cpPrevOpen" target="_blank" rel="noopener">Open ↗</a></div>
+   <div class="cp-pane" data-p="preview" hidden><div class="addrow" style="align-items:center"><span id="cpPrevPath" class="hint" style="flex:1;min-width:0;overflow-wrap:anywhere"></span><button class="btn" id="cpPrevReload"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg> Reload</button><a class="btn" id="cpPrevOpen" target="_blank" rel="noopener">Open <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-external"></use></svg></a></div>
     <iframe id="cpPrev" title="Project preview" sandbox="allow-scripts allow-forms allow-modals allow-popups" style="flex:1;width:100%;min-height:20rem;border:1px solid var(--line);border-radius:.6rem;background:#fff"></iframe></div>
    <div class="cp-pane" data-p="run" hidden><label class="mrow" style="gap:.5rem;font:.8rem var(--sans)"><input type="checkbox" id="cpAuto"> <span>Let the agent run commands in this project without asking</span></label><div id="cpRuns"><p class="hint">Commands the agent runs (tests, builds) and their output appear here.</p></div></div>
   </div>
-  <form id="cpAsk" class="cp-ask" autocomplete="off"><textarea id="cpQ" rows="1" aria-label="Tell the coding agent what to do" placeholder="Describe what to build…"></textarea><button class="btn" id="cpGo" type="submit" title="Send (Enter)">✦ Send</button></form>
-  <div id="cpIssues" hidden><div class="cp-dlg"><div style="flex-direction:row;align-items:center"><b style="flex:1;font:600 .85rem var(--sans)">Open issues</b><button class="iconbtn" id="cpIssuesX" aria-label="Close">✕</button></div><div id="cpIssueList" class="cp-list"><p class="hint">Loading…</p></div></div></div>
+  <form id="cpAsk" class="cp-ask" autocomplete="off"><textarea id="cpQ" rows="1" aria-label="Tell the coding agent what to do" placeholder="Describe what to build…"></textarea><button class="btn" id="cpGo" type="submit" title="Send (Enter)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-ask"></use></svg> Send</button></form>
+  <div id="cpIssues" hidden><div class="cp-dlg"><div style="flex-direction:row;align-items:center"><b style="flex:1;font:600 .85rem var(--sans)">Open issues</b><button class="iconbtn" id="cpIssuesX" aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button></div><div id="cpIssueList" class="cp-list"><p class="hint">Loading…</p></div></div></div>
   <div id="cpOpen" hidden><div class="cp-dlg">
-   <div class="seg cp-otabs"><button data-o="gh" aria-pressed="true">GitHub</button><button data-o="local" class="localonly">Folder</button><button data-o="new">New project</button><button class="iconbtn" id="cpOpenX" aria-label="Close">✕</button></div>
+   <div class="seg cp-otabs"><button data-o="gh" aria-pressed="true">GitHub</button><button data-o="local" class="localonly">Folder</button><button data-o="new">New project</button><button class="iconbtn" id="cpOpenX" aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button></div>
    <div data-op="gh"><input id="cpRepoQ" placeholder="Search your repositories…"><div id="cpRepos" class="cp-list"><p class="hint">Loading…</p></div></div>
    <div data-op="local" hidden><p class="hint">A folder on this computer, e.g. /home/you/projects/game or C:\Users\you\code\site</p><div class="addrow"><input id="cpLocal" placeholder="Full folder path"><button class="btn" id="cpLocalGo">Open</button></div></div>
    <div data-op="new" hidden><div class="addrow"><input id="cpNew" placeholder="Project name"><button class="btn" id="cpNewGo">Create</button></div></div>
@@ -803,17 +851,17 @@ body.code #q::placeholder{color:var(--accent2)}
  </section>
  <div class="main">
   <header class="bar">
-    <button class="iconbtn" id="openSide" aria-label="Past questions" title="Past questions">☰</button>
+    <button class="iconbtn" id="openSide" aria-label="Past questions" title="Past questions"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-history"></use></svg></button>
     <div class="brand"><svg width="22" height="22" viewBox="0 0 100 100" aria-hidden="true">
       <path d="M20 80 H38 V72 A30 30 0 1 1 62 72 V80 H80" fill="none" stroke="var(--accent2)" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
       <circle cx="50" cy="44.5" r="12" fill="var(--accent)"/></svg><b>ORACLE</b></div>
     <div class="status" id="status" title=""><span class="dot" id="dot"></span><span id="stext">connecting…</span></div>
-    <button class="iconbtn" id="codeBtn" aria-pressed="false" aria-label="Code workspace" title="Code: work on a project (GitHub repo or folder)">&lt;/&gt;</button>
-    <span id="convMenuWrap"><button class="iconbtn" id="convMenuBtn" aria-haspopup="true" aria-expanded="false" aria-label="This conversation" title="Rename or delete this conversation" hidden>⋯</button>
-     <div id="convMenu" role="menu" hidden><div class="cm-title" id="cmTitle"></div><button type="button" role="menuitem" id="cmRename">✎ Rename</button><button type="button" role="menuitem" id="cmDelete" class="danger">🗑 Delete</button></div></span>
-    <button class="iconbtn" id="tempBtn" aria-pressed="false" aria-label="Temporary conversation" title="Temporary conversation: not saved, not remembered">⏳</button>
-    <button class="iconbtn newconv" id="newTop" aria-label="New conversation" title="New conversation (Ctrl+Shift+O)">✎</button>
-    <button class="iconbtn" id="openSettings" aria-label="Appearance" title="Appearance">⚙</button>
+    <button class="iconbtn" id="codeBtn" aria-pressed="false" aria-label="Code workspace" title="Code: work on a project (GitHub repo or folder)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-code"></use></svg></button>
+    <span id="convMenuWrap"><button class="iconbtn" id="convMenuBtn" aria-haspopup="true" aria-expanded="false" aria-label="This conversation" title="Rename or delete this conversation" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-more"></use></svg></button>
+     <div id="convMenu" role="menu" hidden><div class="cm-title" id="cmTitle"></div><button type="button" role="menuitem" id="cmRename"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg> Rename</button><button type="button" role="menuitem" id="cmDelete" class="danger"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg> Delete</button></div></span>
+    <button class="iconbtn" id="tempBtn" aria-pressed="false" aria-label="Temporary conversation" title="Temporary conversation: not saved, not remembered"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-temporary"></use></svg></button>
+    <button class="iconbtn newconv" id="newTop" aria-label="New conversation" title="New conversation (Ctrl+Shift+O)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-new"></use></svg></button>
+    <button class="iconbtn" id="openSettings" aria-label="Appearance" title="Appearance"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-settings"></use></svg></button>
   </header>
 
   <div id="scroll"><div class="col">
@@ -834,20 +882,20 @@ body.code #q::placeholder{color:var(--accent2)}
 
   <footer class="composer"><div class="col">
     <div id="awaken" role="status" aria-live="polite"><span id="awtext"></span><div class="track indef" id="awtrack"><i id="awbar"></i></div></div>
-    <div id="tempbar" role="status" hidden>⏳ <b>Temporary conversation</b>: it isn't saved to your history and isn't remembered in other conversations. It's gone when you start a new one or close ORACLE.</div>
-    <div id="fullbar" role="status" hidden><span id="fulltext"></span><button type="button" class="btn" id="carryover">Continue in a new conversation →</button></div>
-    <div id="replying" role="status"><span>↪ Replying to</span><b id="replyq"></b><button type="button" id="replyx" aria-label="Stop replying to this answer">✕</button></div>
+    <div id="tempbar" role="status" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-temporary"></use></svg> <b>Temporary conversation</b>: it isn't saved to your history and isn't remembered in other conversations. It's gone when you start a new one or close ORACLE.</div>
+    <div id="fullbar" role="status" hidden><span id="fulltext"></span><button type="button" class="btn" id="carryover">Continue in a new conversation <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-forward"></use></svg></button></div>
+    <div id="replying" role="status"><span><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reply"></use></svg> Replying to</span><b id="replyq"></b><button type="button" id="replyx" aria-label="Stop replying to this answer"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button></div>
     <div id="chips" aria-label="Attachments"></div>
     <form id="f" class="box">
       <div id="slash" role="listbox" aria-label="Commands" hidden></div>
-      <button type="button" id="attach" aria-label="Attach photos, videos or files" title="Attach photos, videos or files (or drop / paste them)">📎</button>
+      <button type="button" id="attach" aria-label="Attach photos, videos or files" title="Attach photos, videos or files (or drop / paste them)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-attach"></use></svg></button>
       <input type="file" id="file" multiple hidden>
       <textarea id="q" rows="1" placeholder="What do you seek to know?" aria-label="Your question" autofocus></textarea>
-      <button id="go" type="submit" aria-label="Ask" disabled>✧</button>
+      <button id="go" type="submit" aria-label="Ask" disabled><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-ask"></use></svg></button>
     </form>
     <div class="under"><span class="left"><span class="effort seg" id="effort" role="radiogroup" aria-label="How hard to think">
-      <button type="button" data-e="instant" title="Instant: a quick answer from a small fast model (Alt+1)">⚡ Instant</button><button type="button" data-e="think" title="Think: your main model (Alt+2). Reasoning commands like /tot go deeper at higher effort.">✧ Think</button><button type="button" data-e="deep" title="All in: the biggest model this computer can run; reasoning commands (/sc, /tot, /oracle …) use their largest settings. Slower (Alt+3)">☄ All in</button></span>
-      <button type="button" id="webtoggle" aria-pressed="true">🌐 web search on</button><button type="button" id="styletoggle" aria-pressed="true" hidden>🎨 my style</button><button type="button" id="privtoggle" aria-pressed="false" title="Private conversations aren't used in your other conversations">🔓 memory</button><span id="hint"></span></span><span class="keys"><kbd>Enter</kbd> ask · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · <kbd>Esc</kbd> stop</span></div>
+      <button type="button" data-e="instant" title="Instant: a quick answer from a small fast model (Alt+1)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-instant"></use></svg> Instant</button><button type="button" data-e="think" title="Think: your main model (Alt+2). Reasoning commands like /tot go deeper at higher effort."><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-think"></use></svg> Think</button><button type="button" data-e="deep" title="All in: the biggest model this computer can run; reasoning commands (/sc, /tot, /oracle …) use their largest settings. Slower (Alt+3)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-deep"></use></svg> All in</button></span>
+      <button type="button" id="webtoggle" aria-pressed="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-web"></use></svg> web search on</button><button type="button" id="styletoggle" aria-pressed="true" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-palette"></use></svg> my style</button><button type="button" id="privtoggle" aria-pressed="false" title="Private conversations aren't used in your other conversations"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-memory"></use></svg> memory</button><span id="hint"></span></span><span class="keys"><kbd>Enter</kbd> ask · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · <kbd>Esc</kbd> stop</span></div>
   </div></footer>
  </div>
 </div>
@@ -855,6 +903,7 @@ body.code #q::placeholder{color:var(--accent2)}
 <script>
 const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
 const root=document.documentElement, feed=$('#feed'), q=$('#q'), scroller=$('#scroll');
+const uiIcon=name=>`<svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-${name}"></use></svg>`;
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 
 /* =========================================================== settings */
@@ -884,11 +933,11 @@ function apply(){
  $$('.seg').forEach(g=>g.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===S[g.dataset.key])));
  $$('#effort button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.e===S.effort));
  const wt=document.getElementById('webtoggle');if(wt){const on=S.web!=='off';wt.setAttribute('aria-pressed',on);
-  wt.textContent=on?'🌐 web search on':'🌐 web search off';wt.title=on?'Open questions search the web (click to turn off)':'Answers come only from the local model (click to turn on)'}
+  wt.innerHTML=uiIcon('web')+(on?' web search on':' web search off');wt.title=on?'Open questions search the web (click to turn off)':'Answers come only from the local model (click to turn on)'}
  styleUI();
  localStorage.setItem(SKEY,JSON.stringify(S));startBg();}
 function styleUI(){const b=document.getElementById('styletoggle');if(!b)return;const on=S.style!=='off';
- b.hidden=!(typeof TASTEON!=='undefined'&&TASTEON);b.setAttribute('aria-pressed',on);b.textContent=on?'🎨 my style':'🎨 style off';
+ b.hidden=!(typeof TASTEON!=='undefined'&&TASTEON);b.setAttribute('aria-pressed',on);b.innerHTML=uiIcon('palette')+(on?' my style':' style off');
  b.title=on?'New pictures, thumbnails, logos and designs follow what the Taste engine learned (click to make this one without it)':'Your learned styles are off: results come out without your personal style (click to turn back on)'}
 function set(k,v){S[k]=v;apply()}
 var ACCENTS=['','#f2c46d','#ff9fb8','#ff6b6b','#ffa94d','#ffe066','#8ce99a','#5eead4','#66d9ff','#7aa2ff','#b197fc','#ffffff'];
@@ -1057,55 +1106,55 @@ $('#f').onsubmit=e=>{e.preventDefault();busy?stop():ask()};
 
 /* =========================================================== slash commands */
 const COMMANDS=[
- ['Create','write','✍️','Creative writing: story, poem, script, speech… (brief, draft, critique, revise)','force','a short story about a lighthouse keeper who finds a letter'],
- ['Create','lyrics','🎤','Songwriting: lyrics with sections, hook and chords','force','an indie folk song about leaving home'],
- ['Create','image','🖼️','Paint a picture','force','a lighthouse at dusk, oil painting'],
- ['Create','studio','🎛️','Image studio: model, size, steps, face fix, upscale (prompt optional)','force',''],
- ['Create','edit','✎','Change a photo (attach one, or the last picture)','force','change the background to a beach'],
- ['Create','thumbnail','▶','YouTube thumbnail with text (attach several screenshots to combine them into one shot)','force','Helldivers 2 stream "Liberty Calls"'],
- ['Create','poster','🪧','Poster with text','force','jazz night, Friday 9pm'],
- ['Create','cover','💿','Album / podcast cover','force','"Night Shift" synthwave album'],
- ['Create','video','🎬','Make a video clip','force','waves crashing on black rocks at sunset'],
- ['Create','slideshow','🎞️','Slideshow of painted shots','force','a cozy autumn cabin'],
- ['Create','animate','✨','Bring a photo to life (attach one, or the last picture)','force','gentle wind in the trees'],
- ['Create','song','🎤','Song with vocals and lyrics','force','upbeat indie pop about road trips'],
- ['Create','music','🎹','Instrumental piece','force','calm lo-fi piano'],
- ['Create','musicstudio','🎚️','Music studio: song or instrumental with your lyrics, style, vocals, length, quality (then mix and master)','action',''],
- ['Build','design','📐','Web page, UI or graphic (HTML)','force','landing page for a coffee roaster'],
- ['Build','game','🎮','HTML5 game or 3D project','force','a snake game with neon graphics'],
- ['Build','code','⌨️','Write and test code','force','a python function that merges sorted lists'],
+['Create','write',uiIcon('edit'),'Creative writing: story, poem, script, speech… (brief, draft, critique, revise)','force','a short story about a lighthouse keeper who finds a letter'],
+['Create','lyrics',uiIcon('audio'),'Songwriting: lyrics with sections, hook and chords','force','an indie folk song about leaving home'],
+['Create','image',uiIcon('image'),'Paint a picture','force','a lighthouse at dusk, oil painting'],
+['Create','studio',uiIcon('settings'),'Image studio: model, size, steps, face fix, upscale (prompt optional)','force',''],
+['Create','edit',uiIcon('edit'),'Change a photo (attach one, or the last picture)','force','change the background to a beach'],
+['Create','thumbnail',uiIcon('play'),'YouTube thumbnail with text (attach several screenshots to combine them into one shot)','force','Helldivers 2 stream "Liberty Calls"'],
+['Create','poster',uiIcon('file'),'Poster with text','force','jazz night, Friday 9pm'],
+['Create','cover',uiIcon('image'),'Album / podcast cover','force','"Night Shift" synthwave album'],
+['Create','video',uiIcon('video'),'Make a video clip','force','waves crashing on black rocks at sunset'],
+['Create','slideshow',uiIcon('image'),'Slideshow of painted shots','force','a cozy autumn cabin'],
+['Create','animate',uiIcon('ask'),'Bring a photo to life (attach one, or the last picture)','force','gentle wind in the trees'],
+['Create','song',uiIcon('audio'),'Song with vocals and lyrics','force','upbeat indie pop about road trips'],
+['Create','music',uiIcon('audio'),'Instrumental piece','force','calm lo-fi piano'],
+['Create','musicstudio',uiIcon('settings'),'Music studio: song or instrumental with your lyrics, style, vocals, length, quality (then mix and master)','action',''],
+['Build','design',uiIcon('image'),'Web page, UI or graphic (HTML)','force','landing page for a coffee roaster'],
+['Build','game',uiIcon('play'),'HTML5 game or 3D project','force','a snake game with neon graphics'],
+['Build','code',uiIcon('code'),'Write and test code','force','a python function that merges sorted lists'],
  ['Reason','oracle','Ω','ALL methods: frame, attack several ways, cross-examine, verify','force','is it cheaper to rent or buy in Seattle over 10 years?'],
- ['Reason','cot','⛓️','Chain-of-Thought: step-by-step reasoning','force','a bat and ball cost $1.10…'],
- ['Reason','sc','🗳️','Self-Consistency: several chains, majority vote','force','how many r’s are in “strawberry”?'],
- ['Reason','tot','🌳','Tree of Thoughts: branch, score, expand the best','force','solve the 24 game with 4 7 8 8'],
- ['Reason','got','🕸️','Graph of Thoughts: merge independent solutions','force','plan a 3-day Kyoto itinerary'],
- ['Reason','react','🛠️','ReAct: reason + act (web, calculator, code)','force','how many days until the next leap day?'],
- ['Reason','pal','🧮','Program-Aided (PAL/PoT): write and run code','force','compound interest on $5k at 4.5% for 7 years'],
- ['Reason','l2m','🪜','Least-to-Most: sub-problems, easiest first','force','how to budget a kitchen remodel'],
- ['Reason','plan','🗺️','Plan-and-Solve: plan first, then execute','force','schedule 5 meetings with constraints…'],
- ['Reason','stepback','↩','Step-Back: general principle first','force','why does ice float?'],
- ['Reason','selfask','❓','Self-Ask: follow-up questions with search','force','who was president when the Space Needle opened?'],
- ['Reason','refine','🔁','Self-Refine: draft, critique, revise','force','a cover letter for a junior dev role'],
- ['Reason','cove','✅','Chain-of-Verification: check each claim','force','list 5 facts about the Mariana Trench'],
- ['Reason','debate','⚖️','Multi-agent Debate: argue, then a judge decides','force','is nuclear power good for climate?'],
- ['Reason','analogy','🔗','Analogical: recall similar problems first','force','design a fair chore rota for 4 people'],
- ['Reason','sot','🦴','Skeleton-of-Thought: outline, then expand','force','pros and cons of remote work'],
- ['Reason','socratic','🏛️','Socratic questioning: probe assumptions','force','is free will an illusion?'],
+['Reason','cot',uiIcon('link'),'Chain-of-Thought: step-by-step reasoning','force','a bat and ball cost $1.10…'],
+['Reason','sc',uiIcon('check'),'Self-Consistency: several chains, majority vote','force','how many r’s are in “strawberry”?'],
+['Reason','tot',uiIcon('branch'),'Tree of Thoughts: branch, score, expand the best','force','solve the 24 game with 4 7 8 8'],
+['Reason','got',uiIcon('branch'),'Graph of Thoughts: merge independent solutions','force','plan a 3-day Kyoto itinerary'],
+['Reason','react',uiIcon('settings'),'ReAct: reason + act (web, calculator, code)','force','how many days until the next leap day?'],
+['Reason','pal',uiIcon('code'),'Program-Aided (PAL/PoT): write and run code','force','compound interest on $5k at 4.5% for 7 years'],
+['Reason','l2m',uiIcon('list'),'Least-to-Most: sub-problems, easiest first','force','how to budget a kitchen remodel'],
+['Reason','plan',uiIcon('list'),'Plan-and-Solve: plan first, then execute','force','schedule 5 meetings with constraints…'],
+['Reason','stepback',uiIcon('reply'),'Step-Back: general principle first','force','why does ice float?'],
+['Reason','selfask',uiIcon('help'),'Self-Ask: follow-up questions with search','force','who was president when the Space Needle opened?'],
+['Reason','refine',uiIcon('reload'),'Self-Refine: draft, critique, revise','force','a cover letter for a junior dev role'],
+['Reason','cove',uiIcon('check'),'Chain-of-Verification: check each claim','force','list 5 facts about the Mariana Trench'],
+['Reason','debate',uiIcon('chat'),'Multi-agent Debate: argue, then a judge decides','force','is nuclear power good for climate?'],
+['Reason','analogy',uiIcon('link'),'Analogical: recall similar problems first','force','design a fair chore rota for 4 people'],
+['Reason','sot',uiIcon('list'),'Skeleton-of-Thought: outline, then expand','force','pros and cons of remote work'],
+['Reason','socratic',uiIcon('help'),'Socratic questioning: probe assumptions','force','is free will an illusion?'],
  ['Reason','deductive','∴','Formal deduction: premises → valid conclusion','force','all A are B; some C are A; what follows?'],
- ['Reason','abductive','🔍','Abductive: best explanation for evidence','force','my car won’t start but the lights work'],
+['Reason','abductive',uiIcon('search'),'Abductive: best explanation for evidence','force','my car won’t start but the lights work'],
  ['Reason','exact','∫','Exact engines: symbolic math, logic, units','force','integrate x^2 sin(x)'],
- ['Think','browse','🧭','Go to a website and find something (with links)','force','civitai.com a good model for comic book characters'],
- ['Think','library','📚','Search your library and your other conversations','force','what did we decide about the logo colours?'],
- ['Think','research','🔬','Deep research: many searches, a cited report','force','the state of solid-state batteries in 2026'],
- ['Think','search','🌐','Search the web for this answer','force','best ramen in Seattle'],
- ['Think','noweb','🔒','Answer without searching the web','force','explain how vaccines work'],
- ['Think','instant','⚡','Quick answer (just this message)','effort',''],
- ['Think','think','✧','Careful answer (just this message)','effort',''],
- ['Think','allin','☄','Everything it’s got (just this message)','effort',''],
- ['ORACLE','new','✚','Start a new conversation','action',''],
- ['ORACLE','attach','📎','Attach photos, videos or files','action',''],
- ['ORACLE','settings','⚙','Open settings','action',''],
- ['ORACLE','help','?','What each command does','action','']];
+['Think','browse',uiIcon('web'),'Go to a website and find something (with links)','force','civitai.com a good model for comic book characters'],
+['Think','library',uiIcon('folder'),'Search your library and your other conversations','force','what did we decide about the logo colours?'],
+['Think','research',uiIcon('search'),'Deep research: many searches, a cited report','force','the state of solid-state batteries in 2026'],
+['Think','search',uiIcon('web'),'Search the web for this answer','force','best ramen in Seattle'],
+['Think','noweb',uiIcon('lock'),'Answer without searching the web','force','explain how vaccines work'],
+['Think','instant',uiIcon('instant'),'Quick answer (just this message)','effort',''],
+['Think','think',uiIcon('think'),'Careful answer (just this message)','effort',''],
+['Think','allin',uiIcon('deep'),'Everything it’s got (just this message)','effort',''],
+['ORACLE','new',uiIcon('new'),'Start a new conversation','action',''],
+['ORACLE','attach',uiIcon('attach'),'Attach photos, videos or files','action',''],
+['ORACLE','settings',uiIcon('settings'),'Open settings','action',''],
+['ORACLE','help',uiIcon('help'),'What each command does','action','']];
 let slashSel=0,slashList=[];
 function slashOpen(){return !$('#slash').hidden}
 function slashClose(){$('#slash').hidden=true;slashList=[]}
@@ -1147,19 +1196,19 @@ const nearBottom=()=>scroller.scrollHeight-scroller.scrollTop-scroller.clientHei
 const toBottom=(force)=>{if(force||nearBottom())scroller.scrollTop=scroller.scrollHeight};
 function attRow(list){if(!list||!list.length)return'';
  return `<div class="q-att">${list.map(a=>`<a class="th-link" href="${esc(a.url)}" target="_blank" rel="noopener">${chipHTML(Object.assign({state:'ready',supported:true},a),false)}</a>`+
-  (a.kind==='image'?`<button class="link" onclick="openEditor('${esc(a.id)}','${esc(a.url)}')" title="Change part of this photo">✎ edit</button>`:'')).join('')}</div>`}
+  (a.kind==='image'?`<button class="link" onclick="openEditor('${esc(a.id)}','${esc(a.url)}')" title="Change part of this photo"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg> edit</button>`:'')).join('')}</div>`}
 function newCard(question,list){const d=document.createElement('article');d.className='card enter pending';
  d.addEventListener('animationend',()=>d.classList.remove('enter'),{once:true});
- d._q=question;d._atts=list||[];d.innerHTML=`<div class="q"><span class="qt">${esc(question)}</span><button class="qedit" title="Edit and resubmit" aria-label="Edit this question and resubmit">✎</button></div>${attRow(list)}<div class="answer-text">thinking…</div><div class="stream"></div>`;
+ d._q=question;d._atts=list||[];d.innerHTML=`<div class="q"><span class="qt">${esc(question)}</span><button class="qedit" title="Edit and resubmit" aria-label="Edit this question and resubmit"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg></button></div>${attRow(list)}<div class="answer-text">thinking…</div><div class="stream"></div>`;
  return d}
-const EFF_NEXT={instant:['think','▲ think harder'],think:['deep','☄ go all in']};
+const EFF_NEXT={instant:['think',uiIcon('instant')+' think harder'],think:['deep',uiIcon('deep')+' go all in']};
 function harder(r){const e=r.meta&&r.meta.effort,n=EFF_NEXT[e];
  if(!n||!/^(local-llm|code|design)/.test(r.solver||'')||(r.meta.kind==='plan'))return '';
  return `<button class="link harder" data-e="${n[0]}" title="Ask again with more reasoning power">${n[1]}</button>`}
 function shareLinks(r){const txt=r.raw||r.answer||'';if(!['markdown','text'].includes(r.format||'text')||!txt||r.kind==='stopped')return '';
  const code=/^code/.test(r.solver||'')&&/```/.test(txt);
- return (CONN.google.connected?'<button class="link gdoc" title="Save this answer as a Google Doc">⇪ Docs</button>':'')+
-  (code&&CONN.github.connected?'<button class="link gist" title="Publish the code as a GitHub gist">⇪ Gist</button>':'')}
+ return (CONN.google.connected?'<button class="link gdoc" title="Save this answer as a Google Doc"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-upload"></use></svg> Docs</button>':'')+
+  (code&&CONN.github.connected?'<button class="link gist" title="Publish the code as a GitHub gist"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-upload"></use></svg> Gist</button>':'')}
 function fill(d,r){
  const isVPlan=r.format==='video_plan',isPlan=r.format==='image_plan',isImage=r.format==='image',isVideo=r.format==='video',isAudio=r.format==='audio';
  const isMd=r.format==='markdown'||r.format==='design',isDesign=r.format==='design',k=(r.meta&&r.meta.kind)||r.kind||'unknown';
@@ -1168,11 +1217,11 @@ function fill(d,r){
  const long=!isMd&&r.answer.length>140;
  d.className='card '+(TONE[k]||'k-warn')+' '+k+(long?' long':'');
  d._r=r;d._q=r.question;d._atts=(r.meta&&r.meta.attachments)||[];
- d.innerHTML=`<div class="q"><span class="qt">${esc(r.question)}</span><button class="qedit" title="Edit and resubmit" aria-label="Edit this question and resubmit">✎</button></div>${attRow(r.meta&&r.meta.attachments)}`+
+ d.innerHTML=`<div class="q"><span class="qt">${esc(r.question)}</span><button class="qedit" title="Edit and resubmit" aria-label="Edit this question and resubmit"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg></button></div>${attRow(r.meta&&r.meta.attachments)}`+
   (isPlan||isVPlan?'<div class="studio-slot"></div>':isAudio?'<div class="aud-slot"></div>':isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
   `<div class="meta"><span class="badge">${esc(label)}</span><span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
    <span>${Math.round(r.confidence*100)}%</span><span class="sp"></span>
-   <button class="link copy">copy</button><button class="link again" title="Ask again">↻ ask again</button><button class="link reply" title="Ask a follow-up about this answer">↪ reply</button><button class="link rmturn" title="Remove this question and answer from the conversation">✕ remove</button>${harder(r)}${shareLinks(r)}
+   <button class="link copy">copy</button><button class="link again" title="Ask again"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg> ask again</button><button class="link reply" title="Ask a follow-up about this answer"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reply"></use></svg> reply</button><button class="link rmturn" title="Remove this question and answer from the conversation"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg> remove</button>${harder(r)}${shareLinks(r)}
    ${steps?'<button class="link why" aria-expanded="false">show reasoning ▾</button>':''}</div>
   <div class="trace"><div><ol>${steps}</ol></div></div>`;
  const w=d.querySelector('.why');if(w)w.onclick=()=>{const t=d.querySelector('.trace'),o=t.classList.toggle('open');
@@ -1377,7 +1426,7 @@ function fillDesign(d,r){
    <div class="seg tabs"><button data-tab="preview" aria-pressed="true">Preview</button><button data-tab="code" aria-pressed="false">Code</button></div>
    <div class="seg devices">${Object.keys(DEVICES).map(k=>`<button data-dev="${k}" aria-pressed="${k===d.dataset.device}">${k[0].toUpperCase()+k.slice(1)}</button>`).join('')}</div>
    <span class="sp"></span>
-   <button class="link full" title="Full screen preview">⤢ full screen</button><button class="link save">save</button><button class="link open">open in browser</button></div>
+   <button class="link full" title="Full screen preview"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-expand"></use></svg> full screen</button><button class="link save">save</button><button class="link open">open in browser</button></div>
   <div class="stage"><div class="frame-wrap"><iframe sandbox="allow-scripts allow-forms" title="Design preview"></iframe></div></div>
   <div class="codeview" hidden></div>
   <div class="qa" aria-live="polite"></div></div>`+creativePanel(r)+(r.answer?`<div class="md rationale">${md(r.answer)}</div>`:'');
@@ -1413,10 +1462,10 @@ function fillDesign(d,r){
  dz.querySelector('.open').onclick=()=>post('/api/design/open',{html,question:r.question}).then(o=>toast('Opened '+o.path))}
  dz.querySelector('.full').onclick=()=>openFull(html,d.dataset.device,prep);
  const title=(html.match(/<title>([^<]*)<\/title>/i)||[])[1]||(proj&&proj.title)||'oracle-design';
- const tb=dz.querySelector('.dtools'),add=(cls,label,tip)=>{const b=document.createElement('button');b.className='link '+cls;b.textContent=label;b.title=tip;tb.append(b);return b};
- if(CONN.github.connected)add('ghpub','⇪ GitHub','Publish as a GitHub repository (optionally a live website)').onclick=()=>
+ const tb=dz.querySelector('.dtools'),add=(cls,label,tip)=>{const b=document.createElement('button');b.className='link '+cls;b.innerHTML=uiIcon('upload')+' '+label;b.title=tip;tb.append(b);return b};
+ if(CONN.github.connected)add('ghpub','GitHub','Publish as a GitHub repository (optionally a live website)').onclick=()=>
   toGitHub(proj?{kind:'project',id:proj.id}:{kind:'design',html},{name:title,site:true});
- if(CONN.google.connected)add('gdpub','⇪ Drive','Save to Google Drive').onclick=()=>
+ if(CONN.google.connected)add('gdpub','Drive','Save to Google Drive').onclick=()=>
   toDrive(proj?{kind:'project',id:proj.id}:{kind:'design',html,title},proj?'the project (zip)':'the page');
  if(r.meta.checks)renderQA(dz.querySelector('.qa'),r.meta.checks)}
 function renderQA(box,qa,note){
@@ -1467,11 +1516,11 @@ function lightbox(src){const o=document.createElement('div');o.className='lightb
 function fillImage(d,r){
  const m=r.meta,slot=d.querySelector('.img-slot'),ar=(m.width/m.height)||1;
  const figs=m.images.map(i=>`<figure><img src="${imgUrl(i.file)}" alt="${esc(m.prompt)}" loading="lazy" style="aspect-ratio:${m.width}/${m.height}">
-  <figcaption><button data-act="animate" data-f="${esc(i.file)}" title="Turn this picture into a short video">▶ animate</button><button data-act="edit" data-f="${esc(i.file)}" title="Change part of this picture">✎ edit</button>${CONN.google.connected?`<button data-act="drive" data-f="${esc(i.file)}" title="Save to Google Drive">⇪ Drive</button>`:''}${m.edit||m.graphic?'':`<button data-act="faces" data-f="${esc(i.file)}" data-seed="${i.seed}" title="Repaint faces up close for sharper, matching eyes">☺ fix faces</button>`}<button data-act="upscale" data-f="${esc(i.file)}" title="Make it bigger and sharper (2×)">⤢ upscale</button>${m.settings?`<button data-act="adjust" data-seed="${i.seed}" title="Open this picture's settings in the studio">⚙ adjust</button>`:''}<button data-act="wall" data-f="${esc(i.file)}" title="Use this picture as ORACLE's wallpaper">🖼 wallpaper</button><button data-act="save" data-f="${esc(i.file)}">save</button><button data-act="open" data-f="${esc(i.file)}">open</button></figcaption></figure>`).join('');
+  <figcaption><button data-act="animate" data-f="${esc(i.file)}" title="Turn this picture into a short video"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-play"></use></svg> animate</button><button data-act="edit" data-f="${esc(i.file)}" title="Change part of this picture"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg> edit</button>${CONN.google.connected?`<button data-act="drive" data-f="${esc(i.file)}" title="Save to Google Drive"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-upload"></use></svg> Drive</button>`:''}${m.edit||m.graphic?'':`<button data-act="faces" data-f="${esc(i.file)}" data-seed="${i.seed}" title="Repaint faces up close for sharper, matching eyes"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-image"></use></svg> fix faces</button>`}<button data-act="upscale" data-f="${esc(i.file)}" title="Make it bigger and sharper (2×)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-expand"></use></svg> upscale</button>${m.settings?`<button data-act="adjust" data-seed="${i.seed}" title="Open this picture's settings in the studio"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-settings"></use></svg> adjust</button>`:''}<button data-act="wall" data-f="${esc(i.file)}" title="Use this picture as ORACLE's wallpaper"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-image"></use></svg> wallpaper</button><button data-act="save" data-f="${esc(i.file)}"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-download"></use></svg> save</button><button data-act="open" data-f="${esc(i.file)}">open</button></figcaption></figure>`).join('');
  slot.innerHTML=`<div class="gallery ${m.images.length===1&&!d._painting?'one':''}" style="--ar:${ar}">${figs}${d._painting?
    `<div class="painting" style="aspect-ratio:${m.width}/${m.height}"><span>${esc(d._painting)}</span></div>`.repeat(d._pending||1):''}</div>
   <p class="prompt-line"><b>Prompt</b> ${esc(m.prompt)}</p>
-  <div class="dtools">${m.graphic?'<button class="btn gtext">Aa edit text</button>':m.edit?'':`<button class="btn vary"${d._painting?' disabled':''}>✧ 2 variations</button>`}
+  <div class="dtools">${m.graphic?'<button class="btn gtext">Aa edit text</button>':m.edit?'':`<button class="btn vary"${d._painting?' disabled':''}><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-think"></use></svg> 2 variations</button>`}
    <span class="hint">${m.width}×${m.height} · ${m.images.length} image${m.images.length>1?'s':''}</span></div>`;
  slot.querySelectorAll('img').forEach(im=>im.onclick=()=>lightbox(im.src));
  slot.querySelectorAll('figcaption button').forEach(b=>b.onclick=async()=>{
@@ -1567,14 +1616,14 @@ function fillAudio(d,r){
  const fmt=t=>`${Math.floor(t/60)}:${String(Math.floor(t%60)).padStart(2,'0')}`;
  const sung=m.lyrics&&m.lyrics!=='[instrumental]';
  slot.innerHTML=`<p class="song-title">${esc(m.title)}</p><p class="prompt-line">${esc(m.tags)}</p>
-  <div class="track"><button class="playbtn" aria-label="Play">▶</button><canvas class="wave" aria-label="Waveform; click to seek"></canvas>
+  <div class="track"><button class="playbtn" aria-label="Play"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-play"></use></svg></button><canvas class="wave" aria-label="Waveform; click to seek"></canvas>
    <span class="ttime">0:00 / ${fmt(au.duration)}</span></div><audio preload="metadata" src="${url('mp3')}"></audio>
   ${m.kind==='song'?`<details class="lyrics"${sung?'':' hidden'}><summary>Lyrics · edit and re-render</summary>
    <textarea spellcheck="true">${esc(m.lyrics||'')}</textarea><button class="btn rerender" style="margin-top:.5rem">♪ re-render with these lyrics</button></details>`:''}
   ${m.kind==='song'?'<details class="mixer"><summary>🎚 Mix &amp; master · stems, EQ, compression</summary><div class="mbody"></div></details>':''}
-  <div class="dtools" style="margin-top:.6rem"><button class="btn retake">↻ another take</button>
+  <div class="dtools" style="margin-top:.6rem"><button class="btn retake"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg> another take</button>
    ${m.kind==='composed'?'<button class="btn fullsong" title="Turn this into a produced song with the song engine">♪ make it a full song</button>':''}
-   <span class="sp"></span>${m.files.map(x=>`<button class="link asave" data-x="${x}">save ${x.toUpperCase()}</button>`).join('')}${CONN.google.connected?'<button class="link adrive">⇪ Drive</button>':''}</div>`;
+   <span class="sp"></span>${m.files.map(x=>`<button class="link asave" data-x="${x}"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-download"></use></svg> save ${x.toUpperCase()}</button>`).join('')}${CONN.google.connected?'<button class="link adrive"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-upload"></use></svg> Drive</button>':''}</div>`;
  const a=slot.querySelector('audio'),cv=slot.querySelector('canvas'),btn=slot.querySelector('.playbtn'),tm=slot.querySelector('.ttime');
  const draw=()=>{const dpr=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=w*dpr;cv.height=h*dpr;
   const g=cv.getContext('2d');g.scale(dpr,dpr);const pk=au.peaks||[],n=pk.length||1,bw=w/n,prog=(a.currentTime||0)/(au.duration||1);
@@ -1582,7 +1631,7 @@ function fillAudio(d,r){
   pk.forEach((p,i)=>{const bh=Math.max(1.5,p*h*.95);g.fillStyle=i/n<=prog?on:off;g.fillRect(i*bw,(h-bh)/2,Math.max(1,bw-.6),bh)})};
  draw();new ResizeObserver(draw).observe(cv);
  a.ontimeupdate=()=>{tm.textContent=`${fmt(a.currentTime)} / ${fmt(au.duration)}`;draw()};
- a.onplay=()=>{btn.textContent='❚❚';document.querySelectorAll('audio').forEach(o=>o!==a&&o.pause())};a.onpause=a.onended=()=>{btn.textContent='▶'};
+ a.onplay=()=>{btn.innerHTML=uiIcon('pause');btn.setAttribute('aria-label','Pause');document.querySelectorAll('audio').forEach(o=>o!==a&&o.pause())};a.onpause=a.onended=()=>{btn.innerHTML=uiIcon('play');btn.setAttribute('aria-label','Play')};
  btn.onclick=()=>a.paused?a.play():a.pause();
  cv.onclick=e=>{const r0=cv.getBoundingClientRect();a.currentTime=(e.clientX-r0.left)/r0.width*au.duration;if(a.paused)a.play()};
  slot.querySelectorAll('.asave').forEach(b=>b.onclick=async()=>{const o=await fetch('/api/audio/save',{method:'POST',headers:{'Content-Type':'application/json'},
@@ -1633,7 +1682,7 @@ function mixUI(d,r){
  const knob=(k,lab,min,max,step,v,u)=>`<label class="mk">${lab}<input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}"><output>${v}${u||''}</output></label>`;
  const render=()=>{const was=Object.fromEntries(chans.map(c=>[c.name,c]));chans=ch0().map(c=>Object.assign({vol:0,pan:0,low:0,mid:0,high:0,hp:0,comp:0,mute:false,solo:false},was[c.name]||{},c));
   box.querySelector('.mbody').innerHTML=`
-  <div class="mrowt"><button class="btn mplay">▶ preview</button><span class="hint mpos"></span><span class="sp"></span>
+  <div class="mrowt"><button class="btn mplay"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-play"></use></svg> preview</button><span class="hint mpos"></span><span class="sp"></span>
    <select class="mpre" aria-label="Preset"><option value="">preset…</option><option value="natural">Natural</option><option value="warm">Warm</option>
    <option value="bright">Bright &amp; punchy</option><option value="loud">Loud master</option><option value="reset">Reset</option></select></div>
   <div class="mstrips">${chans.map((c,i)=>`<div class="mstrip" data-i="${i}"><b>${esc(c.name.replace('_',' '))}</b>
@@ -1675,10 +1724,10 @@ function mixUI(d,r){
  async function load(c){const ab=await Promise.all(chans.map(ch=>fetch(furl(ch.file)).then(x=>{if(!x.ok)throw new Error('missing '+ch.file);return x.arrayBuffer()})));
   return Promise.all(ab.map(b=>c.decodeAudioData(b)))}
  const stopP=()=>{srcs.forEach(s=>{try{s.stop()}catch(e){}});srcs=[];if(playing)off+=ctx.currentTime-t0;playing=false;
-  const b=box.querySelector('.mplay');if(b)b.textContent='▶ preview'};
+  const b=box.querySelector('.mplay');if(b)b.innerHTML=uiIcon('play')+' preview'};
  async function play(){if(!ctx)ctx=new AudioContext();if(!bufs){box.querySelector('.mpos').textContent='loading…';bufs=await load(ctx)}
   document.querySelectorAll('audio').forEach(o=>o.pause());if(off>=bufs[0].duration)off=0;
-  srcs=graph(ctx,bufs);t0=ctx.currentTime;srcs.forEach(s=>s.start(0,off));playing=true;box.querySelector('.mplay').textContent='❚❚ pause';
+  srcs=graph(ctx,bufs);t0=ctx.currentTime;srcs.forEach(s=>s.start(0,off));playing=true;box.querySelector('.mplay').innerHTML=uiIcon('pause')+' pause';
   srcs[0].onended=()=>{if(playing&&ctx.currentTime-t0+off>=bufs[0].duration-.05){stopP();off=0}}}
  const live=()=>{if(playing){stopP();play()}};
  function bind(){
@@ -1716,9 +1765,9 @@ function fillVideo(d,r){
  slot.innerHTML=`<div class="player"><video controls loop autoplay muted playsinline preload="metadata"
    poster="/api/video/file/${encodeURIComponent(v.poster)}" src="${src}" style="aspect-ratio:${v.width}/${v.height}"></video></div>
   <p class="prompt-line"><b>${r.meta.mode==='slides'?'Shots':'Prompt'}</b> ${esc(r.meta.prompt)}</p>
-  <div class="dtools">${r.meta.mode==='text'?'<button class="btn retake">↻ another take</button>':''}
-   ${r.meta.settings?'<button class="btn vadjust" title="Open this clip\'s settings in the video studio">⚙ adjust</button>':''}
-   <button class="link vsave">save</button><button class="link vopen">open</button>${CONN.google.connected?'<button class="link vdrive">⇪ Drive</button>':''}
+  <div class="dtools">${r.meta.mode==='text'?'<button class="btn retake"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg> another take</button>':''}
+   ${r.meta.settings?'<button class="btn vadjust" title="Open this clip\'s settings in the video studio"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-settings"></use></svg> adjust</button>':''}
+   <button class="link vsave"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-download"></use></svg> save</button><button class="link vopen">open</button>${CONN.google.connected?'<button class="link vdrive"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-upload"></use></svg> Drive</button>':''}
    <select class="vexport" aria-label="Save in another format"><option value="">save as…</option>
     <option value="h264">MP4 · H.264</option><option value="h265">MP4 · H.265 (smaller)</option><option value="webm">WebM · VP9</option>
     <option value="gif">GIF</option><option value="frames">PNG frames (zip)</option></select>
@@ -1741,8 +1790,8 @@ function renderModels(){const box=$('#imgmodels');if(!box)return;if(!MODELS){box
  const P=MODELS.presets,opt=v=>Object.entries(P).map(([k,x])=>`<option value="${k}"${k===v?' selected':''}>${esc(x.label)}</option>`).join('');
  box.innerHTML=MODELS.models.map(m=>`<div class="mrow"><input type="radio" name="defmodel" value="${esc(m.id)}"${m.id===MODELS.default?' checked':''} title="Use by default">
   <span class="nm" title="${esc(m.note||m.name)}">${esc(m.name)}${m.installed?'':' <i class="hint">(downloads on first use'+(m.size_gb?', '+m.size_gb+' GB':'')+')</i>'}${m.note?`<span class="mnote">${esc(m.note)}</span>`:''}</span>
-  ${m.builtin?`<span class="pbadge">${esc(P[m.preset].label)}</span>`:`<select data-id="${esc(m.id)}" aria-label="Settings preset">${opt(m.preset)}</select><button class="link" data-rm="${esc(m.id)}" data-kind="model" title="Remove">✕</button>`}</div>`).join('')+
-  (MODELS.loras.length?'<p class="hint" style="margin:.4rem 0 0">LoRAs</p>'+MODELS.loras.map(l=>`<div class="mrow"><span class="nm">${esc(l.name)}</span><span class="pbadge">${esc(l.arch||'')}</span><button class="link" data-rm="${esc(l.id)}" data-kind="lora" title="Remove">✕</button></div>`).join(''):'');
+  ${m.builtin?`<span class="pbadge">${esc(P[m.preset].label)}</span>`:`<select data-id="${esc(m.id)}" aria-label="Settings preset">${opt(m.preset)}</select><button class="link" data-rm="${esc(m.id)}" data-kind="model" title="Remove"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button>`}</div>`).join('')+
+  (MODELS.loras.length?'<p class="hint" style="margin:.4rem 0 0">LoRAs</p>'+MODELS.loras.map(l=>`<div class="mrow"><span class="nm">${esc(l.name)}</span><span class="pbadge">${esc(l.arch||'')}</span><button class="link" data-rm="${esc(l.id)}" data-kind="lora" title="Remove"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button></div>`).join(''):'');
  box.querySelectorAll('input[name=defmodel]').forEach(i=>i.onchange=()=>jpost('/api/image/models/default',{id:i.value}).then(loadModels));
  box.querySelectorAll('select[data-id]').forEach(x=>x.onchange=()=>jpost('/api/image/models/preset',{id:x.dataset.id,preset:x.value}).then(loadModels));
  box.querySelectorAll('[data-rm]').forEach(b=>b.onclick=()=>{if(confirm('Remove this file from ORACLE? It will be deleted.'))jpost('/api/image/models/remove',{id:b.dataset.rm,kind:b.dataset.kind}).then(loadModels).catch(e=>toast(e.message))});
@@ -1790,9 +1839,9 @@ async function fillStudio(d,r){
   <label>Prompt<textarea data-k="prompt" placeholder="Describe the picture…">${esc(st.prompt)}</textarea></label>
   <label>Avoid (negative prompt)<textarea data-k="negative">${esc(st.negative||'')}</textarea></label>
   <div><div class="loras"></div>${M.loras.length?`<select class="addlora" aria-label="Add a LoRA"><option value="">+ add LoRA…</option>${M.loras.map(l=>`<option value="${esc(l.id)}">${esc(l.name)}</option>`).join('')}</select>`:''}</div>
-  <div class="dtools"><button class="btn paint">🎨 Paint</button><button class="btn reset">Reset to model defaults</button><span class="hint">${st.init_image?'Restyling your picture':''}</span></div></div>`;
+  <div class="dtools"><button class="btn paint"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-palette"></use></svg> Paint</button><button class="btn reset">Reset to model defaults</button><span class="hint">${st.init_image?'Restyling your picture':''}</span></div></div>`;
  const f=k=>slot.querySelector(`[data-k="${k}"]`);
- const drawL=()=>{slot.querySelector('.loras').innerHTML=loras.map((l,i)=>`<span class="lchip">${esc(l.name||l.id)}<input type="number" step="0.05" min="-2" max="2" value="${l.weight??0.8}" data-i="${i}" aria-label="Weight"><button class="link" data-x="${i}">✕</button></span>`).join('');
+ const drawL=()=>{slot.querySelector('.loras').innerHTML=loras.map((l,i)=>`<span class="lchip">${esc(l.name||l.id)}<input type="number" step="0.05" min="-2" max="2" value="${l.weight??0.8}" data-i="${i}" aria-label="Weight"><button class="link" data-x="${i}"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button></span>`).join('');
   slot.querySelectorAll('.lchip input').forEach(x=>x.oninput=()=>loras[x.dataset.i].weight=+x.value);
   slot.querySelectorAll('.lchip [data-x]').forEach(b=>b.onclick=()=>{loras.splice(+b.dataset.x,1);drawL()})};drawL();
  const al=slot.querySelector('.addlora');if(al)al.onchange=()=>{const l=M.loras.find(x=>x.id===al.value);if(l&&!loras.some(x=>x.id===l.id))loras.push({id:l.id,name:l.name,weight:0.8});al.value='';drawL()};
@@ -1886,8 +1935,8 @@ async function restartToUpdate(){if(busy)return toast('ORACLE is busy; restart w
 function updBanner(){let b=document.querySelector('.updbanner');const s=UPD&&UPD.staged,app=UPD&&(UPD.available||[]).find(x=>x.kind==='app');
  if(!s&&!(app&&UPD.settings.app==='ask')){if(b)b.remove();return}
  if(!b){b=document.createElement('div');b.className='updbanner';document.body.append(b)}
- b.innerHTML=s?`✧ ORACLE ${esc(s.version)} is ready — it installs when you close ORACLE <button class="btn">Restart now</button><button class="link" aria-label="Dismiss">✕</button>`
-  :`✧ ${esc(app.name)} is available <button class="btn">${app.can_install?'Download':'Open'}</button><button class="link" aria-label="Dismiss">✕</button>`;
+ b.innerHTML=s?`✧ ORACLE ${esc(s.version)} is ready — it installs when you close ORACLE <button class="btn">Restart now</button><button class="link" aria-label="Dismiss"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button>`
+  :`✧ ${esc(app.name)} is available <button class="btn">${app.can_install?'Download':'Open'}</button><button class="link" aria-label="Dismiss"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button>`;
  const [go,x]=b.querySelectorAll('button');x.onclick=()=>b.remove();
  go.onclick=s?restartToUpdate:app.can_install?async()=>{go.disabled=true;try{UPD=await sseJSON('/api/updates/apply',{id:'app'},m=>go.textContent=m.slice(0,40));updBanner();renderUpdates()}catch(e){toast(e.message)}}:()=>window.open(app.url,'_blank')}
 async function loadUpdates(){try{UPD=await fetch('/api/updates').then(x=>x.json())}catch(e){UPD=null}renderUpdates();updBanner()}
@@ -1909,7 +1958,7 @@ function renderStorage(){const box=$('#stobox');if(!box||!STO)return;const rem=d
  const drives=STO.drives.map(d=>{const pct=Math.round(d.used/d.total*100),low=d.free<20*2**30;
   return `<div class="hint">${esc(d.path)} · <b>${hsz(d.free)} free</b> of ${hsz(d.total)}${low?' — low: big downloads (the photo editor needs ~10–17 GB, video models 10–30 GB) may not fit':''}</div><div class="sto-bar${low?' low':''}"><i style="width:${pct}%"></i></div>`}).join('');
  const row=(name,bytes,btn)=>`<div class="mrow"><span class="nm">${esc(name)}</span><span class="sz">${hsz(bytes)}</span>${btn||''}</div>`;
- const rm=(kind,name)=>rem?'':`<button class="link" data-rmk="${kind}" data-rmn="${esc(name)}" title="Remove">✕</button>`;
+ const rm=(kind,name)=>rem?'':`<button class="link" data-rmk="${kind}" data-rmn="${esc(name)}" title="Remove"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button>`;
  box.innerHTML=drives+
   `<details><summary class="hint">What's using space</summary>${STO.categories.filter(c=>c.bytes>0).map(c=>row(c.name,c.bytes)).join('')}${row('Language models',STO.language_models_bytes)}</details>`+
   (STO.unfinished.length?`<p class="hint" style="margin-top:.5rem"><b>Unfinished downloads</b> (they resume next time; remove them to free space now)</p>${STO.unfinished.map(f=>row(f.name.replace(/\.part$/,''),f.bytes,rm('unfinished',f.name))).join('')}`:'')+
@@ -1939,7 +1988,7 @@ $('#openSettings').addEventListener('click',loadDevices);
 let LIB=null;
 async function loadLibrary(){try{LIB=await fetch('/api/library').then(x=>x.json())}catch(e){LIB=null}renderLibrary()}
 function renderLibrary(){const box=$('#libbox');if(!box||!LIB)return;const ix=LIB.indexing||{},rem=document.body.classList.contains('is-remote');
- box.innerHTML=`<label class="mrow" style="gap:.5rem"><input type="checkbox" id="memon"${LIB.memory?' checked':''}> <span class="nm">Use my library and my other conversations when answering<span class="mnote">Only passages that clearly bear on a question are used, and they're listed under the answer. Conversations marked 🔒 private are never used.</span></span></label>
+ box.innerHTML=`<label class="mrow" style="gap:.5rem"><input type="checkbox" id="memon"${LIB.memory?' checked':''}> <span class="nm">Use my library and my other conversations when answering<span class="mnote">Only passages that clearly bear on a question are used, and they're listed under the answer. Conversations marked <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-lock"></use></svg> private are never used.</span></span></label>
   <p class="hint" style="margin:.5rem 0 .3rem">Library folder: <code>${esc(LIB.folder)}</code><br>${LIB.files} file${LIB.files===1?'':'s'} · ${LIB.conversations} conversation${LIB.conversations===1?'':'s'} saved (${LIB.private} private)${ix.busy&&ix.total?` · indexing ${ix.done}/${ix.total}…`:''}</p>
   <div class="addrow">${rem?'':'<button class="btn" id="libopen">Open folder</button>'}<button class="btn" id="librescan">Rescan</button></div>
   <p class="hint">Put documents ORACLE should always be able to draw on in this folder (notes, manuals, books, code, spreadsheets, PDFs; sub-folders too), then Rescan. Ask with “in my library…” or <code>/library</code> to search it directly.</p>`;
@@ -1987,11 +2036,11 @@ function renderTaste(){const box=$('#tastebox');if(!box||!TASTE)return;const st=
    const waiting=p.examples.filter(e=>e.status==='waiting'||e.status==='analysing').length;
    h+=`<div class="style${act?' active':''}" data-id="${esc(p.id)}"><div class="top"><input class="nm" value="${esc(p.name)}" aria-label="Style name">
     <label class="mrow" style="gap:.3rem;font:.78rem var(--sans)"><input type="radio" name="styact-${use}" class="sact" ${act?'checked':''}> use for new work</label>
-    <button class="iconbtn sdel" title="Delete this style" aria-label="Delete style">🗑</button></div>
+    <button class="iconbtn sdel" title="Delete this style" aria-label="Delete style"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg></button></div>
     <label class="mrow" style="gap:.4rem;font:.78rem var(--sans);align-items:center">For <select class="suse" aria-label="What this style is for">${Object.entries(TASTE.uses||{}).map(([k,v])=>`<option value="${k}"${k===use?' selected':''}>${esc(v)}</option>`).join('')}</select></label>
-    <div class="exs">${p.examples.map(e=>`<div class="ex" title="${esc(e.name)}${e.error?' · '+esc(e.error):''}">${e.file?`<img loading="lazy" src="/api/taste/img/${esc(p.id)}/${esc(e.file)}" alt="">`:`<span class="site">🌐<br>${esc(e.name)}</span>`}<button class="x" data-ex="${esc(e.id)}" aria-label="Remove example">✕</button>${e.status!=='done'?`<span class="st">${e.status==='error'?'⚠ couldn’t read':e.status==='analysing'?'studying…':'waiting…'}</span>`:e.error?'<span class="st">⚠ pixels only</span>':''}</div>`).join('')}</div>
-    ${use==='web'?`<div class="addrow"><input class="ssite" placeholder="Website you like, e.g. stripe.com" aria-label="Website address"><button class="btn ssiteadd">+ Add website</button></div>`:''}
-    <div class="addrow"><button class="btn sadd">+ Add ${use==='web'?'screenshots':'examples'}</button><input type="file" class="spick" accept="image/*" multiple hidden>${p.examples.length?'<button class="btn sre" title="Study every example again (e.g. after changing the level)">↻ Re-study</button>':''}</div>
+    <div class="exs">${p.examples.map(e=>`<div class="ex" title="${esc(e.name)}${e.error?' · '+esc(e.error):''}">${e.file?`<img loading="lazy" src="/api/taste/img/${esc(p.id)}/${esc(e.file)}" alt="">`:`<span class="site"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-web"></use></svg><br>${esc(e.name)}</span>`}<button class="x" data-ex="${esc(e.id)}" aria-label="Remove example"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button>${e.status!=='done'?`<span class="st">${e.status==='error'?'⚠ couldn’t read':e.status==='analysing'?'studying…':'waiting…'}</span>`:e.error?'<span class="st">⚠ pixels only</span>':''}</div>`).join('')}</div>
+    ${use==='web'?`<div class="addrow"><input class="ssite" placeholder="Website you like, e.g. stripe.com" aria-label="Website address"><button class="btn ssiteadd"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-plus"></use></svg> Add website</button></div>`:''}
+    <div class="addrow"><button class="btn sadd"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-plus"></use></svg> Add ${use==='web'?'screenshots':'examples'}</button><input type="file" class="spick" accept="image/*" multiple hidden>${p.examples.length?'<button class="btn sre" title="Study every example again (e.g. after changing the level)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg> Re-study</button>':''}</div>
     ${waiting?`<p class="hint">Studying ${waiting} example${waiting===1?'':'s'}…${st.tier!=='lite'?' The first time, ORACLE downloads its vision model, which can take a few minutes.':''}</p>`:''}
     ${tk?`<div class="tokens">${['background','surface','text','primary','accent'].filter(k=>tk[k]).map(k=>`<span class="tok"><i style="background:${esc(tk[k])}"></i>${k} <code>${esc(tk[k])}</code></span>`).join('')}${tk.fonts&&tk.fonts.length?`<span class="tok">Aa ${esc(tk.fonts.join(', '))}</span>`:''}${tk.radius?`<span class="tok">◰ ${esc(tk.radius)}</span>`:''}</div>`:''}
     ${s.text?`<div class="sw">${tk?'':(s.palette||[]).map(c=>`<span style="background:${esc(c)}" title="${esc(c)}"></span>`).join('')}</div><div class="sum"><b>What ORACLE learned:</b> ${esc(s.text)}</div>`:''}
@@ -2037,13 +2086,13 @@ function trainBox(p){const t=p.train||{},lo=p.lora,ex=p.examples.filter(e=>e.fil
  let h='<div class="train"><b>🎓 Trained style add-on</b>';
  if(TRAINING.includes(t.status)){const pct=t.total?Math.round(100*(t.step||0)/t.total):0;
   h+=`<div class="tbar"><i style="width:${pct}%"></i></div><p class="hint">${esc(t.message||'training')}${t.total?` · ${pct}%`:''}${t.base?` · on ${esc(t.base)}`:''}. You can close this window; training carries on while ORACLE runs.</p>
-   <div class="addrow">${t.status==='training'?'<button class="btn tpause">⏸ Pause</button>':''}<button class="btn tcancel">Cancel</button></div>`}
- else if(t.status==='paused'){h+=`<p class="hint">${esc(t.message||'Paused.')}${t.total?` (${t.step||0} of ${t.total} steps)`:''}</p><div class="addrow"><button class="btn tresume">▶ Resume</button><button class="btn tcancel">Cancel</button></div>`}
+   <div class="addrow">${t.status==='training'?'<button class="btn tpause"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-pause"></use></svg> Pause</button>':''}<button class="btn tcancel">Cancel</button></div>`}
+ else if(t.status==='paused'){h+=`<p class="hint">${esc(t.message||'Paused.')}${t.total?` (${t.step||0} of ${t.total} steps)`:''}</p><div class="addrow"><button class="btn tresume"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-play"></use></svg> Resume</button><button class="btn tcancel">Cancel</button></div>`}
  else{
-  if(t.status==='failed')h+=`<p class="hint">⚠ ${esc(t.error||'Training failed.')}</p>`;
+  if(t.status==='failed')h+=`<p class="hint"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-warning"></use></svg> ${esc(t.error||'Training failed.')}</p>`;
   if(lo){h+=`<p class="hint">✓ Trained on ${lo.examples} example${lo.examples===1?'':'s'} (${esc(lo.base)}, ${lo.steps} steps, ${new Date(lo.trained*1000).toLocaleDateString()}). Pictures in this style use it automatically with SDXL-family picture models.${lo.examples!==ex?' <b>The examples changed since: retrain to include them.</b>':''}</p>
    <div class="mrow" style="gap:.5rem;font:.78rem var(--sans);align-items:center;flex-wrap:wrap">Strength <select class="tweight">${[0.4,0.6,0.8,1.0,1.2].map(w=>`<option value="${w}"${Math.abs(w-(lo.weight||0.8))<0.05?' selected':''}>${w}</option>`).join('')}</select>
-   ${t.can?'<button class="btn ttrain">↻ Retrain</button>':''}<button class="btn tforget">Remove</button></div>`}
+   ${t.can?'<button class="btn ttrain"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg> Retrain</button>':''}<button class="btn tforget">Remove</button></div>`}
   else if(t.can)h+=`<p class="hint">Teaches the picture model this exact look from your ${ex} examples (about ${Math.max(400,Math.min(2000,100*ex))} steps: roughly 20–90 minutes depending on the card). The first time, ORACLE installs the trainer and may download Stable Diffusion XL (~7 GB).</p><div class="addrow"><button class="btn ttrain">🎓 Train this style</button></div>`;
   else h+=`<p class="hint">${esc(t.why_not||'')}</p>`}
  return h+'</div>'}
@@ -2126,7 +2175,7 @@ let FONTS=null;
 async function loadFonts(){try{FONTS=await fetch('/api/fonts').then(x=>x.json())}catch(e){FONTS=null}
  let dl=document.getElementById('fontlist');if(!dl){dl=document.createElement('datalist');dl.id='fontlist';document.body.append(dl)}
  if(FONTS)dl.innerHTML=[...FONTS.user.map(u=>u.name),...FONTS.catalog].map(n=>`<option value="${esc(n)}">`).join('');
- const box=$('#userfonts');if(box&&FONTS)box.innerHTML=(FONTS.user.length?FONTS.user.map(u=>`<div class="mrow"><span class="nm">${esc(u.name)}<span class="mnote">${esc(u.file)}</span></span><button class="link" data-rmf="${esc(u.file)}" title="Remove">✕</button></div>`).join(''):'<p class="hint">No fonts added yet.</p>')+
+ const box=$('#userfonts');if(box&&FONTS)box.innerHTML=(FONTS.user.length?FONTS.user.map(u=>`<div class="mrow"><span class="nm">${esc(u.name)}<span class="mnote">${esc(u.file)}</span></span><button class="link" data-rmf="${esc(u.file)}" title="Remove"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button></div>`).join(''):'<p class="hint">No fonts added yet.</p>')+
   `<p class="hint">${FONTS.catalog.length} catalogue fonts · ${FONTS.installed} installed on this computer</p>`;
  if(box)box.querySelectorAll('[data-rmf]').forEach(b=>b.onclick=()=>jpost('/api/fonts/remove',{file:b.dataset.rmf}).then(loadFonts));
  return FONTS}
@@ -2146,7 +2195,7 @@ async function openEditor(ref,src){
   <div class="ed-side">
    <div data-pane="describe"><label>What should change?<textarea class="instr" placeholder="change the background to a snowy forest at dusk&#10;put her in a red leather jacket&#10;remove the people in the background"></textarea></label>
     <p class="hint">Uses FLUX.1 Kontext, which keeps the face, pose and lighting and changes only what you ask. The first edit downloads it (about 10–17 GB, sized to your graphics card).</p>
-    <button class="btn apply-d">✎ Apply edit</button></div>
+    <button class="btn apply-d"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg> Apply edit</button></div>
    <div data-pane="mask" hidden>
     <p class="hint">Paint over the part to change, or select it automatically.</p>
     <div class="addrow"><button class="btn auto-bg">Select background</button></div>
@@ -2159,7 +2208,7 @@ async function openEditor(ref,src){
     <label>Image model<select class="mmodel"></select></label>
     <label>Strength <span class="sv">0.90</span><input type="range" class="mstr" min="0.4" max="1" step="0.05" value="0.9"></label>
     <p class="hint">1 replaces the area completely; lower keeps more of its shapes and colours.</p>
-    <button class="btn apply-m">🎨 Repaint the area</button></div>
+    <button class="btn apply-m"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-palette"></use></svg> Repaint the area</button></div>
   </div></div>`;
  document.body.append(o);
  const img=o.querySelector('img'),cv=o.querySelector('canvas'),g=cv.getContext('2d');img.src=src;
@@ -2309,8 +2358,8 @@ async function streamCard(url,body,label){
 let busy=false,ctrl=null;
 function setBusy(on){busy=on;if(on)ctrl=new AbortController();setGo()}
 function setGo(){const b=$('#go');
- if(busy){b.textContent='■';b.classList.add('stop');b.disabled=false;b.setAttribute('aria-label','Stop');b.title='Stop (Esc)'}
- else{b.textContent='✧';b.classList.remove('stop');b.setAttribute('aria-label','Ask');b.title='';
+ if(busy){b.innerHTML=uiIcon('stop');b.classList.add('stop');b.disabled=false;b.setAttribute('aria-label','Stop');b.title='Stop (Esc)'}
+ else{b.innerHTML=uiIcon('ask');b.classList.remove('stop');b.setAttribute('aria-label','Ask');b.title='';
   b.disabled=!(q.value.trim()||readyAtts().length)||uploading()}}
 let curCard=null;
 /* Edit a question you sent: stop it if it's still being answered, change it in place, resubmit.
@@ -2322,7 +2371,7 @@ async function editTurn(d){
  const old=d._q||'';qd.classList.add('editing');
  qd.innerHTML=`<textarea aria-label="Edit your question"></textarea><div class="qacts"><button class="btn send">Resubmit</button><button class="btn cancel">Cancel</button><span class="hint">Enter to resubmit · Esc to cancel</span></div>`;
  const ta=qd.querySelector('textarea');ta.value=old;ta.style.height=Math.min(300,Math.max(52,ta.scrollHeight))+'px';ta.focus();ta.setSelectionRange(old.length,old.length);
- const restore=()=>{qd.classList.remove('editing');qd.innerHTML=`<span class="qt">${esc(old)}</span><button class="qedit" title="Edit and resubmit" aria-label="Edit this question and resubmit">✎</button>`};
+ const restore=()=>{qd.classList.remove('editing');qd.innerHTML=`<span class="qt">${esc(old)}</span><button class="qedit" title="Edit and resubmit" aria-label="Edit this question and resubmit"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg></button>`};
  const send=()=>{const v=ta.value.trim();if(!v&&!(d._atts||[]).length)return;
   const i=d._r?conv.turns.indexOf(d._r):-1;
   if(i>=0){conv.turns=conv.turns.slice(0,i);
@@ -2341,7 +2390,7 @@ const stoppedCard=(question,thought,atts)=>({question,answer:'Stopped.',kind:'st
 
 /* =========================================================== attachments */
 let atts=[];
-const ICON={image:'🖼',video:'🎬',document:'📄',audio:'🎵',other:'📎'};
+const ICON={image:'image',video:'video',document:'file',audio:'audio',other:'attach'};
 const kindOf=n=>{const e=(n.match(/\.[^.]+$/)||[''])[0].toLowerCase();
  return /^\.(png|jpe?g|webp|gif|bmp|tiff?)$/.test(e)?'image':/^\.(mp4|mov|webm|mkv|avi|m4v|wmv)$/.test(e)?'video':
   /^\.(mp3|wav|m4a|ogg|flac|aac|opus|wma)$/.test(e)?'audio':
@@ -2352,11 +2401,11 @@ const uploading=()=>atts.some(a=>a.state==='uploading');
 function chipHTML(a,removable){
  const th=a.kind==='image'&&(a.preview||a.url)?`<img class="th" src="${esc(a.preview||'/api/upload/'+a.id+'/thumb')}" alt="">`:
   a.kind==='video'&&a.id?`<img class="th" src="/api/upload/${a.id}/thumb" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'th',textContent:'🎬'}))">`:
-  `<span class="th">${ICON[a.kind]||'📎'}</span>`;
+  `<span class="th">${uiIcon(ICON[a.kind]||'attach')}</span>`;
  const sub=a.state==='uploading'?`uploading ${Math.round((a.pct||0)*100)}%`:a.state==='error'?esc(a.error||'upload failed'):
   a.kind==='audio'?'audio isn\'t understood yet':a.kind==='other'?'can\'t read this type':size(a.size||0);
  return `<div class="chip-a ${a.state==='error'||!a.supported&&a.state==='ready'?'error':''}" title="${esc(a.name)}">${th}
-  <span class="nm"><b>${esc(a.name)}</b><span>${sub}</span></span>${removable?`<button type="button" class="x" aria-label="Remove ${esc(a.name)}">✕</button>`:''}
+  <span class="nm"><b>${esc(a.name)}</b><span>${sub}</span></span>${removable?`<button type="button" class="x" aria-label="Remove ${esc(a.name)}"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button>`:''}
   ${a.state==='uploading'?`<i class="bar" style="width:${Math.round((a.pct||0)*100)}%"></i>`:''}</div>`}
 function renderChips(){const box=$('#chips');box.innerHTML=atts.map(a=>chipHTML(a,true)).join('');
  box.querySelectorAll('.x').forEach((b,i)=>b.onclick=()=>{const a=atts[i];if(a.xhr&&a.state==='uploading')a.xhr.abort();
@@ -2471,7 +2520,7 @@ function cpView(chat){document.body.classList.toggle('cp-chat',!!chat);if(chat){
 $('#cpChatBtn').onclick=()=>cpView(true);
 const cpQ=$('#cpQ');
 function cpGrow(){cpQ.style.height='auto';cpQ.style.height=Math.min(cpQ.scrollHeight,176)+'px'}
-function cpPh(){cpQ.placeholder=narrow()?(CP.ws?'What should I change?':'What should I build?'):CP.ws?'Tell the coding agent what to do in this project…':'Describe what to build: ORACLE starts a new project…';$('#cpGo').textContent=busy?'■ Stop':'✦ Send'}
+function cpPh(){cpQ.placeholder=narrow()?(CP.ws?'What should I change?':'What should I build?'):CP.ws?'Tell the coding agent what to do in this project…':'Describe what to build: ORACLE starts a new project…';$('#cpGo').innerHTML=busy?uiIcon('stop')+' Stop':uiIcon('ask')+' Send'}
 cpQ.addEventListener('input',cpGrow);
 cpQ.addEventListener('keydown',e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing&&!narrow()){e.preventDefault();$('#cpAsk').requestSubmit()}});
 $('#cpAsk').onsubmit=e=>{e.preventDefault();if(busy)return stop();const t=cpQ.value.trim();if(!t)return cpQ.focus();
@@ -2489,7 +2538,7 @@ async function cpLoadWs(){let o;try{o=await fetch('/api/code/workspaces').then(x
  const sel=$('#cpWs');const list=o.workspaces||[];
  sel.innerHTML='<option value="">＋ New project (describe it below)</option>'+list.map(w=>`<option value="${esc(w.id)}"${w.id===CP.ws?' selected':''}>${esc(w.name)}${w.kind==='github'?' · '+esc(w.branch||''):w.kind==='local'?' · folder':' · new'}${w.exists?'':' (missing)'}</option>`).join('');
  if(CP.ws&&!list.some(w=>w.id===CP.ws))CP.ws='';
- CP.list=list;sel.value=CP.ws;placeholder();cpDelUI();if(CP.ws)cpLoadTree();else{$('#cpTree').innerHTML='<p class="hint"><b>Describe what to build</b> in the question box (e.g. “a browser snake game” or “a Python script that renames my photos by date”) and ORACLE starts a new project and builds it. Or <b>+ Open</b> one of your GitHub repositories or a folder on this computer.</p><p class="mobonly"><button class="btn" onclick="cpQ.focus()">✏️ Describe what to build</button></p>';
+ CP.list=list;sel.value=CP.ws;placeholder();cpDelUI();if(CP.ws)cpLoadTree();else{$('#cpTree').innerHTML='<p class="hint"><b>Describe what to build</b> in the question box (e.g. “a browser snake game” or “a Python script that renames my photos by date”) and ORACLE starts a new project and builds it. Or <b>+ Open</b> one of your GitHub repositories or a folder on this computer.</p><p class="mobonly"><button class="btn" onclick="cpQ.focus()"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg> Describe what to build</button></p>';
   $('#cpChanges').innerHTML='';$('#cpShip').innerHTML='';$('#cpRuns').innerHTML=''}}
 function cpDelUI(){const w=(CP.list||[]).find(x=>x.id===CP.ws);$('#cpDelBtn').hidden=!(w&&w.deletable)}
 $('#cpDelBtn').onclick=async()=>{const w=(CP.list||[]).find(x=>x.id===CP.ws);if(!w||!w.deletable)return;
@@ -2524,7 +2573,7 @@ let REPOS=null;
 function cpOTab(t){$$('.cp-otabs [data-o]').forEach(x=>x.setAttribute('aria-pressed',x.dataset.o===t));$$('.cp-dlg [data-op]').forEach(p=>p.hidden=p.dataset.op!==t);$('#cpOpenMsg').textContent='';
  if(t==='gh'&&!REPOS)fetch('/api/code/repos').then(async x=>{const o=await x.json();if(!x.ok)throw new Error(o.error);REPOS=o.repos;cpRenderRepos()}).catch(e=>$('#cpRepos').innerHTML=`<p class="hint">${esc(e.message)}</p>`)}
 function cpRenderRepos(){const q=$('#cpRepoQ').value.trim().toLowerCase();const list=(REPOS||[]).filter(r=>!q||r.full_name.toLowerCase().includes(q)||(r.description||'').toLowerCase().includes(q));
- $('#cpRepos').innerHTML=list.length?list.slice(0,200).map(r=>`<button data-r="${esc(r.full_name)}">${r.private?'🔒 ':''}${esc(r.full_name)}<small>${esc([r.language,r.description].filter(Boolean).join(' · ')||'')}</small></button>`).join(''):'<p class="hint">No repositories match.</p>';
+ $('#cpRepos').innerHTML=list.length?list.slice(0,200).map(r=>`<button data-r="${esc(r.full_name)}">${r.private?uiIcon('lock')+' ':''}${esc(r.full_name)}<small>${esc([r.language,r.description].filter(Boolean).join(' · ')||'')}</small></button>`).join(''):'<p class="hint">No repositories match.</p>';
  $('#cpRepos').querySelectorAll('[data-r]').forEach(b=>b.onclick=()=>cpOpenProject('/api/code/open',{repo:b.dataset.r},'Downloading '+b.dataset.r+'…'))}
 $('#cpRepoQ').oninput=cpRenderRepos;
 $('#cpLocalGo').onclick=()=>cpOpenProject('/api/code/open-local',{path:$('#cpLocal').value.trim()},'Opening the folder…');
@@ -2540,10 +2589,10 @@ async function codeTask(task,opts){
  const d=newCard(task,[]);curCard=d;if(conv.turns.length)d.classList.add('followup');feed.append(d);toBottom(true);
  const st=d.querySelector('.answer-text');st.textContent='starting the coding agent…';
  const ul=document.createElement('ul');ul.className='cp-steps';st.after(ul);
- const icon={list:'📂',read:'📄',search:'🔎',edit:'✏️',write:'📝',run:'▶',done:'✓'};let final=null,last=null;
+ const icon={list:'folder',read:'file',search:'search',edit:'edit',write:'edit',run:'play',done:'check'};let final=null,last=null;
  const onEv=(ev,data)=>{
   if(ev==='status')st.textContent=quip(data);
-  else if(ev==='step'){const li=document.createElement('li');li.innerHTML=`<span class="ic">${icon[data.kind]||'•'}</span><b>${esc(data.title)}</b>`;
+  else if(ev==='step'){const li=document.createElement('li');li.innerHTML=`<span class="ic">${Object.prototype.hasOwnProperty.call(icon,data.kind)?uiIcon(icon[data.kind]):'•'}</span><b>${esc(data.title)}</b>`;
    if(data.thought)li.title=data.thought;ul.append(li);last=li;toBottom()}
   else if(ev==='result'&&last&&data.text){const det=document.createElement('details');det.innerHTML=`<summary class="hint">result</summary><pre>${esc(data.text)}</pre>`;last.after(det)}
   else if(ev==='change'){cpRefreshChanges()}
@@ -2566,7 +2615,7 @@ async function codeTask(task,opts){
  cpRefreshChanges();cpLoadRuns();if(CP.file)cpOpenFile(CP.file);cpLoadTree();
  fetch('/api/code/preview?ws='+encodeURIComponent(CP.ws)).then(x=>x.json()).then(o=>{if(!o.entry)return;
   if(!$('.cp-pane[data-p=preview]').hidden)cpPreview();
-  const b=document.createElement('button');b.className='btn';b.textContent='▶ Preview';b.onclick=()=>cpTab('preview');const m=d.querySelector('.meta');if(m)m.before(b)}).catch(()=>{});
+  const b=document.createElement('button');b.className='btn';b.innerHTML=uiIcon('play')+' Preview';b.onclick=()=>cpTab('preview');const m=d.querySelector('.meta');if(m)m.before(b)}).catch(()=>{});
  document.body.classList.remove('thinking');setBusy(false);toBottom();q.focus()}
 async function cpRefreshChanges(){if(!CP.ws)return;cpRefreshShip();const box=$('#cpChanges');let o;
  try{o=await fetch('/api/code/changes?ws='+encodeURIComponent(CP.ws)).then(x=>x.json())}catch(e){return}
@@ -2616,7 +2665,7 @@ async function cpRefreshShip(){const box=$('#cpShip');if(!box||!CP.ws)return;let
   try{const r=await jpost('/api/code/publish',{ws:CP.ws,branch:v('shBranch').trim(),message:v('shMsg'),pr:gh&&$('#shPR').checked,title:v('shTitle'),body:v('shBody')});
    Object.assign(CP,{shipMsg:'',shipTitle:'',shipBody:'',issue:null});
    box.innerHTML=CP.shipResult=`<div class="ship"><span class="ok">✓ Committed ${r.files} file${r.files>1?'s':''}${r.commit?' ('+esc(r.commit)+')':''}${r.branch?' to <b>'+esc(r.branch)+'</b>':''}.</span>
-    ${r.pr_url?`<a href="${esc(r.pr_url)}" target="_blank" rel="noopener">Pull request #${r.pr_number}${r.pr_note?' ('+esc(r.pr_note)+')':''} ↗</a>`:r.branch_url?`<a href="${esc(r.branch_url)}" target="_blank" rel="noopener">See the branch on GitHub ↗</a>`:''}
+    ${r.pr_url?`<a href="${esc(r.pr_url)}" target="_blank" rel="noopener">Pull request #${r.pr_number}${r.pr_note?' ('+esc(r.pr_note)+')':''} <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-external"></use></svg></a>`:r.branch_url?`<a href="${esc(r.branch_url)}" target="_blank" rel="noopener">See the branch on GitHub <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-external"></use></svg></a>`:''}
     ${r.pr_error?`<span class="hint">The pull request couldn't be opened: ${esc(r.pr_error)}</span>`:''}</div>`;
    cpRefreshChanges()}
   catch(e){out.textContent=e.message;b.disabled=false}}}
@@ -2695,7 +2744,7 @@ $('#carryover').onclick=async()=>{if(busy)return toast('Stop or wait for the cur
   const d=newCard(card.question,atts);feed.append(d);fill(d,card);document.body.classList.add('asked');save(card);privUI();toBottom(true)}
  catch(e){toast('Couldn\'t write the hand-off: '+e.message)}
  finally{setBusy(false);document.body.classList.remove('thinking');b.disabled=false;b.textContent='Continue in a new conversation →'}};
-function privUI(){const b=$('#privtoggle');if(!b)return;b.setAttribute('aria-pressed',!!conv.private);b.textContent=conv.private?'🔒 private':'🔓 memory'}
+function privUI(){const b=$('#privtoggle');if(!b)return;b.setAttribute('aria-pressed',!!conv.private);b.innerHTML=conv.private?uiIcon('lock')+' private':uiIcon('memory')+' memory'}
 $('#privtoggle').onclick=()=>{conv.private=!conv.private;privUI();if(conv.turns.length){persistConv()}
  toast(conv.private?'Private: this conversation won\'t be used in your other conversations':'This conversation can be remembered in your other conversations')};
 function save(r){conv.turns.push(r);persistConv();placeholder()}
@@ -2719,9 +2768,9 @@ function renderConvs(){const ul=$('#hist');ul.innerHTML='';const all=loadConvs()
   const li=document.createElement('li');if(c.id===conv.id)li.classList.add('current');
   li.innerHTML=`<b>${esc(c.title||'Conversation')}</b><span class="meta-line">${devs.length>1&&devFilter==='all'?DEVNAME[c.device||'pc']+' · ':''}${c.turns.length} ${c.turns.length===1?'question':'questions'} · ${ago(c.updated)}</span>`;
   li.title=c.title;li.onclick=()=>{openConv(c);closePanels()};
-  const x=document.createElement('button');x.className='del';x.type='button';x.textContent='🗑';x.title='Delete this conversation';
+  const x=document.createElement('button');x.className='del';x.type='button';x.innerHTML=uiIcon('delete');x.title='Delete this conversation';
   x.setAttribute('aria-label','Delete conversation: '+(c.title||'Conversation'));x.onclick=e=>{e.stopPropagation();deleteConv(c)};
-  const rn=document.createElement('button');rn.className='ren';rn.type='button';rn.textContent='✎';rn.title='Rename this conversation';
+  const rn=document.createElement('button');rn.className='ren';rn.type='button';rn.innerHTML=uiIcon('edit');rn.title='Rename this conversation';
   rn.setAttribute('aria-label','Rename conversation: '+(c.title||'Conversation'));rn.onclick=e=>{e.stopPropagation();renameConv(c)};
   li.append(rn,x);ul.append(li)}}
 function renameConv(c){const cur=c.id===conv.id?conv:c;const t=prompt('Rename conversation',cur.title||'Conversation');
