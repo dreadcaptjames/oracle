@@ -287,3 +287,55 @@ def generate(caption: str, lyrics: str, duration: float = 120, seed: int | None 
         dur = w.getnframes() / w.getframerate()
     return {"base": base.name, "duration": round(dur, 1), "render_seconds": round(time.time() - t0, 1),
             "peaks": music.peaks(wav), "seed": seed, "model": dit}
+
+
+STEMS = ("vocals", "backing_vocals", "drums", "bass", "guitar", "keyboard", "percussion", "strings", "synth",
+         "brass", "woodwinds", "fx")
+
+
+def stem_file(base: str, track: str) -> Path:
+    return music.music_dir() / f"{base}.stem-{track}.wav"
+
+
+def extract_stems(base: str, tracks: list, progress=None) -> dict:
+    """Pull separate instrument tracks out of a finished song with the song engine's 'extract' task.
+    Each stem is one pass of the SFT recording model. Returns {track: file name}; stems already made are reused."""
+    src = music.music_dir() / f"{base}.wav"
+    if not src.is_file():
+        raise ImageError("that song's WAV file is gone, so it can't be split")
+    tracks = [t for t in tracks if t in STEMS] or ["vocals", "drums", "bass"]
+    out = {t: stem_file(base, t).name for t in tracks if stem_file(base, t).exists()}
+    todo = [t for t in tracks if t not in out]
+    if not todo:
+        return out
+    bins = ensure_programs(progress)
+    models = ensure_models(progress, "sft")  # extract needs the SFT (or base) model, not turbo
+    imagegen.free_gpu_memory()
+    import wave
+    with wave.open(str(src), "rb") as w:
+        dur = w.getnframes() / w.getframerate()
+    from .videogen import ffmpeg
+    kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+    for i, t in enumerate(todo, 1):
+        work = music.music_dir() / f"work-stem-{base[:40]}-{t}"
+        shutil.rmtree(work, ignore_errors=True)
+        work.mkdir()
+        try:
+            req = {"task_type": "extract", "track": t, "caption": t.replace("_", " "), "lyrics": "",
+                   "duration": round(dur, 2), "synth_model": cfg()["dits"]["sft"][0], "inference_steps": 50,
+                   "output_format": "wav16", "seed": 1}
+            (work / "request.json").write_text(json.dumps(req), encoding="utf-8")
+            phase = f"separating the {t.replace('_', ' ')} ({i}/{len(todo)})"
+            setup._say(progress, phase)
+            _run([str(bins / _exe("ace-synth").name), "--models", str(models), "--request", "request.json",
+                  "--src-audio", str(src)] + _device(), work, progress, phase)
+            audio = sorted([f for f in work.iterdir() if f.suffix.lower() in (".wav", ".mp3", ".flac")],
+                           key=lambda f: f.stat().st_mtime)
+            if not audio:
+                raise ImageError(f"the song engine made no {t} track")
+            subprocess.run([ffmpeg(), "-y", "-loglevel", "error", "-i", str(audio[-1]), "-ar", str(music.RATE),
+                            "-ac", "2", "-c:a", "pcm_s16le", str(stem_file(base, t))], check=True, **kw)
+            out[t] = stem_file(base, t).name
+        finally:
+            shutil.rmtree(work, ignore_errors=True)
+    return out

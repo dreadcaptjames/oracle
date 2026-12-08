@@ -662,6 +662,15 @@ body.code #q::placeholder{color:var(--accent2)}
 }
 /* phones: panels clear the status bar / notch when ORACLE runs from the home screen */
 #settings,#side,#codepane .cp-head{padding-top:max(1.1rem,env(safe-area-inset-top))}
+
+.mixer{margin-top:.6rem}.mixer summary{cursor:pointer;color:var(--muted)}
+.mrowt{display:flex;align-items:center;gap:.6rem;flex-wrap:wrap;margin:.5rem 0}.mrowt .sp{flex:1}
+.mstrips{display:flex;gap:.5rem;overflow-x:auto;padding-bottom:.3rem}
+.mstrip{min-width:118px;border:1px solid var(--faint);border-radius:10px;padding:.45rem;display:flex;flex-direction:column;gap:.15rem;font-size:.78rem}
+.mstrip.master{border-color:var(--accent)}.mstrip b{text-transform:capitalize}
+.mk{display:flex;flex-direction:column}.mk input[type=range]{width:100%}.mk output{color:var(--muted);font-size:.7rem}
+.mbtns{display:flex;gap:.3rem}.mini{border:1px solid var(--faint);background:none;color:inherit;border-radius:6px;padding:0 .45rem;cursor:pointer}
+.mini.on{background:var(--accent);color:#fff}.mchk{display:flex;flex-wrap:wrap;gap:.2rem .8rem;margin:.4rem 0;font-size:.85rem}
 </style>
 </head>
 <body>
@@ -1560,6 +1569,7 @@ function fillAudio(d,r){
    <span class="ttime">0:00 / ${fmt(au.duration)}</span></div><audio preload="metadata" src="${url('mp3')}"></audio>
   ${m.kind==='song'?`<details class="lyrics"${sung?'':' hidden'}><summary>Lyrics · edit and re-render</summary>
    <textarea spellcheck="true">${esc(m.lyrics||'')}</textarea><button class="btn rerender" style="margin-top:.5rem">♪ re-render with these lyrics</button></details>`:''}
+  ${m.kind==='song'?'<details class="mixer"><summary>🎚 Mix &amp; master · stems, EQ, compression</summary><div class="mbody"></div></details>':''}
   <div class="dtools" style="margin-top:.6rem"><button class="btn retake">↻ another take</button>
    ${m.kind==='composed'?'<button class="btn fullsong" title="Turn this into a produced song with the song engine">♪ make it a full song</button>':''}
    <span class="sp"></span>${m.files.map(x=>`<button class="link asave" data-x="${x}">save ${x.toUpperCase()}</button>`).join('')}${CONN.google.connected?'<button class="link adrive">⇪ Drive</button>':''}</div>`;
@@ -1582,7 +1592,98 @@ function fillAudio(d,r){
   tags:m.tags,lyrics:slot.querySelector('.lyrics textarea').value,duration:m.duration_asked,title:m.title},r.question+' (edited lyrics)');
  const fs=slot.querySelector('.fullsong');if(fs)fs.onclick=()=>streamCard('/api/audio/rerender',{question:r.question+' — '+m.tags,mode:'song'},r.question+' (full song)');
  d.querySelector('.copy').textContent='copy lyrics';d.querySelector('.copy').onclick=e=>copyFlash(e.target,m.lyrics||m.tags,'copy lyrics');
+ const mx=slot.querySelector('.mixer');if(mx)mx.ontoggle=()=>mx.open&&mixUI(d,r);
  if(!sung&&m.kind!=='song')d.querySelector('.copy').hidden=true}
+/* =========================================================== mix & master (Web Audio) */
+const STEMS=['vocals','backing_vocals','drums','bass','guitar','keyboard','percussion','strings','synth','brass','woodwinds','fx'];
+const MIXP={natural:{},warm:{low:2,high:-1.5,comp:.3,verb:.12},bright:{low:1,mid:1,high:3,comp:.5,verb:.08,width:1.15},
+ loud:{low:1.5,high:1.5,comp:.75,limit:1,gain:3,width:1.1},reset:{}};
+function mixUI(d,r){
+ const m=r.meta,au=m.audio,box=d.querySelector('.mixer');if(!box||box._on)return;box._on=1;
+ const furl=f=>'/api/audio/file/'+encodeURIComponent(f);
+ const ch0=()=>m.stems&&Object.keys(m.stems).length?Object.entries(m.stems).map(([t,f])=>({name:t,file:f})):[{name:'full mix',file:au.base+'.mp3'}];
+ let chans=[],M={low:0,mid:0,high:0,comp:0,verb:0,width:1,limit:1,gain:0},ctx=null,srcs=[],t0=0,off=0,playing=false;
+ const knob=(k,lab,min,max,step,v,u)=>`<label class="mk">${lab}<input type="range" data-k="${k}" min="${min}" max="${max}" step="${step}" value="${v}"><output>${v}${u||''}</output></label>`;
+ const render=()=>{const was=Object.fromEntries(chans.map(c=>[c.name,c]));chans=ch0().map(c=>Object.assign({vol:0,pan:0,low:0,mid:0,high:0,hp:0,comp:0,mute:false,solo:false},was[c.name]||{},c));
+  box.querySelector('.mbody').innerHTML=`
+  <div class="mrowt"><button class="btn mplay">▶ preview</button><span class="hint mpos"></span><span class="sp"></span>
+   <select class="mpre" aria-label="Preset"><option value="">preset…</option><option value="natural">Natural</option><option value="warm">Warm</option>
+   <option value="bright">Bright &amp; punchy</option><option value="loud">Loud master</option><option value="reset">Reset</option></select></div>
+  <div class="mstrips">${chans.map((c,i)=>`<div class="mstrip" data-i="${i}"><b>${esc(c.name.replace('_',' '))}</b>
+   <div class="mbtns"><button class="mini mmute${c.mute?' on':''}" title="Mute">M</button><button class="mini msolo${c.solo?' on':''}" title="Solo">S</button></div>
+   ${knob('vol','Volume',-24,12,.5,c.vol,' dB')}${knob('pan','Pan',-1,1,.05,c.pan)}${knob('low','Low',-12,12,.5,c.low,' dB')}${knob('mid','Mid',-12,12,.5,c.mid,' dB')}
+   ${knob('high','High',-12,12,.5,c.high,' dB')}${knob('hp','Low cut',0,300,10,c.hp,' Hz')}${knob('comp','Compress',0,1,.05,c.comp)}</div>`).join('')}
+   <div class="mstrip master"><b>Master</b>${knob('low','Low',-12,12,.5,M.low,' dB')}${knob('mid','Mid',-12,12,.5,M.mid,' dB')}${knob('high','High',-12,12,.5,M.high,' dB')}
+   ${knob('comp','Glue comp',0,1,.05,M.comp)}${knob('verb','Reverb',0,.6,.02,M.verb)}${knob('width','Width',0,2,.05,M.width)}
+   ${knob('gain','Output',-12,12,.5,M.gain,' dB')}<label class="mk"><span><input type="checkbox" class="mlim" checked> Limiter</span></label></div></div>
+  <div class="mrowt"><details class="mstem"><summary>Separate into stems…</summary>
+   <div class="mchk">${STEMS.map(t=>`<label><input type="checkbox" value="${t}"${/^(vocals|drums|bass|guitar|keyboard)$/.test(t)?' checked':''}> ${t.replace('_',' ')}</label>`).join('')}</div>
+   <button class="btn msplit">Split</button><span class="hint msst">Takes about a minute per stem. Needs the song engine.</span></details>
+   <span class="sp"></span><button class="btn mexp">⤓ Export mix as new song</button></div>`;
+  bind()};
+ const dB=v=>Math.pow(10,v/20);
+ function graph(c,bufs){ // build the processing chain into context c
+  const out=c.createGain(),mlo=c.createBiquadFilter(),mmi=c.createBiquadFilter(),mhi=c.createBiquadFilter(),mc=c.createDynamicsCompressor(),
+   lim=c.createDynamicsCompressor(),dry=c.createGain(),wet=c.createGain(),cv=c.createConvolver(),bus=c.createGain();
+  mlo.type='lowshelf';mlo.frequency.value=100;mlo.gain.value=M.low;mmi.type='peaking';mmi.frequency.value=1000;mmi.Q.value=.8;mmi.gain.value=M.mid;
+  mhi.type='highshelf';mhi.frequency.value=8000;mhi.gain.value=M.high;
+  mc.threshold.value=-6-M.comp*24;mc.ratio.value=1+M.comp*4;mc.attack.value=.02;mc.release.value=.25;
+  const n=c.sampleRate*2.2,ir=c.createBuffer(2,n,c.sampleRate);for(let k=0;k<2;k++){const a=ir.getChannelData(k);for(let i=0;i<n;i++)a[i]=(Math.random()*2-1)*Math.pow(1-i/n,3)}
+  cv.buffer=ir;wet.gain.value=M.verb;dry.gain.value=1;
+  // stereo width: mid/side via splitter
+  const sp=c.createChannelSplitter(2),mg=c.createChannelMerger(2),w=M.width,a=(1+w)/2,b=(1-w)/2,g=[[a,0,0],[b,1,0],[b,0,1],[a,1,1]];
+  bus.connect(sp);g.forEach(([v,fr,to])=>{const x=c.createGain();x.gain.value=v;sp.connect(x,fr);x.connect(mg,0,to)});
+  mg.connect(mlo);mlo.connect(mmi);mmi.connect(mhi);mhi.connect(mc);mc.connect(dry);mc.connect(cv);cv.connect(wet);dry.connect(out);wet.connect(out);
+  out.gain.value=dB(M.gain);lim.threshold.value=-1;lim.knee.value=0;lim.ratio.value=20;lim.attack.value=.002;lim.release.value=.1;
+  if(M.limit){out.connect(lim);lim.connect(c.destination)}else out.connect(c.destination);
+  const solo=chans.some(x=>x.solo);
+  return chans.map((ch,i)=>{const s=c.createBufferSource();s.buffer=bufs[i];
+   const hp=c.createBiquadFilter(),lo=c.createBiquadFilter(),mi=c.createBiquadFilter(),hi=c.createBiquadFilter(),cp=c.createDynamicsCompressor(),v=c.createGain(),pn=c.createStereoPanner();
+   hp.type='highpass';hp.frequency.value=Math.max(10,ch.hp);lo.type='lowshelf';lo.frequency.value=100;lo.gain.value=ch.low;
+   mi.type='peaking';mi.frequency.value=1000;mi.gain.value=ch.mid;hi.type='highshelf';hi.frequency.value=8000;hi.gain.value=ch.high;
+   cp.threshold.value=-ch.comp*30;cp.ratio.value=1+ch.comp*7;cp.attack.value=.01;cp.release.value=.2;
+   v.gain.value=(ch.mute||(solo&&!ch.solo))?0:dB(ch.vol);pn.pan.value=ch.pan;
+   [s,hp,lo,mi,hi,cp,v,pn].reduce((x,y)=>(x.connect(y),y)).connect(bus);return s})}
+ let bufs=null;
+ async function load(c){const ab=await Promise.all(chans.map(ch=>fetch(furl(ch.file)).then(x=>{if(!x.ok)throw new Error('missing '+ch.file);return x.arrayBuffer()})));
+  return Promise.all(ab.map(b=>c.decodeAudioData(b)))}
+ const stopP=()=>{srcs.forEach(s=>{try{s.stop()}catch(e){}});srcs=[];if(playing)off+=ctx.currentTime-t0;playing=false;
+  const b=box.querySelector('.mplay');if(b)b.textContent='▶ preview'};
+ async function play(){if(!ctx)ctx=new AudioContext();if(!bufs){box.querySelector('.mpos').textContent='loading…';bufs=await load(ctx)}
+  document.querySelectorAll('audio').forEach(o=>o.pause());if(off>=bufs[0].duration)off=0;
+  srcs=graph(ctx,bufs);t0=ctx.currentTime;srcs.forEach(s=>s.start(0,off));playing=true;box.querySelector('.mplay').textContent='❚❚ pause';
+  srcs[0].onended=()=>{if(playing&&ctx.currentTime-t0+off>=bufs[0].duration-.05){stopP();off=0}}}
+ const live=()=>{if(playing){stopP();play()}};
+ function bind(){
+  box.querySelector('.mplay').onclick=()=>playing?stopP():play().catch(e=>{box.querySelector('.mpos').textContent=e.message});
+  box.querySelectorAll('input[type=range]').forEach(el=>el.oninput=()=>{const st=el.closest('.mstrip'),v=+el.value,k=el.dataset.k;
+   el.nextElementSibling.textContent=el.value+(/vol|low|mid|high|gain/.test(k)?' dB':k==='hp'?' Hz':'');
+   if(st.classList.contains('master'))M[k]=v;else chans[+st.dataset.i][k]=v;clearTimeout(box._t);box._t=setTimeout(live,120)});
+  box.querySelectorAll('.mmute,.msolo').forEach(b=>b.onclick=()=>{const ch=chans[+b.closest('.mstrip').dataset.i],k=b.classList.contains('mmute')?'mute':'solo';
+   ch[k]=!ch[k];b.classList.toggle('on',ch[k]);live()});
+  box.querySelector('.mlim').onchange=e=>{M.limit=e.target.checked?1:0;live()};
+  box.querySelector('.mpre').onchange=e=>{const p=MIXP[e.target.value];if(!p)return;M=Object.assign({low:0,mid:0,high:0,comp:0,verb:0,width:1,limit:1,gain:0},p);
+   if(e.target.value==='reset')chans=[];const was=playing;stopP();const keep=off;render();off=keep;if(was)play()};
+  box.querySelector('.msplit').onclick=async e=>{const tr=[...box.querySelectorAll('.mchk input:checked')].map(x=>x.value),st=box.querySelector('.msst');
+   if(!tr.length)return toast('Pick at least one stem');e.target.disabled=true;stopP();let got=null;
+   try{await sseRun('/api/audio/stems',{base:au.base,tracks:tr},(ev,data)=>{if(ev==='status')st.textContent=data;else if(ev==='stems')got=data;else if(ev==='error')st.textContent='Failed: '+data})}
+   catch(err){st.textContent='Failed: '+err.message}
+   e.target.disabled=false;if(got){m.stems=got;persistConv();bufs=null;off=0;render()}};
+  box.querySelector('.mexp').onclick=async e=>{e.target.disabled=true;const lab=e.target.textContent;e.target.textContent='rendering…';
+   try{if(!ctx)ctx=new AudioContext();if(!bufs)bufs=await load(ctx);
+    const len=Math.max(...bufs.map(b=>b.length)),oc=new OfflineAudioContext(2,len+Math.round(bufs[0].sampleRate*.5),bufs[0].sampleRate);
+    graph(oc,bufs).forEach(s=>s.start(0));const res=await oc.startRendering();
+    const o=await fetch('/api/audio/mixdown?base='+encodeURIComponent(au.base),{method:'POST',headers:{'Content-Type':'audio/wav'},body:wavBlob(res)}).then(async x=>{const j=await x.json();if(!x.ok)throw new Error(j.error);return j});
+    const r2=JSON.parse(JSON.stringify(r));r2.question=(r.question||m.title||'song')+' (mixed)';delete r2.meta.stems;
+    r2.meta.audio=Object.assign({},au,o);r2.meta.files=['mp3','wav'];r2.meta.title=(m.title||'Song')+' (mixed)';
+    const nd=newCard(r2.question);feed.append(nd);fill(nd,r2);reveal(nd);save(r2);toBottom(true);toast('Mix saved as a new song')}
+   catch(err){toast('Export failed: '+err.message)}e.target.disabled=false;e.target.textContent=lab}}
+ render()}
+function wavBlob(b){const n=b.length,ch=b.numberOfChannels,buf=new ArrayBuffer(44+n*ch*2),v=new DataView(buf),w=(o,s)=>[...s].forEach((c,i)=>v.setUint8(o+i,c.charCodeAt(0)));
+ w(0,'RIFF');v.setUint32(4,36+n*ch*2,true);w(8,'WAVE');w(12,'fmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,ch,true);
+ v.setUint32(24,b.sampleRate,true);v.setUint32(28,b.sampleRate*ch*2,true);v.setUint16(32,ch*2,true);v.setUint16(34,16,true);w(36,'data');v.setUint32(40,n*ch*2,true);
+ const d=[...Array(ch)].map((_,k)=>b.getChannelData(k));let o=44;for(let i=0;i<n;i++)for(let k=0;k<ch;k++){const s=Math.max(-1,Math.min(1,d[k][i]));v.setInt16(o,s<0?s*0x8000:s*0x7fff,true);o+=2}
+ return new Blob([buf],{type:'audio/wav'})}
 function fillVideo(d,r){
  const v=r.meta.video,slot=d.querySelector('.vid-slot'),src='/api/video/file/'+encodeURIComponent(v.file);
  slot.innerHTML=`<div class="player"><video controls loop autoplay muted playsinline preload="metadata"

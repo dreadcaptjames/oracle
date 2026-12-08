@@ -32,7 +32,8 @@ def start_setup(oracle):
 
 
 DETACHED = {"/api/image/paint", "/api/image/generate", "/api/image/enhance", "/api/image/edit", "/api/image/mask",
-            "/api/video/render", "/api/video/animate", "/api/video/retake", "/api/video/export", "/api/audio/rerender"}
+            "/api/video/render", "/api/video/animate", "/api/video/retake", "/api/video/export", "/api/audio/rerender",
+            "/api/audio/stems"}
 
 
 MAX_ADD = 30  # examples added in one go
@@ -527,6 +528,8 @@ def make_handler(oracle, remote=False, lock=None):
         def _audio_api(self):
             from . import music
             from .solvers.music import MusicSolver
+            if self.path.startswith("/api/audio/mixdown"):  # the mixer's rendered WAV -> a new song file
+                return self._mixdown()
             try:
                 n = int(self.headers.get("Content-Length", 0))
                 body = json.loads(self.rfile.read(min(n, 200_000)))
@@ -558,6 +561,27 @@ def make_handler(oracle, remote=False, lock=None):
                 except (BrokenPipeError, ConnectionResetError):
                     pass
                 return
+            if self.path == "/api/audio/stems":  # split a song into instrument tracks for the mixer
+                base = str(body.get("base", ""))
+                tracks = [str(t) for t in (body.get("tracks") or [])][:12]
+                self.send_response(200)
+                self.send_header("Content-Type", "text/event-stream")
+                self.send_header("Cache-Control", "no-cache")
+                self.end_headers()
+                try:
+                    if not re.fullmatch(r"[\w.-]+", base):
+                        raise ValueError("no such song")
+                    from . import songcpp
+                    with lock:
+                        out = songcpp.extract_stems(base, tracks, lambda m: self._event("status", m))
+                    self._event("stems", out)
+                except jobs.Cancelled:
+                    self._stopped()
+                except (BrokenPipeError, ConnectionResetError):
+                    pass
+                except Exception as e:
+                    self._event("error", str(e)[:800])
+                return
             base, ext = str(body.get("base", "")), str(body.get("ext", "mp3"))
             src = music.music_dir() / f"{base}.{ext}"
             if not re.fullmatch(r"[\w.-]+", base) or ext not in ("mp3", "wav", "mid") or not src.is_file():
@@ -572,6 +596,34 @@ def make_handler(oracle, remote=False, lock=None):
                 webbrowser.open(src.as_uri())
                 return self._send(200, json.dumps({"path": str(src)}).encode(), "application/json")
             self._send(404, b"not found", "text/plain")
+
+        def _mixdown(self):
+            from . import music
+            origin, host = self.headers.get("Origin"), self.headers.get("Host", "")
+            ctype = self.headers.get("Content-Type", "").split(";")[0].strip().lower()
+            if ctype != "audio/wav" or (origin and origin not in (f"http://{host}", "null")):  # audio/wav needs a CORS preflight
+                return self._send(403, b'{"error":"refused"}', "application/json")
+            from urllib.parse import parse_qs, urlparse
+            base = (parse_qs(urlparse(self.path).query).get("base") or [""])[0]
+            n = int(self.headers.get("Content-Length", 0))
+            if not re.fullmatch(r"[\w.-]+", base) or not 44 < n < 400_000_000:
+                return self._send(400, b'{"error":"bad request"}', "application/json")
+            data = self.rfile.read(n)
+            if data[:4] != b"RIFF" or data[8:12] != b"WAVE":
+                return self._send(400, b'{"error":"not a WAV file"}', "application/json")
+            root = re.sub(r"\.(mix|stem)-[\w-]+$", "", base)
+            new = f"{root}.mix-{time.strftime('%Y%m%d-%H%M%S')}"
+            wav = music.music_dir() / f"{new}.wav"
+            wav.write_bytes(data)
+            try:
+                music.to_mp3(wav, wav.with_suffix(".mp3"), level=False)
+                import wave
+                with wave.open(str(wav), "rb") as w:
+                    dur = w.getnframes() / w.getframerate()
+                out = {"base": new, "duration": round(dur, 1), "peaks": music.peaks(wav)}
+            except Exception as e:
+                return self._send(500, json.dumps({"error": str(e)[:500]}).encode(), "application/json")
+            return self._send(200, json.dumps(out).encode(), "application/json")
 
         def _video_api(self):
             from . import imagegen, videogen

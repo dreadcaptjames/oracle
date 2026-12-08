@@ -365,3 +365,58 @@ def test_song_quality_picks_the_recording_model(monkeypatch):
     assert [songcpp.dit_for(q) for q in ("draft", "standard", "studio")] == ["turbo", "sft", "xl-sft"]
     monkeypatch.setattr(songcpp.imagegen, "gpu", lambda: {"vram_mb": 8000})
     assert songcpp.dit_for("studio") == "sft"
+
+
+def test_extract_stems_runs_one_pass_per_new_track(monkeypatch, tmp_path):
+    import json as _j
+    import wave
+    from oracle import music, songcpp
+    monkeypatch.setattr(music, "music_dir", lambda: tmp_path)
+    with wave.open(str(tmp_path / "s1.wav"), "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000); w.writeframes(b"\0" * 48000 * 4)
+    (tmp_path / "s1.stem-bass.wav").write_bytes(b"x")  # already made: reused
+    monkeypatch.setattr(songcpp, "ensure_programs", lambda p=None: tmp_path)
+    monkeypatch.setattr(songcpp, "ensure_models", lambda p=None, dit="turbo": tmp_path)
+    monkeypatch.setattr(songcpp.imagegen, "free_gpu_memory", lambda: None)
+    reqs = []
+
+    def run(args, cwd, progress, phase):
+        reqs.append(_j.loads((cwd / "request.json").read_text()))
+        (cwd / "out.wav").write_bytes(b"w")
+    monkeypatch.setattr(songcpp, "_run", run)
+    monkeypatch.setattr(songcpp.subprocess, "run", lambda a, **k: Path(a[-1]).write_bytes(b"s"))
+    out = songcpp.extract_stems("s1", ["vocals", "bass", "nonsense"])
+    assert out == {"bass": "s1.stem-bass.wav", "vocals": "s1.stem-vocals.wav"}
+    assert [r["track"] for r in reqs] == ["vocals"] and reqs[0]["task_type"] == "extract"
+    assert "sft" in reqs[0]["synth_model"] and not list(tmp_path.glob("work-*"))
+
+
+def test_mixdown_saves_the_rendered_wav_as_a_new_song(monkeypatch, tmp_path):
+    import io
+    import threading
+    import urllib.request
+    import wave
+    from http.server import ThreadingHTTPServer
+    from oracle import music, server
+    from oracle.core import Oracle
+    monkeypatch.setattr(music, "music_dir", lambda: tmp_path)
+    monkeypatch.setattr(music, "to_mp3", lambda w, m, level=True: Path(m).write_bytes(b"mp3"))
+    buf = io.BytesIO()
+    with wave.open(buf, "wb") as w:
+        w.setnchannels(2); w.setsampwidth(2); w.setframerate(48000); w.writeframes(b"\0" * 48000 * 4 * 2)
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), server.make_handler(Oracle(use_llm=False, web=False)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        u = f"http://127.0.0.1:{srv.server_port}/api/audio/mixdown?base=song-1.mix-old"
+        o = json.loads(urllib.request.urlopen(urllib.request.Request(u, data=buf.getvalue(), method="POST",
+                                                                     headers={"Content-Type": "audio/wav"})).read())
+        assert o["base"].startswith("song-1.mix-") and o["base"] != "song-1.mix-old" and o["duration"] == 2.0
+        assert (tmp_path / f"{o['base']}.wav").exists() and (tmp_path / f"{o['base']}.mp3").exists()
+        bad = urllib.request.Request(u, data=b"not a wav" * 10, method="POST", headers={"Content-Type": "audio/wav"})
+        try:
+            urllib.request.urlopen(bad)
+            assert False
+        except urllib.error.HTTPError as e:
+            assert e.code == 400
+    finally:
+        srv.shutdown()
