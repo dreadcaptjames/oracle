@@ -2160,7 +2160,7 @@ function songPanel(r,song){const box=document.createElement('details');box.class
   <label>Style <input class="sm-style" placeholder="leave empty to let ORACLE decide from the lyrics" value="${esc(song.tags||'')}"></label>
   <div class="sm-row"><label>Vocals <select class="sm-vocal"><option value="auto">Fit the song</option><option value="female">Female</option><option value="male">Male</option><option value="duet">Duet</option><option value="choir">With choir</option><option value="rap">Rap</option></select></label>
   <label>Length <select class="sm-len"><option value="">Fit the lyrics</option><option value="90">1:30</option><option value="150">2:30</option><option value="210">3:30</option><option value="240">4:00</option></select></label>
-  <label>Quality <select class="sm-q"><option value="draft">Quick draft</option><option value="standard" selected>Standard</option><option value="studio">Studio (slower)</option></select></label></div>
+  <label>Quality <select class="sm-q"><option value="draft">Quick draft (thinner instruments)</option><option value="standard" selected>Standard (real-sounding instruments)</option><option value="studio">Studio (best, slowest)</option></select></label></div>
   <button class="btn sm-go">♪ Record the song</button></div>`;
  box.querySelector('.sm-go').onclick=()=>{const v=c=>box.querySelector(c).value;
   streamCard('/api/audio/rerender',{question:r.question,from_lyrics:true,lyrics:r.answer||song.lyrics,style:v('.sm-style'),vocal:v('.sm-vocal'),

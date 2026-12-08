@@ -188,13 +188,13 @@ def test_from_lyrics_records_a_song_and_never_falls_back_to_midi(monkeypatch):
             return '{"title": "Highway Home", "genre": "americana, folk rock", "bpm": 92, "vocal": "warm male vocal", ' \
                    '"instruments": "acoustic guitar, pedal steel", "mood": "nostalgic", "production": "warm analog"}'
 
-    def fake(tags, lyrics, dur, progress=None, steps=None):
+    def fake(tags, lyrics, dur, progress=None, steps=None, quality=None):
         seen.update(tags=tags, lyrics=lyrics, dur=dur, steps=steps)
         return {"base": "x", "duration": dur, "render_seconds": 1, "peaks": [], "seed": 1}
     monkeypatch.setattr(music_solver.songgen, "generate", fake)
     a = music_solver.MusicSolver(LLM()).from_lyrics(LYRICS, vocal="female", quality="studio")
     assert a.format == "audio" and a.meta["title"] == "Highway Home"
-    assert "female lead vocal" in seen["tags"] and "mastered" in seen["tags"] and "92 bpm" in seen["tags"]
+    assert "female lead vocal" in seen["tags"] and "real instruments" in seen["tags"] and "92 bpm" in seen["tags"]
     assert seen["steps"] == 100 and seen["lyrics"].count("[chorus]") == 3 and 30 <= seen["dur"] <= 240
     assert "take me down the highway home" in seen["prompt"].lower()
 
@@ -324,9 +324,9 @@ def test_cpp_song_engine_runs_lm_then_synth(monkeypatch, tmp_path):
     monkeypatch.setattr(songcpp, "home", lambda: tmp_path / "eng")
     (tmp_path / "eng").mkdir()
     monkeypatch.setattr(songcpp, "ensure_programs", lambda progress=None: tmp_path / "eng" / "bin")
-    monkeypatch.setattr(songcpp, "ensure_models", lambda progress=None: tmp_path / "eng" / "models")
+    monkeypatch.setattr(songcpp, "ensure_models", lambda progress=None, dit="turbo": tmp_path / "eng" / "models")
     monkeypatch.setattr(imagegen, "free_gpu_memory", lambda: None)
-    monkeypatch.setattr(music, "to_mp3", lambda wav, mp3: mp3.write_bytes(b"x"))
+    monkeypatch.setattr(music, "to_mp3", lambda wav, mp3, level=True: mp3.write_bytes(b"x"))
     monkeypatch.setattr(music, "peaks", lambda wav: [0.1])
     import wave
     calls = []
@@ -336,7 +336,7 @@ def test_cpp_song_engine_runs_lm_then_synth(monkeypatch, tmp_path):
         if "ace-lm" in args[0]:
             req = json.loads((cwd / "request.json").read_text())
             assert req["lyrics"].startswith("[verse]") and req["caption"] == "sea shanty" and req["duration"] == 95
-            assert "inference_steps" not in req  # 60 is for the old engine
+            assert req["inference_steps"] == 50 and req["synth_model"] == "acestep-v15-sft-Q8_0.gguf" and "MIDI" in req["lm_negative_prompt"]
             (cwd / "request0.json").write_text(json.dumps(req))
         else:
             with wave.open(str(cwd / "request00.wav"), "wb") as w:
@@ -357,3 +357,11 @@ def test_song_engine_prefers_cpp(monkeypatch):
     monkeypatch.setattr(songgen, "_generate", lambda *a, **k: {"engine": "torch"})
     assert songgen.generate("pop", "[verse]\nhi") == {"engine": "cpp"}
     assert songgen.engine_name() == "ACE-Step 1.5"
+
+
+def test_song_quality_picks_the_recording_model(monkeypatch):
+    from oracle import songcpp
+    monkeypatch.setattr(songcpp.imagegen, "gpu", lambda: {"vram_mb": 24000})
+    assert [songcpp.dit_for(q) for q in ("draft", "standard", "studio")] == ["turbo", "sft", "xl-sft"]
+    monkeypatch.setattr(songcpp.imagegen, "gpu", lambda: {"vram_mb": 8000})
+    assert songcpp.dit_for("studio") == "sft"

@@ -36,9 +36,18 @@ CPP = {
         "vae-BF16.gguf": 322 * 2**20,
         "Qwen3-Embedding-0.6B-Q8_0.gguf": 748 * 2**20,
         "acestep-5Hz-lm-4B-Q8_0.gguf": 4200 * 2**20,
-        "acestep-v15-turbo-Q8_0.gguf": 2400 * 2**20,
     },
     "small_lm": "acestep-5Hz-lm-1.7B-Q8_0.gguf",  # for graphics cards with under 12 GB
+    # Recording models, by quality. turbo is quick (8 steps) but its instruments sound thin and synthetic;
+    # sft takes 50 steps and plays far more natural instruments; xl-sft is the 4B version (needs 16 GB+).
+    "dits": {
+        "turbo": ("acestep-v15-turbo-Q8_0.gguf", 2400 * 2**20),
+        "sft": ("acestep-v15-sft-Q8_0.gguf", 2400 * 2**20),
+        "xl-sft": ("acestep-v15-xl-sft-Q8_0.gguf", 5000 * 2**20),
+    },
+    # Kept away from: the cheap, synthetic, squashed sound.
+    "negative": "MIDI, General MIDI, synthetic instruments, cheap keyboard sounds, thin, tinny, harsh, "
+                "distorted, clipping, overcompressed, muddy, low quality",
 }
 
 
@@ -126,12 +135,24 @@ def lm_file() -> str:
     return CPP["small_lm"] if 0 < g.get("vram_mb", 0) < 12000 else "acestep-5Hz-lm-4B-Q8_0.gguf"
 
 
-def ensure_models(progress=None) -> Path:
+def dit_for(quality: str = "standard") -> str:
+    """Which recording model a quality setting uses."""
+    if quality == "draft":
+        return "turbo"
+    g = imagegen.gpu() or {}
+    if quality == "studio" and g.get("vram_mb", 0) >= 16000:
+        return "xl-sft"
+    return "sft"
+
+
+def ensure_models(progress=None, dit: str = "turbo") -> Path:
     c = cfg()
     d = home() / "models"
     d.mkdir(parents=True, exist_ok=True)
     files = {k: v for k, v in c["models"].items() if "lm-" not in k}
     files[lm_file()] = c["models"].get(lm_file(), 2000 * 2**20)
+    name, size = c["dits"][dit]
+    files[name] = size
     missing = {f: n for f, n in files.items() if not (d / f).exists()}
     if missing:
         from . import storage
@@ -199,10 +220,20 @@ def language_of(text: str) -> str:
 
 
 def generate(caption: str, lyrics: str, duration: float = 120, seed: int | None = None, progress=None,
-             steps: int | None = None, bpm: int | None = None, key: str = "") -> dict:
+             steps: int | None = None, bpm: int | None = None, key: str = "", quality: str = "") -> dict:
     """Render a song. lyrics may be '[instrumental]'. Returns songgen.generate-like info."""
     bins = ensure_programs(progress)
-    models = ensure_models(progress)
+    if not quality:  # ORACLE's old step counts: 30 draft, 60 standard, 100 studio
+        quality = "standard" if not steps else "draft" if int(steps) <= 30 else "studio" if int(steps) >= 100 else "standard"
+    dit = dit_for(quality)
+    try:
+        models = ensure_models(progress, dit)
+    except Exception as e:
+        if dit == "turbo":
+            raise
+        setup._say(progress, f"couldn't fetch the {dit} recording model ({e}); using the quick one")
+        dit = "turbo"
+        models = ensure_models(progress, dit)
     imagegen.free_gpu_memory()
     seed = random.randint(1, 2**31 - 1) if seed is None else int(seed)
     stamp = time.strftime("%Y%m%d-%H%M%S")
@@ -218,7 +249,11 @@ def generate(caption: str, lyrics: str, duration: float = 120, seed: int | None 
         req["bpm"] = int(bpm)
     if key:
         req["keyscale"] = key
-    if steps and int(steps) <= 20:  # the turbo model is made for about 8 steps; ORACLE's 30-100 are for the old engine
+    req["synth_model"] = cfg()["dits"][dit][0]
+    req["lm_negative_prompt"] = cfg()["negative"]
+    if dit != "turbo":
+        req["inference_steps"] = 50
+    elif steps and int(steps) <= 20:  # the turbo model is made for about 8 steps
         req["inference_steps"] = int(steps)
     (work / "request.json").write_text(json.dumps(req), encoding="utf-8")
     t0 = time.time()
@@ -243,12 +278,12 @@ def generate(caption: str, lyrics: str, duration: float = 120, seed: int | None 
         kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
         subprocess.run([ffmpeg(), "-y", "-loglevel", "error", "-i", str(audio[-1]), "-ar", str(music.RATE), "-ac", "2",
                         "-c:a", "pcm_s16le", str(wav)], check=True, **kw)
-        setup._say(progress, "mixing: levelling and encoding the MP3")
-        music.to_mp3(wav, base.with_suffix(".mp3"))
+        setup._say(progress, "encoding the MP3")
+        music.to_mp3(wav, base.with_suffix(".mp3"), level=False)  # it comes out mastered: levelling again squashes it
     finally:
         shutil.rmtree(work, ignore_errors=True)
     import wave
     with wave.open(str(wav), "rb") as w:
         dur = w.getnframes() / w.getframerate()
     return {"base": base.name, "duration": round(dur, 1), "render_seconds": round(time.time() - t0, 1),
-            "peaks": music.peaks(wav), "seed": seed}
+            "peaks": music.peaks(wav), "seed": seed, "model": dit}

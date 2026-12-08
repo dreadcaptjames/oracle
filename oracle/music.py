@@ -347,10 +347,11 @@ def peaks(wav: Path, n: int = 400) -> list:
     return [round(max((abs(x) for x in a[i:i + step:ch * 8]), default=0) / 32768, 3) for i in range(0, len(a), step)][:n]
 
 
-def to_mp3(wav: Path, mp3: Path):
+def to_mp3(wav: Path, mp3: Path, level: bool = True):
     from .videogen import ffmpeg
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
-    r = subprocess.run([ffmpeg(), "-y", "-loglevel", "error", "-i", str(wav), "-af", "loudnorm=I=-14:TP=-1.5:LRA=11",
+    af = ["-af", "loudnorm=I=-14:TP=-1.5:LRA=11"] if level else []
+    r = subprocess.run([ffmpeg(), "-y", "-loglevel", "error", "-i", str(wav), *af,
                         "-ar", str(RATE), "-codec:a", "libmp3lame", "-b:a", "256k", str(mp3)],
                        capture_output=True, text=True, **kw)
     if r.returncode != 0:

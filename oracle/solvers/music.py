@@ -43,7 +43,7 @@ the section structure and any genre or style the writer gave. Plan the studio re
  "mood": "3-5 words", "production": "e.g. intimate, warm analog tape, wide stereo, punchy modern mix"}
 Fit the music to the words: a sad slow ballad is not upbeat pop. Respect the requested style if one is given."""
 
-STUDIO = "studio recording, professionally mixed and mastered, clear upfront vocals, rich full arrangement, high fidelity"
+STUDIO = "real instruments played by session musicians, natural dynamics, warm balanced mix, clear vocals, high fidelity"
 VOCALS = {"female": "female lead vocal", "male": "male lead vocal", "duet": "male and female duet vocals",
           "choir": "lead vocal with choir backing", "rap": "rap vocals, rhythmic flow"}
 
@@ -110,7 +110,7 @@ class MusicSolver:
         dur = max(30.0, min(dur, 240.0))
         steps = {"draft": 30, "standard": 60, "studio": 100}.get(quality, 60)
         try:
-            r = songgen.generate(brief["tags"], sung, dur, progress=on_status, steps=steps)
+            r = songgen.generate(brief["tags"], sung, dur, progress=on_status, steps=steps, quality=quality)
         except Exception as e:
             return Answer(f"I couldn't record that song: {e}", "music", 0.0,
                           ["The song engine (ACE-Step) is what sings lyrics; ORACLE won't swap in a MIDI version for "
@@ -124,7 +124,7 @@ class MusicSolver:
                  f"Length {int(dur // 60)}:{int(dur % 60):02d} (the lyrics need about {int(need // 60)}:{int(need % 60):02d}"
                  + (", so it was capped at 4:00, the song engine's limit" if need > 240 else "") + ")",
                  "Lyrics as sung:\n" + sung,
-                 f"{r['duration']} s of audio, recorded in {r['render_seconds']} s · {steps} steps · seed {r['seed']}"]
+                 f"{r['duration']} s of audio, recorded in {r['render_seconds']} s · {r.get('model') or str(steps) + ' steps'} model · seed {r['seed']}"]
         meta = {"kind": "song", "title": name, "tags": brief["tags"], "lyrics": sung, "duration_asked": dur,
                 "files": ["mp3", "wav"], "audio": {"base": r["base"], "duration": r["duration"], "peaks": r["peaks"]},
                 "mode": "song", "quality": quality}

@@ -412,14 +412,14 @@ def _gpu_report(tried: list) -> str:
 
 
 def generate(tags: str, lyrics: str, duration: float = 90, seed: int | None = None, progress=None,
-             steps: int | None = None) -> dict:
+             steps: int | None = None, quality: str = "") -> dict:
     """Render a song. lyrics may be '[instrumental]'. Returns music.compose-like info.
     Uses ACE-Step 1.5 in C++ (Vulkan/Metal, no PyTorch) wherever a build exists; the PyTorch engine is the
     fallback for computers without one (and, for one release, if the C++ engine can't be set up)."""
     from . import songcpp
     if songcpp.available() and os.environ.get("ORACLE_SONG_ENGINE", "").lower() != "torch":
         try:
-            return songcpp.generate(tags, lyrics, duration, seed, progress, steps)
+            return songcpp.generate(tags, lyrics, duration, seed, progress, steps, quality=quality)
         except ImageError as err:
             # setting it up failed (not published yet, no network): the old engine may still work, except on
             # AMD Linux where it's the one that doesn't
