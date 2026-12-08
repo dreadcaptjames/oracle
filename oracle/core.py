@@ -517,6 +517,21 @@ class Oracle:
             return done(self._code(full, on_token, on_status))
         return done(self._read(q, docs, on_token, on_status))
 
+    def _youtube(self, question, on_status):
+        """A YouTube link: read the video (transcript, chapters, description; frames if no captions) and summarise it."""
+        from . import conversation as conv
+        from .youtube import YouTubeSolver
+        say = on_status or (lambda m: None)
+        if self.auto_setup and not self.llm.available():
+            from . import setup
+            setup.ensure_llm(self.llm.model, on_status)
+
+        def look(items, ask):
+            from .solvers.vision import VisionSolver
+            return VisionSolver(self.llm, self.auto_setup).describe(items, on_status, ask)
+        return YouTubeSolver(self.llm, look).solve(
+            question, say, conv.knowledge(getattr(self, "_history", []) or [], 4000))
+
     def _inform(self, question, on_status):
         """Fold this conversation's research into a creative request (birds researched -> accurate birds)."""
         from . import conversation as conv
@@ -637,6 +652,9 @@ class Oracle:
 
     def _ask_plain(self, question: str, on_token=None, on_status=None, web: Optional[bool] = None) -> Answer:
         question = question.strip()
+        from .youtube import wants_youtube
+        if wants_youtube(question) and self.llm is not None:
+            return self._youtube(question, on_status)
         from .solvers.video import wants_video
         if wants_video(question) and getattr(self, "images", True):
             return self._video(question, on_status)
