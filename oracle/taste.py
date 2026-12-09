@@ -111,15 +111,21 @@ def settings() -> dict:
     by["graphics"] = by["graphics"] or d.get("active") or ""
     return {"tier": tier, "active": by["graphics"], "active_by_use": by,
             "variants": v if isinstance(v, int) and 1 <= v <= 4 else 1,
-            "critic": bool(d.get("critic", True))}
+            "critic": bool(d.get("critic", True)),
+            "fix_faces": bool(d.get("fix_faces", False)),
+            "upscale": d.get("upscale") if d.get("upscale") in (0, 2, 4) else 0}
 
 
-def set_options(variants=None, critic=None) -> dict:
+def set_options(variants=None, critic=None, fix_faces=None, upscale=None) -> dict:
     d = settings()
     if variants is not None:
         d["variants"] = max(1, min(int(variants), 4))
     if critic is not None:
         d["critic"] = bool(critic)
+    if fix_faces is not None:
+        d["fix_faces"] = bool(fix_faces)
+    if upscale is not None:
+        d["upscale"] = int(upscale) if int(upscale) in (2, 4) else 0
     _save_settings(d)
     return d
 

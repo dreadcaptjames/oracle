@@ -65,6 +65,16 @@ def sizes_for(preset: dict) -> dict:
     return SIZES
 
 
+def _defaults() -> dict:
+    """The user's Settings defaults for face fixing and upscaling (both off unless they turn them on)."""
+    try:
+        from .. import taste
+        st = taste.settings()
+        return {"fix_faces": st["fix_faces"], "upscale": st["upscale"]}
+    except Exception:
+        return {"fix_faces": False, "upscale": 0}
+
+
 class ImageSolver:
     name = "image"
 
@@ -145,7 +155,7 @@ class ImageSolver:
                 "seed": None, "batch": (__import__("oracle.taste", fromlist=["x"]).settings()["variants"] if style else 1), "loras": ([x for x in (base.get("loras", []) if same_model else []) if x.get("id") != (style_lora or {}).get("id")]
                           + ([{k: style_lora[k] for k in ("id", "name", "weight")}] if style_lora else [])),
                 "strength": strength, "init_image": init_image, "expanded": p["expanded"], "question": question,
-                "fix_faces": None, "upscale": 0, "style_profile": style["name"] if style else "",
+                "fix_faces": _defaults()["fix_faces"], "upscale": _defaults()["upscale"], "style_profile": style["name"] if style else "",
                 "style_id": style["id"] if style else ""}
 
     def paint(self, st: dict, on_status=None) -> Answer:
@@ -203,7 +213,7 @@ class ImageSolver:
         extra = {}
         ff = st.get("fix_faces")
         if ff is None:
-            ff = enhance.has_people(st.get("prompt", ""))
+            ff = _defaults()["fix_faces"]
         if ff:
             try:
                 out = enhance.fix_faces(path, st["prompt"], st.get("negative", ""), dict(settings, seed=settings.get("seed")),

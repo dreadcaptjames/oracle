@@ -1266,7 +1266,7 @@ def make_handler(oracle, remote=False, lock=None):
                 elif act == "auto":
                     taste.set_auto(b.get("id"), bool(b.get("on")))
                 elif act == "options":
-                    taste.set_options(b.get("variants"), b.get("critic"))
+                    taste.set_options(b.get("variants"), b.get("critic"), b.get("fix_faces"), b.get("upscale"))
                 elif act == "reanalyse":
                     pr = taste.load(b.get("id"))
                     if pr:

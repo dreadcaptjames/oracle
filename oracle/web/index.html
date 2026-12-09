@@ -2069,6 +2069,9 @@ function renderTaste(){const box=$('#tastebox');if(!box||!TASTE)return;const st=
  for(const t of TASTE.tiers){const [nm,...rest]=t.info.split(': ');
   h+=`<label class="tier${t.allowed?'':' off'}"><input type="radio" name="tier" value="${t.id}"${st.tier===t.id?' checked':''}${t.allowed?'':' disabled'}><span><b>${esc(nm)}</b>${t.id===hw.recommended?'<span class="rec">recommended</span>':''}${t.allowed?'':' <i>(too much for this computer)</i>'}<br>${esc(rest.join(': '))}</span></label>`}
  h+='</div>'+(hw.notes||[]).map(n=>`<p class="hint">${esc(n)}</p>`).join('');
+ h+=`<label class="mrow" style="gap:.5rem;font:.82rem var(--sans)"><input type="checkbox" id="tff"${st.fix_faces?' checked':''}> <span class="nm">Fix faces by default<span class="mnote">Off paints faster. You can still fix faces on any picture afterwards.</span></span></label>
+  <div class="mrow" style="gap:.5rem;font:.82rem var(--sans);flex-wrap:wrap;align-items:center"><span class="nm">Upscale by default<span class="mnote">Off paints faster. You can still upscale any picture afterwards.</span></span>
+  <select id="tup" aria-label="Upscale by default">${[[0,'Off'],[2,'2×'],[4,'4×']].map(([v,l])=>`<option value="${v}"${(st.upscale||0)===v?' selected':''}>${l}</option>`).join('')}</select></div>`;
  if(st.tier!=='off'){
   h+=`<div class="mrow" style="gap:.5rem;font:.82rem var(--sans);flex-wrap:wrap;align-items:center"><span class="nm">Variants per picture<span class="mnote">Paint several versions when a style is in use, so you can ★ pick one (each pick teaches the style). More variants take longer.</span></span>
    <select id="tvar" aria-label="Variants per picture">${[1,2,3,4].map(n=>`<option${st.variants===n?' selected':''}>${n}</option>`).join('')}</select></div>
@@ -2094,6 +2097,8 @@ function renderTaste(){const box=$('#tastebox');if(!box||!TASTE)return;const st=
     <textarea class="snotes" placeholder="Your notes on this style (they win over what ORACLE learned), e.g. “always yellow text with a thick black outline”">${esc(p.notes||'')}</textarea></div>`}
   h+=`<p class="hint">Each kind of work has its own style in use: pictures, thumbnails and posters; logos and icons (made by the design engine); and web and app design (the design engine, web projects and Code mode). 👍 👎 ★ under pictures teach the style. Name another in a request to use it instead (“…in my ${esc((TASTE.profiles[0]||{}).name||'Neon posters')} style”), or say “no style” to skip it.</p>`}
  box.innerHTML=h;TASTEON=st.tier!=='off'&&Object.values(st.active_by_use||{}).some(Boolean);styleUI();
+ const tff=$('#tff');if(tff)tff.onchange=()=>tasteDo({action:'options',fix_faces:tff.checked});
+ const tup=$('#tup');if(tup)tup.onchange=()=>tasteDo({action:'options',upscale:+tup.value});
  const tv=$('#tvar');if(tv)tv.onchange=()=>tasteDo({action:'options',variants:+tv.value});
  const tc=$('#tcrit');if(tc)tc.onchange=()=>tasteDo({action:'options',critic:tc.checked});
  box.querySelectorAll('input[name=tier]').forEach(r=>r.onchange=()=>tasteDo({action:'tier',tier:r.value}).then(o=>o&&toast(r.value==='off'?'Taste engine off':'Taste engine: '+r.value)));
