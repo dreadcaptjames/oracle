@@ -545,7 +545,10 @@ class Oracle:
         from .solvers.graphic import GraphicSolver
         (on_status or (lambda m: None))("adding the title")
         bg = imagegen.images_dir() / _P(files[0]["file"]).name
-        g = GraphicSolver(self.llm).solve(question, on_status=on_status, background=str(bg), fmt=fmt)
+        about = (a.meta.get("montage") or {}).get("about")
+        brief = question + (f"\n\nWhat the photos show (make the headline specific to this, never generic like "
+                            f"'BIG UPDATE' unless asked): {about}" if about else "")
+        g = GraphicSolver(self.llm).solve(brief, on_status=on_status, background=str(bg), fmt=fmt)
         if not (g.meta or {}).get("images"):
             return a
         g.reasoning = list(a.reasoning) + ["Then the lettering:"] + [r for r in g.reasoning if r != "Background: your picture"]

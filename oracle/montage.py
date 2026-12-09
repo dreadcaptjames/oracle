@@ -29,7 +29,8 @@ SEE = """Study this photo for a movie-poster designer who has to use it. Reply w
           if recognisable, colours, details), what they are doing, the setting, the light and time of day, the
           camera angle and distance. 3-6 sentences. Only what is really visible.",
  "subject": "the main subject in a few words",
- "kind": "person|group|creature|vehicle|object|landscape|cityscape|interior|action",
+ "kind": "person|group|creature|vehicle|object|landscape|cityscape|interior|action|screenshot",
+ "text_heavy": true if the picture is mostly text, a menu, a HUD, a map or other interface (a game or app screenshot),
  "framing": "close-up|medium|wide",
  "subject_box": [left, top, right, bottom] the main subject as fractions 0-1 of the width/height,
  "mood": "a few words", "palette": "the main colours"}"""
@@ -42,7 +43,8 @@ photo. Give every photo one role:
 - "backdrop": the full-poster background (a wide landscape, sky, city, space or setting). At most one.
 - "side": a secondary character or moment, placed left or right, smaller, behind the hero.
 - "scene": the action moment along the bottom (wide shots, vehicles in action, battles, crowds).
-Exactly one hero. Follow the user's wishes about which photo goes where.
+Exactly one hero. A text-heavy screenshot (menus, briefings, HUDs, maps) is never the hero and never cut out: make it the
+backdrop (it will be blurred so its words don't fight the title) or a scene. Follow the user's wishes about which photo goes where.
 Also pick the colour grade: "teal_orange" (modern blockbuster), "golden" (warm epic), "cold" (blue, icy, sci-fi),
 "crimson" (red, intense), "noir" (moody, desaturated), "dusk" (purple and orange) or "natural".
 Reply with JSON only: {"roles": ["hero", ...one per photo, in order], "sides": ["left"|"right" for each side photo, in
@@ -82,21 +84,24 @@ def guess_roles(seen: list) -> dict:
     kinds = [(s.get("kind") or "").lower() for s in seen]
     framing = [(s.get("framing") or "").lower() for s in seen]
 
+    texty = [bool(s.get("text_heavy")) or kinds[i] == "screenshot" for i, s in enumerate(seen)]
+
     def hero_score(i):
-        return (2 if kinds[i] in ("person", "creature", "group") else 1 if kinds[i] in ("vehicle", "object") else 0) * 2 \
+        return -10 * texty[i] + (2 if kinds[i] in ("person", "creature", "group") else 1 if kinds[i] in ("vehicle", "object") else 0) * 2 \
             + {"close-up": 2, "medium": 1}.get(framing[i], 0)
     roles = ["side"] * n
     hero = max(range(n), key=hero_score)
     roles[hero] = "hero"
     rest = [i for i in range(n) if i != hero]
-    back = [i for i in rest if kinds[i] in ("landscape", "cityscape", "interior")]
+    back = [i for i in rest if texty[i]] + [i for i in rest if kinds[i] in ("landscape", "cityscape", "interior")]
     if back:
         roles[back[0]] = "backdrop"
         rest.remove(back[0])
     wide = [i for i in rest if framing[i] == "wide" or kinds[i] in ("action", "vehicle", "group")]
     if wide or len(rest) >= 2:
         roles[(wide or rest)[-1]] = "scene"
-    cut = [kinds[i] in ("person", "creature", "vehicle", "object") and framing[i] != "wide" for i in range(n)]
+    cut = [kinds[i] in ("person", "creature", "vehicle", "object") and framing[i] != "wide" and not texty[i]
+           for i in range(n)]
     return {"roles": roles, "cut_out": cut, "grade": "teal_orange"}
 
 
@@ -116,6 +121,12 @@ def clean_plan(plan: dict, seen: list) -> dict:
     sides = [s if s in ("left", "right") else "" for s in (plan.get("sides") or [])][:nsides]
     sides += [""] * (nsides - len(sides))
     sides = [s or ("left" if k % 2 == 0 else "right") for k, s in enumerate(sides)]
+    texty = [bool((s or {}).get("text_heavy")) or (s or {}).get("kind") == "screenshot" for s in seen]
+    if texty[roles.index("hero")] and not all(texty):
+        roles = base["roles"]
+    cut = [c and not texty[i] for i, c in enumerate(cut)]
+    nsides = roles.count("side")
+    sides = (sides + ["left", "right"] * n)[:nsides]
     grade = plan.get("grade") if plan.get("grade") in GRADES else base["grade"]
     return {"roles": roles, "cut_out": cut, "sides": sides, "grade": grade, "why": str(plan.get("why") or "")}
 
@@ -216,6 +227,68 @@ def _match(layer, target_rgb, amount=0.35):
     return Image.fromarray(a.astype("uint8"), "RGBA" if a.shape[2] == 4 else "RGB")
 
 
+def looks_texty(photo) -> bool:
+    """A UI/text screenshot by its pixels: lots of small sharp high-contrast edges on a flat, dark or light ground."""
+    import numpy as np
+    from PIL import ImageFilter
+    g = photo.convert("L").resize((480, round(480 * photo.height / max(1, photo.width))))
+    e = np.asarray(g.filter(ImageFilter.FIND_EDGES)).astype("float32")
+    a = np.asarray(g).astype("float32")
+    flat = np.mean(np.abs(a - np.median(a)) < 18)
+    return bool(np.mean(e > 80) > 0.06 and flat > 0.45)
+
+
+def good_cutout(path) -> bool:
+    """Reject a broken cut-out (specks and fragments, or almost nothing): most of it must be one solid piece."""
+    import numpy as np
+    from PIL import Image
+    try:
+        al = Image.open(path).convert("RGBA").split()[3]
+    except Exception:
+        return False
+    bb = al.getbbox()
+    if not bb:
+        return False
+    sm = al.crop(bb).resize((64, 64))
+    m = np.asarray(sm) > 128
+    total = int(m.sum())
+    if total < 64 * 64 * 0.12:  # a sliver or a scatter of dust in its box
+        return False
+    seen = np.zeros_like(m)
+    best = 0
+    for y0, x0 in zip(*np.nonzero(m)):
+        if seen[y0, x0]:
+            continue
+        stack, n = [(y0, x0)], 0
+        seen[y0, x0] = True
+        while stack:
+            y, x = stack.pop()
+            n += 1
+            for yy, xx in ((y + 1, x), (y - 1, x), (y, x + 1), (y, x - 1)):
+                if 0 <= yy < 64 and 0 <= xx < 64 and m[yy, xx] and not seen[yy, xx]:
+                    seen[yy, xx] = True
+                    stack.append((yy, xx))
+        best = max(best, n)
+    return best >= 0.8 * total
+
+
+def _lift(layer, target=125):
+    """Brighten a dark subject so it reads as the lit star of the picture (keeps its alpha)."""
+    import numpy as np
+    from PIL import Image
+    a = np.asarray(layer).astype("float32")
+    m = a[..., 3] > 128 if a.shape[2] == 4 else np.ones(a.shape[:2], bool)
+    if not m.any():
+        return layer
+    lum = (a[..., :3][m] @ np.array([0.299, 0.587, 0.114])).mean()
+    if lum >= target:
+        return layer
+    gain = min(1.9, target / max(lum, 1))
+    g = 1 / (1 + 0.6 * (gain - 1))  # lift the shadows with a gamma more than a flat gain
+    a[..., :3] = np.clip(255 * (a[..., :3] / 255) ** g * (1 + 0.25 * (gain - 1)), 0, 255)
+    return Image.fromarray(a.astype("uint8"), "RGBA" if a.shape[2] == 4 else "RGB")
+
+
 def _subject_layer(photo, cutout_path, box, w_max, h_max):
     """The subject as an RGBA layer no bigger than w_max x h_max: the cut-out when there is one, otherwise the photo
     cropped around the subject with an oval soft edge."""
@@ -255,7 +328,7 @@ def compose(photos: list, plan: dict, seen: list, cutouts: dict, dest: Path, tit
     # 1. the backdrop: its photo, or a darkened, blurred, enlarged copy of the scene or the hero
     src = idx["backdrop"][0] if idx["backdrop"] else (idx["scene"][0] if idx["scene"] else hero)
     back = cover(photos[src], W, H, (0.5, 0.4))
-    blur = 2 if idx["backdrop"] else 18
+    blur = (22 if plan.get("texty", [False] * len(roles))[src] else 3) if idx["backdrop"] else 18
     back = back.filter(ImageFilter.GaussianBlur(blur))
     back = ImageEnhance.Brightness(back).enhance(0.7 if idx["backdrop"] else 0.45)
     canvas = back.convert("RGBA")
@@ -283,7 +356,7 @@ def compose(photos: list, plan: dict, seen: list, cutouts: dict, dest: Path, tit
 
     # 4. the hero: huge, top and centre, melting into everything below
     layer = _subject_layer(photos[hero], cutouts.get(hero), box(hero), int(W * 0.96), int(H * 0.66))
-    layer = _match(layer, tint, 0.15)
+    layer = _lift(_match(layer, tint, 0.12))
     layer.putalpha(fade_bottom(layer.split()[3], 0.62))
     glow = Image.new("RGBA", layer.size, (255, 230, 200, 0))
     glow.putalpha(layer.split()[3].filter(ImageFilter.GaussianBlur(W / 50)).point(lambda v: v // 3))
@@ -318,7 +391,9 @@ def compose_wide(photos: list, plan: dict, seen: list, cutouts: dict, dest: Path
     box = lambda i: (seen[i] or {}).get("subject_box") if i < len(seen) else None  # noqa: E731
 
     src = idx["backdrop"][0] if idx["backdrop"] else (idx["scene"][0] if idx["scene"] else hero)
-    back = cover(photos[src], w, h, (0.5, 0.45)).filter(ImageFilter.GaussianBlur(2 if idx["backdrop"] else 14))
+    texty = plan.get("texty", [False] * len(roles))
+    back = cover(photos[src], w, h, (0.5, 0.45)).filter(
+        ImageFilter.GaussianBlur((20 if texty[src] else 4) if idx["backdrop"] else 14))
     back = ImageEnhance.Brightness(back).enhance(0.7 if idx["backdrop"] else 0.45)
     canvas = back.convert("RGBA")
     tint = tuple(int(v) for v in ImageStat.Stat(back).mean)
@@ -341,8 +416,8 @@ def compose_wide(photos: list, plan: dict, seen: list, cutouts: dict, dest: Path
 
     # the hero: big, on the right (centred if there's no title), running off the bottom edge
     layer = _subject_layer(photos[hero], cutouts.get(hero), box(hero), int(w * (0.58 if title_room else 0.7)), int(h * 1.0))
-    layer = _match(layer, tint, 0.15)
-    layer.putalpha(fade_bottom(layer.split()[3], 0.8))
+    layer = _lift(_match(layer, tint, 0.12), 135)
+    layer.putalpha(fade_bottom(layer.split()[3], 0.85))
     glow = Image.new("RGBA", layer.size, (255, 230, 200, 0))
     glow.putalpha(layer.split()[3].filter(ImageFilter.GaussianBlur(w / 60)).point(lambda v: v // 3))
     x = (w - layer.width - round(w * 0.02)) if title_room else (w - layer.width) // 2
@@ -415,7 +490,15 @@ class MontageSolver:
         say = on_status or (lambda m: None)
         paths = [str(p) for p in paths][:6]
         seen = self.see(paths, say)
+        photos = [_upright(p) for p in paths]
+        for i, ph in enumerate(photos):  # trust the pixels too: a menu/briefing screenshot is never the star
+            try:
+                if looks_texty(ph):
+                    seen[i] = dict(seen[i] or {}, text_heavy=True)
+            except Exception:
+                pass
         plan = self.direct(question, seen, say)
+        plan["texty"] = [bool((s or {}).get("text_heavy")) or (s or {}).get("kind") == "screenshot" for s in seen]
         wide = wants_wide(question) if wide is None else wide
         if hero is not None and 0 <= hero < len(plan["roles"]) and plan["roles"][hero] != "hero":
             old = plan["roles"].index("hero")  # the user's own photo ("me") leads
@@ -423,7 +506,6 @@ class MontageSolver:
             if plan["roles"][old] == "side" and plan["roles"].count("side") > len(plan["sides"]):
                 plan["sides"].append("left")
             plan["cut_out"][hero] = True
-        photos = [_upright(p) for p in paths]
         cutouts, notes = {}, []
         cut = self.cut
         if cut is None:
@@ -433,7 +515,12 @@ class MontageSolver:
             if c and role in ("hero", "side"):
                 say(f"cutting out the subject of photo {i + 1}")
                 try:
-                    cutouts[i] = cut(paths[i])
+                    c_path = cut(paths[i])
+                    if good_cutout(c_path):
+                        cutouts[i] = c_path
+                    else:
+                        notes.append(f"The cut-out of photo {i + 1} came out broken (bits and specks), so I used a "
+                                     "soft-edged crop of it instead.")
                 except Exception as e:
                     if e.__class__.__name__ == "Cancelled":
                         raise
@@ -458,4 +545,6 @@ class MontageSolver:
         return Answer(question, self.name, 0.85, trace + notes, format="image",
                       meta={"kind": "image", "prompt": question, "negative": "", "width": TW if wide else W, "height": TH if wide else H,
                             "images": [{"file": dest.name, "seed": None, "seconds": 0}],
-                            "montage": {"roles": plan["roles"], "grade": plan["grade"], "shape": "wide" if wide else "poster"}})
+                            "montage": {"roles": plan["roles"], "grade": plan["grade"], "shape": "wide" if wide else "poster",
+                                        "about": " | ".join((s or {}).get("what") or (s or {}).get("subject") or ""
+                                                            for s in seen if s)[:1500]}})
