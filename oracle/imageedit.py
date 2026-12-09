@@ -93,10 +93,55 @@ def ensure_kontext(progress=None) -> dict:
     return paths
 
 
+def _upright_size(path: Path) -> tuple:
+    """Width × height as the photo is meant to be seen (phone photos are often stored sideways + an EXIF turn)."""
+    try:
+        from .enhance import _pil
+        Image = _pil()[0]
+        from PIL import ImageOps
+        with Image.open(path) as im:
+            return ImageOps.exif_transpose(im).size
+    except Exception:
+        from .videogen import probe
+        info = probe(path)
+        return info.get("width") or 1024, info.get("height") or 1024
+
+
+def upright_ref(src: Path, w: int, h: int, dest: Path, resize: bool = True) -> Path:
+    """The photo turned the right way up (EXIF applied) and sized to exactly w×h as a PNG, so the engine
+    neither rotates it nor has to rescale it."""
+    try:
+        from .enhance import _pil
+        Image = _pil()[0]
+        from PIL import ImageOps
+        with Image.open(src) as im:
+            im = ImageOps.exif_transpose(im).convert("RGB")
+            (im.resize((w, h), Image.LANCZOS) if resize else im).save(dest)
+        return dest
+    except Exception:
+        try:
+            return fit(src, w, h, dest)
+        except Exception:  # unreadable here: hand the engine the file as it is
+            import shutil
+            shutil.copy(src, dest)
+            return dest
+
+
+def changed(a: Path, b: Path) -> float:
+    """How different two pictures look (mean difference 0-255 on small grayscale copies); -1 if unknown."""
+    try:
+        from .enhance import _pil
+        Image = _pil()[0]
+        from PIL import ImageChops, ImageStat
+        x = Image.open(a).convert("L").resize((64, 64))
+        y = Image.open(b).convert("L").resize((64, 64))
+        return ImageStat.Stat(ImageChops.difference(x, y)).mean[0]
+    except Exception:
+        return -1.0
+
+
 def _size_for(path: Path, megapixels: float) -> tuple:
-    from .videogen import probe
-    info = probe(path)
-    w, h = info.get("width") or 1024, info.get("height") or 1024
+    w, h = _upright_size(path)
     k = (megapixels * 1e6 / (w * h)) ** 0.5
     return (max(256, int(w * k) // 64 * 64), max(256, int(h * k) // 64 * 64))
 
@@ -109,7 +154,8 @@ def fit(src: Path, w: int, h: int, dest: Path, gray: bool = False) -> Path:
     return dest
 
 
-def edit(image: Path, instruction: str, seed=None, steps=None, guidance=None, progress=None, size=None) -> dict:
+def edit(image: Path, instruction: str, seed=None, steps=None, guidance=None, progress=None, size=None,
+         retry_instruction: str | None = None) -> dict:
     """Instruction edit with FLUX.1 Kontext. Returns {path, seed, seconds, settings}."""
     binary = imagegen.ensure_runtime(progress)
     helptext = imagegen._supported(binary)
@@ -122,10 +168,32 @@ def edit(image: Path, instruction: str, seed=None, steps=None, guidance=None, pr
     steps = max(4, min(int(steps or k["steps"]), 60))
     guidance = float(guidance if guidance not in (None, "") else k["guidance"])
     w, h = size or _size_for(image, 1.0 if large_card() else 0.75)
-    if image.suffix.lower() not in (".png", ".jpg", ".jpeg"):  # webp, heic-converted, tiff…: the engine wants PNG
-        work = imagegen.images_dir() / "work"
-        work.mkdir(exist_ok=True)
-        image = fit(image, w, h, work / f"ref-{time.time_ns()}.png")
+    work = imagegen.images_dir() / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    image = upright_ref(image, w, h, work / f"ref-{time.time_ns()}.png", resize=size is None)
+    try:
+        res = _kontext_run(binary, helptext, files, k, image, instruction, seed, steps, guidance, w, h, progress)
+        diff = changed(image, Path(res["path"]))
+        if 0 <= diff < 3.0:  # came back (almost) unchanged: try again, pushed harder and with a plain instruction
+            if progress:
+                progress("the edit didn't take; trying again more strongly")
+            seed2 = random.randint(1, 2**31 - 1)
+            retry = retry_instruction or instruction
+            res2 = _kontext_run(binary, helptext, files, k, image, retry, seed2, max(steps, 28),
+                                min(guidance + 1.5, 5.0), w, h, progress)
+            if changed(image, Path(res2["path"])) > diff:
+                Path(res["path"]).unlink(missing_ok=True)
+                res2["seconds"] = round(res["seconds"] + res2["seconds"], 1)
+                res2["retried"] = True
+                res = res2
+            else:
+                Path(res2["path"]).unlink(missing_ok=True)
+        return res
+    finally:
+        image.unlink(missing_ok=True)
+
+
+def _kontext_run(binary, helptext, files, k, image, instruction, seed, steps, guidance, w, h, progress) -> dict:
     out = imagegen.images_dir() / f"oracle-edit-{time.strftime('%Y%m%d-%H%M%S')}-{seed}.png"
     ref = "--ref-image" if imagegen._flag(helptext, "--ref-image") else "-r"
     cmd = [str(binary), "--diffusion-model", str(files["diffusion"]), "--vae", str(files["vae"]),

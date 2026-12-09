@@ -127,7 +127,7 @@ def test_kontext_edit_command(engine, monkeypatch):
     j = " ".join(args)
     assert a.format == "image" and a.meta["edit"]["mode"] == "describe"
     assert "--ref-image" in j and "--cfg-scale 1.0" in j and "--guidance 2.5" in j and "Q4_K_S" in j  # 8 GB card
-    assert "--offload-to-cpu" in j and "snowy forest" in j and "Keep the person" in j
+    assert "--offload-to-cpu" in j and "snowy forest" in j and "Keep the person" not in j
 
 
 @needs_posix
@@ -163,3 +163,14 @@ def test_clipboard_read_never_raises(monkeypatch):
     monkeypatch.setattr(clipboard.shutil, "which", lambda c: None)
     monkeypatch.setattr(clipboard, "_gtk", lambda: (_ for _ in ()).throw(RuntimeError("no display")))
     assert clipboard.read_text() == "" or sys.platform in ("win32", "darwin")
+
+
+def test_edit_reference_is_turned_upright(tmp_path):
+    from PIL import Image
+    im = Image.new("RGB", (400, 200), "red")
+    ex = im.getexif(); ex[0x0112] = 6  # stored sideways: "rotate 90° to view"
+    src = tmp_path / "phone.jpg"; im.save(src, exif=ex)
+    assert imageedit._upright_size(src) == (200, 400)
+    out = imageedit.upright_ref(src, 128, 256, tmp_path / "r.png")
+    assert Image.open(out).size == (128, 256)
+    assert imageedit.changed(out, out) == 0

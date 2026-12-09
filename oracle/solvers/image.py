@@ -298,10 +298,14 @@ _EDIT = re.compile(
 _RESTYLE = re.compile(r"\b(in the style of|as an? [\w -]{0,20}(painting|sketch|drawing|illustration|render)|watercolou?r|"
                       r"oil painting|anime|pixel art|cartoon|claymation|line art|restyle|reimagine)\b", re.I)
 
-EDIT_SYSTEM = """You turn a user's request to change a photo into one clear instruction for an image-editing model
-(FLUX Kontext). Say exactly what to change and how, with concrete visual detail, then say what must stay the same
-(the person's face, identity, pose, expression, framing, lighting) unless the user asked to change those.
-One or two sentences. Reply with JSON only: {"instruction": "..."}"""
+EDIT_SYSTEM = """You turn a user's request to change a photo into one instruction for an image-editing model (FLUX Kontext).
+Kontext follows short, direct commands and ignores vague ones, so:
+- start with an action verb and the change itself ("Change the sky to a stormy sunset", "Replace the red car with a
+  black motorbike", "Give the man a full beard"), naming exactly what changes and what it becomes, with concrete
+  visual detail (colours, materials, style);
+- then at most ONE short clause keeping the person's face and identity, only if there is a person and the user didn't
+  ask to change them. Don't list everything that stays the same.
+Max 40 words. Reply with JSON only: {"instruction": "..."}"""
 
 
 def wants_edit(question: str) -> bool:
@@ -326,7 +330,7 @@ class EditSolver:
                     return text.strip(), True
             except Exception:
                 pass
-        return q[:1].upper() + q[1:] + ". Keep the person's face, pose, framing and lighting unchanged.", False
+        return q[:1].upper() + q[1:] + ".", False
 
     def _answer(self, img, prompt, trace, source, extra=None) -> Answer:
         name = img["path"].replace("\\", "/").rsplit("/", 1)[-1]
@@ -346,10 +350,13 @@ class EditSolver:
         trace = [("Edit instruction written by the language model:\n" if expanded else "Edit instruction:\n") + text,
                  f"Editing with {imageedit.kontext()['name']} (keeps everything you didn't ask to change)"]
         try:
+            plain = re.sub(r"^\s*(please\s+)?(can you\s+|could you\s+)?", "", question.strip(), flags=re.I).rstrip("?.")
             img = imageedit.edit(__import__("pathlib").Path(image), text, seed=seed, steps=steps, guidance=guidance,
-                                 progress=on_status)
+                                 progress=on_status, retry_instruction=plain[:1].upper() + plain[1:] + ".")
         except Exception as e:
             return Answer(f"I couldn't edit that photo: {e}", "image-edit", 0.0, trace, meta={"kind": "unknown"})
+        if img.get("retried"):
+            trace.append("The first try came back almost unchanged, so I ran it again with a stronger push.")
         return self._answer(img, text, trace, image, {"question": question})
 
     def masked(self, st: dict, image, mask, on_status=None) -> Answer:
