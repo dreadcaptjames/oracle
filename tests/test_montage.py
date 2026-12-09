@@ -37,6 +37,25 @@ def test_solve_builds_poster(monkeypatch, tmp_path):
     assert out.size == (montage.W, montage.H) and a.meta["montage"]["roles"] == ["hero", "backdrop", "scene"]
 
 
+def test_thumbnail_montage_is_wide_and_me_leads(monkeypatch, tmp_path):
+    paths = []
+    for i, c in enumerate([(200, 50, 50), (50, 200, 50), (50, 50, 200)]):
+        p = tmp_path / f"t{i}.jpg"
+        Image.new("RGB", (800, 600), c).save(p)
+        paths.append(str(p))
+    from oracle import imagegen
+    monkeypatch.setattr(imagegen, "images_dir", lambda: tmp_path)
+    seen = [{"kind": "person", "framing": "close-up"}, {"kind": "landscape"}, {"kind": "person"}]
+    cut = tmp_path / "cut.png"
+    Image.new("RGBA", (300, 500), (255, 255, 255, 255)).save(cut)
+    s = montage.MontageSolver(None, cut=lambda p: cut, look=lambda p, a: json.dumps(seen[paths.index(p)]))
+    assert montage.wants_wide("make a youtube thumbnail from these")
+    a = s.solve("make a youtube thumbnail from these, put me in front", paths, hero=2)
+    out = Image.open(tmp_path / a.meta["images"][0]["file"])
+    assert out.size == (montage.TW, montage.TH) and a.meta["montage"]["roles"][2] == "hero"
+    assert a.meta["montage"]["roles"].count("hero") == 1
+
+
 def test_vision_image_shrinks_and_rotates(tmp_path):
     p = tmp_path / "big.jpg"
     Image.new("RGB", (4000, 3000)).save(p)

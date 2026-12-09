@@ -15,6 +15,7 @@ import time
 from pathlib import Path
 
 W, H = 1600, 2400  # 2:3, a one-sheet poster
+TW, TH = 1920, 1080  # 16:9, a video thumbnail (lettered at 1280x720)
 
 _MONTAGE = re.compile(r"\b(movie|film|cinematic|blockbuster|star wars|marvel|epic|theatrical|one[- ]sheet)[\w -]{0,20}"
                       r"poster|\bposter\b[\w ,-]{0,40}\b(splic\w*|montage|combin\w*|merg\w*|blend\w*|together|all (three|"
@@ -51,6 +52,11 @@ to blend the whole photo with soft edges (landscapes, busy scenes)], "grade": ".
 
 def wants_montage(question: str) -> bool:
     return bool(_MONTAGE.search(question or ""))
+
+
+def wants_wide(question: str) -> bool:
+    """A thumbnail / banner / 16:9 montage rather than a tall poster."""
+    return bool(re.search(r"thumbnail|yt thumb|youtube|16:9|landscape|widescreen|banner|cover photo", question or "", re.I))
 
 
 def _json(raw: str) -> dict:
@@ -300,6 +306,63 @@ def compose(photos: list, plan: dict, seen: list, cutouts: dict, dest: Path, tit
     return dest
 
 
+def compose_wide(photos: list, plan: dict, seen: list, cutouts: dict, dest: Path, title_room: bool = True) -> Path:
+    """The 16:9 thumbnail version: hero big on the right, side moments behind it, the action scene along the bottom,
+    and (with title_room) the left side darkened for the lettering."""
+    from PIL import Image, ImageEnhance, ImageFilter, ImageStat
+    import numpy as np
+    w, h = TW, TH
+    roles = plan["roles"]
+    idx = {r: [i for i, x in enumerate(roles) if x == r] for r in ROLES}
+    hero = idx["hero"][0]
+    box = lambda i: (seen[i] or {}).get("subject_box") if i < len(seen) else None  # noqa: E731
+
+    src = idx["backdrop"][0] if idx["backdrop"] else (idx["scene"][0] if idx["scene"] else hero)
+    back = cover(photos[src], w, h, (0.5, 0.45)).filter(ImageFilter.GaussianBlur(2 if idx["backdrop"] else 14))
+    back = ImageEnhance.Brightness(back).enhance(0.7 if idx["backdrop"] else 0.45)
+    canvas = back.convert("RGBA")
+    tint = tuple(int(v) for v in ImageStat.Stat(back).mean)
+
+    # side moments: a row behind the hero, filling the middle and left
+    for k, i in enumerate(idx["side"]):
+        layer = _subject_layer(photos[i], cutouts.get(i), box(i), int(w * 0.42), int(h * 0.78))
+        layer = _match(layer, tint, 0.3)
+        layer.putalpha(fade_bottom(layer.split()[3], 0.6))
+        cx = w * (0.42 - 0.17 * (k % 3)) if title_room else w * (0.18 + 0.64 * (k % 2))
+        x = int(min(max(0, cx - layer.width / 2), w - layer.width))
+        canvas.alpha_composite(layer, (x, h - layer.height - round(h * 0.08)))
+
+    # the action scene along the bottom
+    for i in idx["scene"]:
+        sh = round(h * 0.45)
+        scene = cover(photos[i], w, sh, (0.5, 0.55)).convert("RGBA")
+        scene.putalpha(soft_mask(w, sh, top=0.6, bottom=0.0, sides=0.0))
+        canvas.alpha_composite(_match(scene, tint, 0.2), (0, h - sh))
+
+    # the hero: big, on the right (centred if there's no title), running off the bottom edge
+    layer = _subject_layer(photos[hero], cutouts.get(hero), box(hero), int(w * (0.58 if title_room else 0.7)), int(h * 1.0))
+    layer = _match(layer, tint, 0.15)
+    layer.putalpha(fade_bottom(layer.split()[3], 0.8))
+    glow = Image.new("RGBA", layer.size, (255, 230, 200, 0))
+    glow.putalpha(layer.split()[3].filter(ImageFilter.GaussianBlur(w / 60)).point(lambda v: v // 3))
+    x = (w - layer.width - round(w * 0.02)) if title_room else (w - layer.width) // 2
+    y = h - layer.height
+    canvas.alpha_composite(glow, (x, y))
+    canvas.alpha_composite(layer, (x, y))
+
+    if title_room:  # darken the left for the words
+        xx = np.linspace(0, 1, w)[None, :]
+        dark = np.clip((0.5 - xx) / 0.5, 0, 1) * 0.6
+        shade = Image.new("RGBA", (w, h), (0, 0, 0, 0))
+        shade.putalpha(Image.fromarray((np.repeat(dark, h, 0) * 255).astype("uint8"), "L"))
+        canvas.alpha_composite(shade)
+
+    out = grade(canvas.convert("RGB"), plan.get("grade", "teal_orange"))
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    out.save(dest, "PNG")
+    return dest
+
+
 # ---------------------------------------------------------------- the solver
 
 class MontageSolver:
@@ -346,13 +409,20 @@ class MontageSolver:
                 raw = {}
         return clean_plan(raw, seen)
 
-    def solve(self, question, paths, on_status=None, title_room=True):
+    def solve(self, question, paths, on_status=None, title_room=True, wide=None, hero=None):
         from .core import Answer
         from . import imagegen
         say = on_status or (lambda m: None)
         paths = [str(p) for p in paths][:6]
         seen = self.see(paths, say)
         plan = self.direct(question, seen, say)
+        wide = wants_wide(question) if wide is None else wide
+        if hero is not None and 0 <= hero < len(plan["roles"]) and plan["roles"][hero] != "hero":
+            old = plan["roles"].index("hero")  # the user's own photo ("me") leads
+            plan["roles"][old], plan["roles"][hero] = plan["roles"][hero], "hero"
+            if plan["roles"][old] == "side" and plan["roles"].count("side") > len(plan["sides"]):
+                plan["sides"].append("left")
+            plan["cut_out"][hero] = True
         photos = [_upright(p) for p in paths]
         cutouts, notes = {}, []
         cut = self.cut
@@ -369,12 +439,12 @@ class MontageSolver:
                         raise
                     notes.append(f"Couldn't cut out photo {i + 1} ({e}); blended it with soft edges instead.")
         say("compositing the poster")
-        dest = imagegen.images_dir() / f"oracle-poster-{time.strftime('%Y%m%d-%H%M%S')}.png"
+        dest = imagegen.images_dir() / f"oracle-{'thumb' if wide else 'poster'}-{time.strftime('%Y%m%d-%H%M%S')}.png"
         try:
-            compose(photos, plan, seen, cutouts, dest, title_room)
+            (compose_wide if wide else compose)(photos, plan, seen, cutouts, dest, title_room)
         except Exception as e:
             return Answer(f"I couldn't build the poster: {e}", self.name, 0.0, notes, meta={"kind": "unknown"})
-        names = {"hero": "the hero, big at the top", "backdrop": "the backdrop", "side": "a side moment",
+        names = {"hero": "the hero, biggest and in front", "backdrop": "the backdrop", "side": "a side moment",
                  "scene": "the action scene along the bottom"}
         trace = ["What I saw in each photo:"] + [
             f"{i}. {(s.get('what') or s.get('subject') or '(the vision model gave no description)')}"
@@ -384,8 +454,8 @@ class MontageSolver:
         if plan.get("why"):
             trace.append("Art direction: " + plan["why"])
         trace.append(f"Colour grade: {plan['grade'].replace('_', ' & ')}, with glow, vignette and film grain, so the "
-                     "photos read as one poster. Your photos are kept as they are, not repainted.")
+                     "photos read as one picture. Your photos are kept as they are, not repainted.")
         return Answer(question, self.name, 0.85, trace + notes, format="image",
-                      meta={"kind": "image", "prompt": question, "negative": "", "width": W, "height": H,
+                      meta={"kind": "image", "prompt": question, "negative": "", "width": TW if wide else W, "height": TH if wide else H,
                             "images": [{"file": dest.name, "seed": None, "seconds": 0}],
-                            "montage": {"roles": plan["roles"], "grade": plan["grade"]}})
+                            "montage": {"roles": plan["roles"], "grade": plan["grade"], "shape": "wide" if wide else "poster"}})

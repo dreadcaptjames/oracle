@@ -48,13 +48,13 @@ def test_me_photo_becomes_the_subject(tmp_path, monkeypatch):
     monkeypatch.setattr(cutout, "pick_subject", lambda paths, progress=None: 1 if len(paths) > 1 else 0)
     seen = {}
 
-    def fake_from(self, q, imgs, st, fmt=None, subject=None):
-        seen.update(bg=imgs, subject=subject)
+    def fake_montage(self, q, imgs, st, fmt=None, hero=None):
+        seen.update(photos=imgs, hero=hero)
         return "combined"
-    monkeypatch.setattr(Oracle, "_graphic_from", fake_from)
+    monkeypatch.setattr(Oracle, "_montage", fake_montage)
     o = Oracle(use_llm=False, web=False)
     assert o._thumb("live thumbnail of me fighting bugs", shots, None) == "combined"
-    assert seen["subject"] == shots[1] and seen["bg"] == [shots[0], shots[2]]
+    assert seen["hero"] == 1 and seen["photos"] == shots  # the real photos are composited, "me" leads
     got = {}
     monkeypatch.setattr(graphic.GraphicSolver, "solve", lambda self, q, **k: got.update(k) or "one")
     assert o._thumb("thumbnail of me", shots[:1], None) == "one"

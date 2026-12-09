@@ -153,6 +153,12 @@ class Oracle:
         from .solvers.graphic import GraphicSolver
         from . import cutout
         paths = [str(p) for p in paths]
+        if len(paths) >= 2 and (fmt or "youtube") in ("youtube", "channel", "banner", "poster"):
+            # several photos: composite the real photos (not repainted), then letter it
+            hero = None
+            if cutout.wants_me(question):
+                hero = min(max(0, cutout.pick_subject(paths, on_status)), len(paths) - 1)
+            return self._montage(question, paths, on_status, fmt=fmt, hero=hero)
         subject = None
         if cutout.wants_me(question) and paths:
             subject = paths.pop(min(max(0, cutout.pick_subject(paths, on_status)), len(paths) - 1))
@@ -520,21 +526,26 @@ class Oracle:
             return done(self._code(full, on_token, on_status))
         return done(self._read(q, docs, on_token, on_status))
 
-    def _montage(self, question, paths, on_status):
+    def _montage(self, question, paths, on_status, fmt=None, hero=None):
         """Photos -> a blockbuster-style poster montage (the photos kept, not repainted), lettered if a title is asked."""
         import re
         from pathlib import Path as _P
         from . import imagegen
         from .montage import MontageSolver
-        title = bool(re.search(r"\b(title[ds]?|called|named|text|words|tag ?line|credits|lettering|that says)\b", question, re.I))
-        a = MontageSolver(self.llm).solve(question, paths, on_status, title_room=title)
+        from .montage import wants_wide
+        from .graphics import format_of
+        fmt = fmt or (format_of(question) if wants_wide(question) else "poster")
+        wide = fmt != "poster"
+        title = wide or bool(re.search(r"\b(title[ds]?|called|named|text|words|tag ?line|credits|lettering|that says)\b",
+                                       question, re.I))
+        a = MontageSolver(self.llm).solve(question, paths, on_status, title_room=title, wide=wide, hero=hero)
         files = (a.meta or {}).get("images") or []
         if not title or not files:
             return a
         from .solvers.graphic import GraphicSolver
         (on_status or (lambda m: None))("adding the title")
         bg = imagegen.images_dir() / _P(files[0]["file"]).name
-        g = GraphicSolver(self.llm).solve(question, on_status=on_status, background=str(bg), fmt="poster")
+        g = GraphicSolver(self.llm).solve(question, on_status=on_status, background=str(bg), fmt=fmt)
         if not (g.meta or {}).get("images"):
             return a
         g.reasoning = list(a.reasoning) + ["Then the lettering:"] + [r for r in g.reasoning if r != "Background: your picture"]
