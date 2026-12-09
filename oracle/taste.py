@@ -207,9 +207,18 @@ def load(pid: str) -> dict | None:
 def _write(p: dict):
     d = _dir(p["id"])
     (d / "examples").mkdir(parents=True, exist_ok=True)
-    tmp = d / "profile.json.tmp"
+    import os, threading, time
+    tmp = d / f"profile.json.{os.getpid()}.{threading.get_ident()}.tmp"
     tmp.write_text(json.dumps(p))
-    tmp.replace(d / "profile.json")
+    for i in range(20):  # Windows refuses the swap while another thread is reading the file
+        try:
+            tmp.replace(d / "profile.json")
+            return
+        except PermissionError:
+            if i == 19:
+                tmp.unlink(missing_ok=True)
+                raise
+            time.sleep(0.05)
 
 
 def profiles() -> list:
