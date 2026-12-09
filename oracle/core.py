@@ -526,6 +526,39 @@ class Oracle:
             return done(self._code(full, on_token, on_status))
         return done(self._read(q, docs, on_token, on_status))
 
+    def _remix(self, question, paths, on_status, fmt):
+        """Photos -> one repainted key-art picture (Qwen-Image-Edit, every photo as a reference). None if it
+        can't run here, so the caller falls back to the montage."""
+        import re
+        from . import qwenedit
+        if re.search(r"\b(collage|montage|don'?t (re)?paint|keep (the|my) photos|no ai)\b", question, re.I) \
+                or not qwenedit.usable():
+            return None
+        from .montage import MontageSolver
+        say = on_status or (lambda m: None)
+        paths = [str(p) for p in paths][:4]
+        try:
+            seen = MontageSolver(self.llm).see(paths, say)
+            say("art-directing the picture")
+            prompt = qwenedit.direct(self.llm, question, seen, fmt)
+            say("painting it (this takes a few minutes)")
+            res = qwenedit.remix(paths, prompt, fmt, progress=on_status)
+        except Exception as e:
+            if e.__class__.__name__ == "Cancelled":
+                raise
+            say(f"the repaint didn't work ({e}); building a montage instead")
+            return None
+        from pathlib import Path as _P
+        st = res["settings"]
+        trace = ["What I saw in each photo:"] + [
+            f"{i}. {(s or {}).get('what') or (s or {}).get('subject') or '(no description)'}" for i, s in enumerate(seen, 1)]
+        trace += ["Art direction given to Qwen-Image-Edit (all photos as references): " + prompt,
+                  f"Painted in {res['seconds']:.0f}s. Ask for a 'montage' instead if you want your photos kept untouched."]
+        return Answer(question, "image", 0.85, trace, format="image",
+                      meta={"kind": "image", "prompt": prompt, "negative": "", "width": st["width"], "height": st["height"],
+                            "images": [{"file": _P(res["path"]).name, "seed": res["seed"], "seconds": res["seconds"]}],
+                            "remix": {"model": st["model"], "photos": len(paths)}})
+
     def _montage(self, question, paths, on_status, fmt=None, hero=None):
         """Photos -> a blockbuster-style poster montage (the photos kept, not repainted), lettered if a title is asked."""
         import re
@@ -538,6 +571,9 @@ class Oracle:
         wide = fmt != "poster"
         title = wide or bool(re.search(r"\b(title[ds]?|called|named|text|words|tag ?line|credits|lettering|that says)\b",
                                        question, re.I))
+        r = self._remix(question, paths, on_status, fmt)
+        if r is not None:
+            return r
         a = MontageSolver(self.llm).solve(question, paths, on_status, title_room=title, wide=wide, hero=hero)
         files = (a.meta or {}).get("images") or []
         if not title or not files:
