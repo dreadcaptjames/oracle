@@ -607,15 +607,51 @@ def video_frames(path: Path, n: int = 6) -> list:
     return frames
 
 
+VISION_SIDE = 1280  # long side sent to the vision model: ~1,600 image tokens, sharp enough to read small text
+
+
 def vision_image(path: Path) -> Path:
-    """A JPEG/PNG the vision model can read, at most ~1344 px (converts webp/gif/bmp/tiff)."""
-    if path.suffix.lower() in (".png", ".jpg", ".jpeg") and path.stat().st_size < 6 * 2**20:
+    """The picture as the vision model should see it: turned upright (phone photos store their rotation separately),
+    at most VISION_SIDE px on the long side, as a JPEG. A full-size 12-megapixel photo is ~15,000 image tokens, far
+    more than the model's memory holds, so most of it was cut off and the model barely saw the picture."""
+    path = Path(path)
+    if path.name.endswith(".vision.jpg"):
         return path
     out = path.parent / (path.stem + ".vision.jpg")
+    if out.exists() and out.stat().st_mtime >= path.stat().st_mtime:
+        return out
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(path) as im:
+            im.seek(0)
+            im = ImageOps.exif_transpose(im)
+            if im.mode in ("RGBA", "LA", "P"):
+                im = im.convert("RGBA")
+                bg = Image.new("RGB", im.size, (255, 255, 255))
+                bg.paste(im, mask=im.split()[3])
+                im = bg
+            im = im.convert("RGB")
+            im.thumbnail((VISION_SIDE, VISION_SIDE), Image.LANCZOS)
+            im.save(out, "JPEG", quality=90)
+        return out
+    except Exception:
+        pass
+    kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+    subprocess.run([_ffmpeg(), "-y", "-loglevel", "error", "-i", str(path), "-frames:v", "1",
+                    "-vf", f"scale='min({VISION_SIDE},iw)':-2", "-q:v", "3", str(out)], capture_output=True, **kw)
     if not out.exists():
-        kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
-        subprocess.run([_ffmpeg(), "-y", "-loglevel", "error", "-i", str(path), "-frames:v", "1",
-                        "-vf", "scale='min(1344,iw)':-2", "-q:v", "3", str(out)], capture_output=True, **kw)
-    if not out.exists():
+        if path.suffix.lower() in (".png", ".jpg", ".jpeg"):
+            return path
         raise AttachmentError(f"couldn't read the image {path.name}")
     return out
+
+
+def vision_tokens(path) -> int:
+    """About how many tokens the vision model spends on this picture (Qwen-VL: one per 28x28 pixel patch)."""
+    try:
+        from PIL import Image
+        with Image.open(path) as im:
+            w, h = im.size
+        return -(-w // 28) * -(-h // 28) + 64
+    except Exception:
+        return 1800

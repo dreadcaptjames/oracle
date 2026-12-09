@@ -133,7 +133,10 @@ class LocalLLMSolver(Solver):
         system = f"Today's date is {datetime.date.today():%A, %d %B %Y}.\n" + system
         m = model or self.model
         top = self.max_context(m)
-        extra = 1200 * len(images or [])  # each picture costs several hundred tokens
+        if images:  # every picture goes in at a size the model can hold whole, and its tokens are counted
+            from ..attachments import vision_image, vision_tokens
+            images = [str(vision_image(p)) for p in images]
+        extra = sum(vision_tokens(p) for p in images or [])
         prompt = fit_prompt(prompt, top - (max_tokens or REPLY_ROOM) - tokens(system) - extra)
         payload = {"model": m, "system": system, "prompt": prompt,
                    "stream": on_token is not None,

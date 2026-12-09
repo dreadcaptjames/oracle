@@ -478,6 +478,9 @@ class Oracle:
                 return done(Answer(f"Saved as the **{name}** logo. Thumbnails that mention {name} (or its game) will put "
                                    "it in the top-left corner; you can also pick it under **Aa edit text**.", "logos", 0.95,
                                    [], format="markdown", meta={"kind": "likely"}))
+        from .montage import wants_montage
+        if len(images) >= 2 and wants_montage(q):  # several photos spliced into one movie-poster montage
+            return done(self._montage(q, [str(i["path"]) for i in images], on_status))
         from .graphics import wants_graphic
         if images and wants_graphic(q) and (len(images) >= 2 or __import__("oracle.cutout", fromlist=["x"]).wants_me(q)):
             # several screenshots -> one combined shot; a photo of "me" -> cut out into the middle; then lettering
@@ -516,6 +519,27 @@ class Oracle:
                 and any(i["path"].suffix.lower() in att.TEXT - {".txt", ".md", ".csv", ".log"} for i in items):
             return done(self._code(full, on_token, on_status))
         return done(self._read(q, docs, on_token, on_status))
+
+    def _montage(self, question, paths, on_status):
+        """Photos -> a blockbuster-style poster montage (the photos kept, not repainted), lettered if a title is asked."""
+        import re
+        from pathlib import Path as _P
+        from . import imagegen
+        from .montage import MontageSolver
+        title = bool(re.search(r"\b(title[ds]?|called|named|text|words|tag ?line|credits|lettering|that says)\b", question, re.I))
+        a = MontageSolver(self.llm).solve(question, paths, on_status, title_room=title)
+        files = (a.meta or {}).get("images") or []
+        if not title or not files:
+            return a
+        from .solvers.graphic import GraphicSolver
+        (on_status or (lambda m: None))("adding the title")
+        bg = imagegen.images_dir() / _P(files[0]["file"]).name
+        g = GraphicSolver(self.llm).solve(question, on_status=on_status, background=str(bg), fmt="poster")
+        if not (g.meta or {}).get("images"):
+            return a
+        g.reasoning = list(a.reasoning) + ["Then the lettering:"] + [r for r in g.reasoning if r != "Background: your picture"]
+        g.meta["montage"] = a.meta.get("montage")
+        return g
 
     def _youtube(self, question, on_status):
         """A YouTube link: read the video (transcript, chapters, description; frames if no captions) and summarise it."""
