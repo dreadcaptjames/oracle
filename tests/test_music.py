@@ -336,7 +336,7 @@ def test_cpp_song_engine_runs_lm_then_synth(monkeypatch, tmp_path):
         if "ace-lm" in args[0]:
             req = json.loads((cwd / "request.json").read_text())
             assert req["lyrics"].startswith("[verse]") and req["caption"] == "sea shanty" and req["duration"] == 95
-            assert req["inference_steps"] == 50 and req["synth_model"] == "acestep-v15-sft-Q8_0.gguf" and "MIDI" in req["lm_negative_prompt"]
+            assert req["inference_steps"] == 60 and req["synth_model"] == "acestep-v15-sft-Q8_0.gguf" and "MIDI" in req["lm_negative_prompt"]
             (cwd / "request0.json").write_text(json.dumps(req))
         else:
             with wave.open(str(cwd / "request00.wav"), "wb") as w:
@@ -362,7 +362,7 @@ def test_song_engine_prefers_cpp(monkeypatch):
 def test_song_quality_picks_the_recording_model(monkeypatch):
     from oracle import songcpp
     monkeypatch.setattr(songcpp.imagegen, "gpu", lambda: {"vram_mb": 24000})
-    assert [songcpp.dit_for(q) for q in ("draft", "standard", "studio")] == ["turbo", "sft", "xl-sft"]
+    assert [songcpp.dit_for(q) for q in ("draft", "standard", "studio")] == ["turbo", "xl-sft", "xl-sft"]
     monkeypatch.setattr(songcpp.imagegen, "gpu", lambda: {"vram_mb": 8000})
     assert songcpp.dit_for("studio") == "sft"
 

@@ -140,7 +140,7 @@ def dit_for(quality: str = "standard") -> str:
     if quality == "draft":
         return "turbo"
     g = imagegen.gpu() or {}
-    if quality == "studio" and g.get("vram_mb", 0) >= 16000:
+    if g.get("vram_mb", 0) >= 16000:  # the 4B model is far better; use it whenever it fits
         return "xl-sft"
     return "sft"
 
@@ -252,7 +252,7 @@ def generate(caption: str, lyrics: str, duration: float = 120, seed: int | None 
     req["synth_model"] = cfg()["dits"][dit][0]
     req["lm_negative_prompt"] = cfg()["negative"]
     if dit != "turbo":
-        req["inference_steps"] = 50
+        req["inference_steps"] = 80 if quality == "studio" else 60
     elif steps and int(steps) <= 20:  # the turbo model is made for about 8 steps
         req["inference_steps"] = int(steps)
     (work / "request.json").write_text(json.dumps(req), encoding="utf-8")

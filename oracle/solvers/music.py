@@ -31,8 +31,63 @@ SONG_SYSTEM = """You are a songwriter and producer. Write a brief for a music mo
 {"title": "...", "tags": "genre, sub-genre, instruments, mood, tempo in BPM, vocal style (e.g. female vocal) or instrumental",
  "lyrics": "[verse]\\n...\\n\\n[chorus]\\n...\\n\\n[verse]\\n...\\n\\n[chorus]\\n...\\n\\n[bridge]\\n...\\n\\n[chorus]\\n...",
  "duration": 60-180}
-Tags: 8-14 short comma-separated descriptors. Lyrics: original, singable, vivid, with a memorable chorus; short lines.
+Tags: 8-14 short comma-separated descriptors. Lyrics: a first draft only (a lyricist rewrites them next):
+find one specific story or image, a hook line for the chorus, short singable lines.
 If the request is instrumental, set "lyrics" to "[instrumental]" and put "instrumental" in the tags."""
+
+LYRICIST_SYSTEM = """You are an award-winning lyricist. Rewrite the draft song below into the best lyrics you can write.
+Craft rules:
+- Pick ONE fresh angle: a specific person, place, moment or object. Tell a small story that moves forward
+  verse to verse; the second verse must reveal something new, not repeat the first.
+- Show, don't tell: concrete sensory details (the chipped mug, 3 a.m. neon, rain on a tin roof), not
+  abstract feelings. Use at least one striking metaphor that is yours, not a stock phrase.
+- BANNED clichés: fire/desire, heart/apart, soul, "in the night", "set me free", "fly away", "spread my wings",
+  "dance in the rain", "stars in the sky", "never let go", "the way you make me feel", "shine so bright",
+  "rise up", "broken heart", "lost in your eyes", "here we go". If a line could be in any song, cut it.
+- Chorus: a short, catchy title/hook line that appears in it at least twice, gains new meaning after each verse.
+- Rhyme: mix perfect, slant and internal rhyme (e.g. AABB or ABAB per section); never force a word just to rhyme.
+- Rhythm: 6-10 syllables per line, matching line lengths within a section so it sings on a beat.
+- Structure: [verse], [pre-chorus] (builds tension), [chorus], [verse], [pre-chorus], [chorus], [bridge]
+  (a twist or change of perspective), [chorus]. 4 lines per verse, 2-4 per pre-chorus, 4-6 per chorus.
+- Keep the requested language, genre, mood and any names or facts the user gave.
+Return only the lyrics with section tags like [verse], no commentary."""
+
+CRITIC_SYSTEM = """You are a demanding lyric editor. Find the weak lines in these lyrics: clichés, vague abstractions,
+forced rhymes, lines that break the rhythm, a chorus that isn't memorable, a second verse that adds nothing.
+Then output the improved full lyrics, fixing every weak line while keeping what is already strong.
+Return only the lyrics with section tags, no commentary."""
+
+
+def _clean_lyrics(text: str) -> str:
+    text = re.sub(r"^```\w*|```$", "", (text or "").strip(), flags=re.M).strip()
+    text = re.sub(r"\[(Verse|Chorus|Bridge|Pre-Chorus|Outro|Intro|Hook)[^\]]*\]",
+                  lambda m: m.group(0).lower(), text, flags=re.I)
+    start = text.find("[")
+    return text[start:].strip() if start > 0 and start < 200 else text
+
+
+def write_lyrics(llm, request: str, draft: str = "", say=lambda m: None) -> str:
+    """Draft -> lyricist rewrite -> editor pass. Falls back to the best earlier version."""
+    best = draft
+    if llm is None or not llm.available():
+        return best
+    for system, label, body in (
+            (LYRICIST_SYSTEM, "writing the lyrics", f"Request: {request[:1500]}\n\nDraft:\n{draft[:4000]}"),
+            (CRITIC_SYSTEM, "polishing the lyrics", None)):
+        say(label)
+        try:
+            out = llm.generate(body or f"Request: {request[:1500]}\n\nLyrics:\n{best[:4000]}", system=system,
+                               temperature=0.9 if system is LYRICIST_SYSTEM else 0.6)
+        except Exception:
+            break
+        out = _clean_lyrics(out if isinstance(out, str) else str(out))
+        if out.count("[") >= 3 and len(out) > 120 and not _refused(out):
+            best = out
+    return best
+
+
+def _refused(text: str) -> bool:
+    return bool(re.match(r"\s*(I'm sorry|I am sorry|I can't|I cannot|As an AI)", text, re.I))
 
 
 PRODUCER_SYSTEM = """You are a record producer. Read these lyrics closely: their story, mood, rhythm of the lines,
@@ -155,6 +210,8 @@ class MusicSolver:
                 lyrics = lyrics or user_lyrics(question) or brief.get("lyrics") or "[instrumental]"
                 if instrumental and not user_lyrics(question):
                     lyrics = "[instrumental]"
+                elif brief.get("lyrics") and lyrics == brief.get("lyrics") and lyrics != "[instrumental]":
+                    lyrics = write_lyrics(self.llm, question, lyrics, say)
                 dur = duration or brief.get("duration") or (120 if lyrics != "[instrumental]" else 90)
                 try:
                     r = songgen.generate(tags, lyrics, dur, progress=on_status, **({"quality": quality} if quality else {}))
