@@ -219,6 +219,48 @@ def _frame_number(p: Path):
     return (int(nums[-1]) if nums else -1, p.name)
 
 
+def _hf_find(url: str, name: str) -> str | None:
+    """A Hugging Face file moved: ask the repo for its file list and find the same name (or the closest one)."""
+    import urllib.request
+    mm = re.match(r"https://huggingface\.co/([^/]+/[^/]+)/resolve/([^/]+)/", url)
+    if not mm:
+        return None
+    repo, rev = mm.groups()
+    req = urllib.request.Request(f"{HF}/api/models/{repo}", headers={"User-Agent": "oracle-engine"})
+    with urllib.request.urlopen(req, timeout=30) as r:
+        files = [x["rfilename"] for x in json.loads(r.read()).get("siblings", [])]
+    return _closest(name, files) and f"{HF}/{repo}/resolve/{rev}/{_closest(name, files)}"
+
+
+def _closest(name: str, files: list) -> str | None:
+    base = [f for f in files if f.rsplit("/", 1)[-1] == name]
+    if base:
+        return base[0]
+    ext = name.rsplit(".", 1)[-1].lower()
+    want = set(re.findall(r"[a-z0-9]+", name.lower()))
+    scored = [(len(want & set(re.findall(r"[a-z0-9]+", f.lower()))), f) for f in files if f.lower().endswith("." + ext)]
+    scored.sort(key=lambda t: (-t[0], len(t[1])))
+    return scored[0][1] if scored and scored[0][0] >= max(2, len(want) // 2) else None
+
+
+def _fetch(url: str, dest: Path, progress, label: str):
+    import urllib.error
+    try:
+        imagegen.download(url, dest, progress, label)
+    except urllib.error.HTTPError as e:
+        if e.code != 404:
+            raise
+        alt = None
+        try:
+            alt = _hf_find(url, dest.name)
+        except Exception:
+            pass
+        if not alt or alt == url:
+            raise ImageError(f"the model file {dest.name} isn't at its download address any more ({url}); "
+                             "pick another video model in Settings, or tell me so I can update the address")
+        imagegen.download(alt, dest, progress, label)
+
+
 def ensure_model(progress=None, model_id=None, image=False) -> dict:
     m = model(model_id)
     d = imagegen.root() / "models"
@@ -228,7 +270,7 @@ def ensure_model(progress=None, model_id=None, image=False) -> dict:
     for role, (name, url) in files.items():
         p = d / name
         if not p.exists():
-            imagegen.download(url, p, progress, f"downloading the video model ({m['name']}: {role})")
+            _fetch(url, p, progress, f"downloading the video model ({m['name']}: {role})")
         paths[role] = p
     return paths
 

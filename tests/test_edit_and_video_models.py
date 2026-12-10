@@ -197,3 +197,11 @@ def test_ltx25_is_listed_and_picked_on_big_cards(monkeypatch, tmp_path):
     monkeypatch.setattr(imagegen, "gpu", lambda: {"vram_mb": 16384})
     assert videogen.default_id() == "wan22-14b"
     assert videogen.frames_for(4, 24, 8) % 8 == 1
+
+
+def test_moved_model_file_is_found_by_name():
+    from oracle.videogen import _closest
+    files = ["README.md", "LowNoise/Wan2.2-T2V-A14B-LowNoise-Q4_K_M.gguf", "HighNoise/Wan2.2-T2V-A14B-HighNoise-Q4_K_M.gguf"]
+    assert _closest("Wan2.2-T2V-A14B-LowNoise-Q4_K_M.gguf", files) == files[1]
+    assert _closest("ltx-2.5-22b-dev-transformer-Q8_0.gguf", ["ltx-2.5-22b-dev-Q8_0.gguf", "x.md"]) == "ltx-2.5-22b-dev-Q8_0.gguf"
+    assert _closest("thing.gguf", ["other.safetensors"]) is None
