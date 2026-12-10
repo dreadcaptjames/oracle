@@ -69,7 +69,11 @@ EXPORTS = {"h264": "MP4 · H.264 (plays everywhere)", "h265": "MP4 · H.265 (sma
            "gif": "GIF (short loops)", "frames": "PNG frames (zip)"}
 SIZES = {"landscape": (832, 480), "portrait": (480, 832), "square": (640, 640)}
 FRAMES = {"short": 49, "normal": 65, "long": 81}  # Wan needs 4k+1 frames
-NEGATIVE = "blurry, low quality, static, flickering, distorted, deformed, watermark, text, jpeg artifacts"
+# Wan was trained with this Chinese negative prompt (from its official repo); it is the one that steadies it most.
+WAN_NEGATIVE = ("色调艳丽，过曝，静态，细节模糊不清，字幕，风格，作品，画作，画面，静止，整体发灰，最差质量，低质量，JPEG压缩残留，丑陋的，残缺的，"
+                "多余的手指，画得不好的手部，画得不好的脸部，畸形的，毁容的，形态畸形的肢体，手指融合，静止不动的画面，杂乱的背景，三条腿，背景人很多，倒着走")
+NEGATIVE = (WAN_NEGATIVE + ", blurry, morphing, melting, warping, shapeshifting, subject changes, scene cut, flickering, "
+            "jittery camera, distorted, deformed, watermark, text")
 
 
 def _settings_path() -> Path:
@@ -257,8 +261,12 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
                           ("--high-noise-sampling-method", m["sampler"])):
             if has(flag):
                 cmd += [flag, str(val)]
-    for flag in ("--diffusion-fa", "--offload-to-cpu", "--clip-on-cpu", "--vae-tiling"):
-        if has(flag):  # these keep a 5B video model within an 8 GB card
+    vram = (imagegen.gpu().get("vram_mb") or 0)
+    savers = ["--diffusion-fa", "--offload-to-cpu"]
+    if vram < 16000:  # tiling can leave seams and shimmer between tiles; only use it where memory is tight
+        savers += ["--clip-on-cpu", "--vae-tiling"]
+    for flag in savers:
+        if has(flag):
             cmd.append(flag)
     if init_image:
         cmd += ["-i", str(init_image)]

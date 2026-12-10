@@ -24,19 +24,20 @@ specific named things, so YOU must spell out exactly what the subject looks like
  "first_frame": "a still-photo prompt for the clip's OPENING moment: the subject (with its identifying features), where it
                  is, framing, camera angle, lighting, setting, style. 40-70 words. Photorealistic unless the user asked
                  for a style",
- "prompt": "the motion prompt, 80-130 words: start with the subject and its identifying features, then the action in
-            time order (what happens at the start, middle and end of the clip), how it moves (speed, direction, what
-            moves: wheels, wings, smoke, exhaust, hair, water), the camera (static, tracking, pan, dolly, low angle),
-            setting, lighting, atmosphere, style. One continuous shot. Only what the user asked for, made concrete",
+ "prompt": "the motion prompt, 50-90 words: start with the subject and its identifying features, then ONE simple,
+            continuous action that fits in 4 seconds (no sequence of events, no transformation, no new things appearing),
+            how it moves (speed, direction, what moves: wheels, wings, smoke, hair, water), a steady camera (static, or a
+            slow pan/track/dolly), setting, lighting, style. One continuous shot; the subject stays the same and in frame
+            the whole time. Only what the user asked for, made concrete",
  "shape": "landscape|portrait|square"}
 Rules: keep every name, model number and detail the user gave, word for word. Never swap the subject for a generic or
 different one. Be accurate: if you know what something really looks like, say so precisely. Show the action the user
 asked for actually happening, not a static pose."""
 
 ANIMATE_SYSTEM = """You write the motion prompt for an image-to-video model that animates a given picture (the picture is
-the first frame). Describe the subject as it appears and what happens next: the motion in time order (start, middle,
-end), what moves and how (speed, direction), camera movement, and atmosphere. Keep the subject, setting and style of the
-picture; don't invent a different scene. 60-110 words. Reply with JSON only: {"prompt": "...", "shape": "landscape|portrait|square"}"""
+the first frame). Describe the subject as it appears, then ONE simple continuous motion that fits in 4 seconds: what moves and
+how (speed, direction), a steady or slowly moving camera, and atmosphere. The subject stays the same and in frame; no new
+things appear, nothing transforms. Keep the setting and style of the picture. 40-80 words. Reply with JSON only: {"prompt": "...", "shape": "landscape|portrait|square"}"""
 
 SHOTS_SYSTEM = """Plan a 4-shot visual sequence (like a short mood reel) for the user's request.
 Each shot is a vivid still-image prompt (subject, composition, lighting, palette, style), under 45 words, and the
