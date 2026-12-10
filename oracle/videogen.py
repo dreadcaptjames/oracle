@@ -317,7 +317,7 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
              negative: str = NEGATIVE, seed: int | None = None, progress=None, model_id: str | None = None,
              width: int | None = None, height: int | None = None, seconds: float | None = None,
              fps: int | None = None, steps: int | None = None, cfg: float | None = None,
-             flow_shift: float | None = None) -> dict:
+             flow_shift: float | None = None, _safe: bool = False) -> dict:
     """Text-to-video, or image-to-video when init_image is a path. Unset settings come from the model.
     Returns {path, poster, seed, seconds, ..., settings}."""
     m = model(model_id)
@@ -377,7 +377,7 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
                 cmd += [flag, str(val)]
     vram = (imagegen.gpu().get("vram_mb") or 0)
     savers = ["--diffusion-fa", "--offload-to-cpu"]
-    if vram < (24000 if ltx else 16000):  # tiling can leave seams and shimmer between tiles; only use it where memory is tight
+    if ltx or _safe or vram < 16000:  # LTX decodes ~100 HD frames: untiled, AMD drivers time out (DeviceLost)  # tiling can leave seams and shimmer between tiles; only use it where memory is tight
         savers += ["--clip-on-cpu", "--vae-tiling"]
     for flag in savers:
         if has(flag):
@@ -417,6 +417,14 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
     frames_png = sorted(work.glob("*.png"), key=_frame_number)  # numeric: clip_2 before clip_10
     if p.returncode != 0 or not (produced or frames_png):
         hint = " ".join(tail[-4:])
+        if not _safe and re.search(r"DeviceLost|ErrorOutOfDeviceMemory|out of memory|cudaMalloc", " ".join(tail), re.I):
+            shutil.rmtree(work, ignore_errors=True)
+            setup._say(progress, "the GPU dropped out; retrying smaller and lighter")
+            return generate(prompt, shape, "short", init_image, negative, seed, progress, m["id"],
+                            int(w * 0.75) // 32 * 32, int(h * 0.75) // 32 * 32, None, fps, steps, cfg, flow_shift,
+                            _safe=True)
+        if re.search(r"DeviceLost", hint):
+            hint = "the GPU driver reset during the render (too heavy for it). Try a shorter or smaller clip. " + hint
         if re.search(r"out of memory|cudaMalloc|CUDA error", hint, re.I):
             hint = "the GPU ran out of memory. Try a shorter clip, close other GPU apps, and retry. " + hint
         shutil.rmtree(work, ignore_errors=True)
