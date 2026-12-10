@@ -200,7 +200,7 @@ def to_mp4(src: Path, dest: Path, fps: int | None = None, audio: bool = False) -
 def probe(path: Path) -> dict:
     """Duration and size from ffmpeg's own report (no ffprobe needed)."""
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
-    err = subprocess.run([ffmpeg(), "-i", str(path)], capture_output=True, text=True, **kw).stderr
+    err = subprocess.run([ffmpeg(), "-i", str(path)], capture_output=True, text=True, **kw).stderr or ""
     d = re.search(r"Duration: (\d+):(\d+):([\d.]+)", err)
     wh = re.search(r"Video: .*?, (\d{2,5})x(\d{2,5})", err)
     return {"seconds": round(int(d[1]) * 3600 + int(d[2]) * 60 + float(d[3]), 2) if d else None,
