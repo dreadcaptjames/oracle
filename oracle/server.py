@@ -805,6 +805,9 @@ def make_handler(oracle, remote=False, lock=None):
                         st = dict(body.get("settings") or {})
                         init = st.get("init_image")
                         if init:
+                            from . import attachments as att
+                            if re.fullmatch(r"[0-9a-f]{12}", str(init)):
+                                init = att.find(str(init)) or ""
                             p = Path(str(init)).resolve()
                             from . import attachments as att
                             ok = any(str(p).startswith(str(d.resolve())) for d in (imagegen.images_dir(), att.uploads_dir()))
@@ -888,6 +891,9 @@ def make_handler(oracle, remote=False, lock=None):
                             st = dict(body.get("settings") or {})
                             init = st.get("init_image")
                             if init:  # only pictures ORACLE painted or the user attached
+                                from . import attachments as att
+                                if re.fullmatch(r"[0-9a-f]{12}", str(init)):
+                                    init = att.find(str(init)) or ""
                                 p = Path(str(init)).resolve()
                                 ok = any(str(p).startswith(str(d.resolve())) for d in (imagegen.images_dir(), att.uploads_dir()))
                                 st["init_image"] = str(p) if ok and p.is_file() else None
