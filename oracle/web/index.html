@@ -1122,6 +1122,7 @@ const COMMANDS=[
 ['Create','animate',uiIcon('ask'),'Bring a photo to life (attach one, or the last picture)','force','gentle wind in the trees'],
 ['Create','song',uiIcon('audio'),'Song with vocals and lyrics','force','upbeat indie pop about road trips'],
 ['Create','music',uiIcon('audio'),'Instrumental piece','force','calm lo-fi piano'],
+['Create','videostudio',uiIcon('settings'),'Video studio: model, length, frame rate, size, steps, seed, then film your prompt','action',''],
 ['Create','musicstudio',uiIcon('settings'),'Music studio: song or instrumental with your lyrics, style, vocals, length, quality (then mix and master)','action',''],
 ['Build','design',uiIcon('image'),'Web page, UI or graphic (HTML)','force','landing page for a coffee roaster'],
 ['Build','game',uiIcon('play'),'HTML5 game or 3D project','force','a snake game with neon graphics'],
@@ -1176,7 +1177,7 @@ function pickSlash(i){const c=slashList[i];if(!c)return;slashClose();
  q.value='/'+c[1]+' ';q.placeholder=c[5]?'e.g. '+c[5]:'type your question';grow();setGo();q.focus();q.setSelectionRange(q.value.length,q.value.length);
  $('#hint').textContent='⟡ /'+c[1]+': '+c[3]}
 function runAction(name,rest){if(name==='new')$('#newTop').click();else if(name==='attach')$('#attach').click();
- else if(name==='settings')$('#openSettings').click();else if(name==='help')slashHelp();else if(name==='musicstudio')openMStudio(rest)}
+ else if(name==='settings')$('#openSettings').click();else if(name==='help')slashHelp();else if(name==='musicstudio')openMStudio(rest);else if(name==='videostudio')openNewVStudio(rest)}
 function slashHelp(){const by={};COMMANDS.forEach(c=>(by[c[0]]=by[c[0]]||[]).push(c));
  const text=Object.entries(by).map(([g,cs])=>`### ${g}\n`+cs.map(c=>`- **/${c[1]}** — ${c[3]}${c[5]?` (e.g. \`/${c[1]} ${c[5]}\`)`:''}`).join('\n')).join('\n\n');
  document.body.classList.add('asked');const d=newCard('/help');feed.append(d);
@@ -1913,6 +1914,10 @@ $('#openSettings').addEventListener('click',loadVModels);
 function openVStudio(r,over){const st=Object.assign({},r.meta.settings,over||{});
  const plan={question:r.question,answer:'',format:'video_plan',kind:'plan',confidence:1,solver:'studio',reasoning:[],meta:{kind:'plan',settings:st}};
  const d=newCard(r.question);feed.append(d);fill(d,plan);toBottom(true)}
+async function openNewVStudio(prefill){document.body.classList.add('asked');if(!VMODELS)await loadVModels();
+ const ms=(VMODELS&&VMODELS.models)||[],m=ms.find(x=>x.id===(VMODELS||{}).default)||ms[0]||{};const [w,h]=(m.sizes||{}).landscape||[1280,720];
+ openVStudio({question:'/videostudio',meta:{settings:{model_id:m.id,model:m.name,seconds:4,fps:m.fps||24,steps:m.steps||30,cfg:m.cfg??5,
+  flow_shift:m.flow_shift,width:w,height:h,shape:'landscape',seed:null,prompt:prefill||'',negative:''}}})}
 async function fillVideoStudio(d,r){
  const st=r.meta.settings,slot=d.querySelector('.studio-slot');if(!VMODELS)await loadVModels();
  const M=(VMODELS&&VMODELS.models)||[{id:st.model_id,name:st.model,sizes:{landscape:[st.width,st.height]},image:true}];
