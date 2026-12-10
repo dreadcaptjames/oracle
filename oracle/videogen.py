@@ -49,6 +49,17 @@ def _a14b(kind):
             "vae": WAN21_VAE, "text": UMT5}
 
 
+LTX = f"{HF}/Lightricks/LTX-2.5/resolve/main"
+LTX25_FILES = {
+    "diffusion": ["ltx-2.5-22b-dev-transformer-Q8_0.gguf",
+                  f"{HF}/vantagewithai/LTX-2.5-GGUF/resolve/main/ltx-2.5-22b-dev-transformer-Q8_0.gguf"],
+    "vae": ["ltx-2.5-video-vae-conv-bf16.safetensors", f"{LTX}/vae/ltx-2.5-video-vae-conv-bf16.safetensors"],
+    "audio_vae": ["ltx-2.5-audio-vae-bf16.safetensors", f"{LTX}/vae/ltx-2.5-audio-vae-bf16.safetensors"],
+    "llm": ["gemma4-12b-with-proj-ltx-2.5-bf16.safetensors", f"{LTX}/text_encoders/gemma4-12b-with-proj-ltx-2.5-bf16.safetensors"],
+}
+LTX_NEGATIVE = ("worst quality, low quality, blurry, distorted, artifacts, morphing, warping, flickering, "
+                "jittery, deformed, watermark, text")
+
 # Video models you can choose from (Settings -> Video models, or the video studio).
 MODELS = {
     "wan21-1.3b": {"name": "Wan 2.1 1.3B (fast drafts)", "files": {
@@ -62,7 +73,13 @@ MODELS = {
     "wan22-14b": {"name": "Wan 2.2 A14B (best quality)", "files": _a14b("T2V"), "image_files": _a14b("I2V"),
                   "fps": 16, "steps": 20, "high_noise_steps": 10, "cfg": 3.5, "flow_shift": 3.0, "sampler": "euler",
                   "image": True, "sizes": {"landscape": (832, 480), "portrait": (480, 832), "square": (640, 640)},
-                  "vram": 16000, "note": "Much better motion and detail. Needs a 16 GB+ card (your 7900 XTX); slow."},
+                  "vram": 16000, "note": "Much better motion and detail. Needs a 16 GB+ card; slow."},
+    "ltx25": {"name": "LTX-2.5 22B (best, with sound)", "family": "ltx", "files": LTX25_FILES,
+              "fps": 24, "steps": 30, "cfg": 3.0, "flow_shift": None, "sampler": "euler", "image": True,
+              "sizes": {"landscape": (1280, 720), "portrait": (720, 1280), "square": (960, 960)},
+              "vram": 20000, "negative": LTX_NEGATIVE,
+              "note": "Newest and sharpest, steady subjects, makes matching audio. Text or a starting photo. "
+                      "Needs a 20 GB+ card; about 50 GB to download."},
 }
 DEFAULT = "wan22-5b"
 EXPORTS = {"h264": "MP4 · H.264 (plays everywhere)", "h265": "MP4 · H.265 (smaller)", "webm": "WebM · VP9",
@@ -93,7 +110,11 @@ def default_id() -> str:
 def auto_default() -> str:
     """No model chosen yet: the best one this computer's graphics card can run."""
     try:
-        return "wan22-14b" if (imagegen.gpu().get("vram_mb") or 0) >= MODELS["wan22-14b"]["vram"] else DEFAULT
+        vram = imagegen.gpu().get("vram_mb") or 0
+        for mid in ("ltx25", "wan22-14b"):
+            if vram >= MODELS[mid]["vram"]:
+                return mid
+        return DEFAULT
     except Exception:
         return DEFAULT
 
@@ -132,9 +153,9 @@ def listing() -> dict:
     return {"models": out, "default": default_id(), "exports": EXPORTS, "gpu": imagegen.gpu()}
 
 
-def frames_for(seconds: float, fps: int) -> int:
-    """Wan needs 4k+1 frames; at most ~121 (memory)."""
-    n = int(round(max(1.0, float(seconds)) * fps / 4)) * 4 + 1
+def frames_for(seconds: float, fps: int, step: int = 4) -> int:
+    """Wan needs 4k+1 frames, LTX 8k+1; at most ~121 (memory)."""
+    n = int(round(max(1.0, float(seconds)) * fps / step)) * step + 1
     return max(17, min(n, 121))
 
 
@@ -164,13 +185,13 @@ def _run(cmd, timeout=600):
     return r
 
 
-def to_mp4(src: Path, dest: Path, fps: int | None = None) -> Path:
-    """Any clip or numbered-frame pattern -> browser-playable H.264 MP4."""
+def to_mp4(src: Path, dest: Path, fps: int | None = None, audio: bool = False) -> Path:
+    """Any clip or numbered-frame pattern -> browser-playable H.264 MP4 (AAC sound kept when audio)."""
     cmd = [ffmpeg(), "-y", "-loglevel", "error"]
     if fps:
         cmd += ["-framerate", str(fps)]
     cmd += ["-i", str(src), "-c:v", "libx264", "-pix_fmt", "yuv420p", "-crf", "18", "-preset", "medium",
-            "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-movflags", "+faststart", "-an", str(dest)]
+            "-vf", "pad=ceil(iw/2)*2:ceil(ih/2)*2", "-movflags", "+faststart"] + (["-c:a", "aac", "-b:a", "192k"] if audio else ["-an"]) + [str(dest)]
     _run(cmd)
     return dest
 
@@ -222,10 +243,15 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
     m = model(model_id)
     if init_image and not m["image"]:  # this model can't start from a picture: use the all-rounder
         m = model(DEFAULT)
-    binary = imagegen.ensure_runtime(progress, need_video=True)
+    ltx = m.get("family") == "ltx"
+    binary = imagegen.ensure_runtime(progress, need_video=True, need=("--audio-vae",) if ltx else ())
     helptext = imagegen._supported(binary)
     if "vid_gen" not in helptext:
         raise ImageError("this build of the image engine can't make video yet; try again after its next release")
+    if ltx and "--audio-vae" not in helptext:
+        raise ImageError("this build of the image engine can't run LTX-2.5 yet; pick a Wan video model")
+    if ltx and negative == NEGATIVE:
+        negative = m["negative"]
     files = ensure_model(progress, m["id"], image=bool(init_image))
     imagegen.free_gpu_memory()
     w, h = m["sizes"].get(shape, m["sizes"]["landscape"])
@@ -233,15 +259,20 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
         w, h = (max(256, min(int(v) // 16 * 16, 1280)) for v in (width, height))
     fps = int(fps or m["fps"])
     fps = max(8, min(fps, 30))
-    frames = frames_for(seconds, m["fps"]) if seconds else FRAMES.get(length, FRAMES["normal"])
+    step = 8 if ltx else 4
+    frames = frames_for(seconds, m["fps"], step) if seconds else FRAMES.get(length, FRAMES["normal"])
+    frames = (frames - 1) // step * step + 1
+    if ltx and not seconds:
+        frames = {"short": 49, "normal": 97, "long": 121}.get(length, 97)
     steps = max(1, min(int(steps or m["steps"]), 80))
     cfg = float(cfg if cfg not in (None, "") else m["cfg"])
-    flow_shift = float(flow_shift if flow_shift not in (None, "") else m["flow_shift"])
+    flow_shift = flow_shift if flow_shift not in (None, "") else m["flow_shift"]
+    flow_shift = None if (flow_shift is None or ltx) else float(flow_shift)
     seed = random.randint(1, 2**31 - 1) if seed in (None, "", -1) else int(seed)
     stamp = f"{time.strftime('%Y%m%d-%H%M%S')}-{seed}"
     work = videos_dir() / f"work-{stamp}"
     work.mkdir()
-    raw = work / "clip.avi"
+    raw = work / ("clip.webm" if ltx else "clip.avi")
 
     def has(flag):
         return re.search(re.escape(flag) + r"[\s,=\[<]", helptext) is not None
@@ -249,9 +280,12 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
     cmd = [str(binary), "-M", "vid_gen", "--diffusion-model", str(files["diffusion"]), "--vae", str(files["vae"]),
            "-p", prompt, "-n", negative, "-W", str(w), "-H", str(h), "--steps", str(steps),
            "--cfg-scale", f"{cfg:g}", "-s", str(seed), "-o", str(raw)]
-    cmd += ["--t5xxl", str(files["text"])] if has("--t5xxl") else ["--text-encoder", str(files["text"])]
+    if ltx:  # Gemma reads the prompt; a second VAE makes the soundtrack
+        cmd += ["--llm", str(files["llm"]), "--audio-vae", str(files["audio_vae"]), "--fps", str(m["fps"])]
+    else:
+        cmd += ["--t5xxl", str(files["text"])] if has("--t5xxl") else ["--text-encoder", str(files["text"])]
     for flag, val in (("--video-frames", frames), ("--flow-shift", flow_shift), ("--sampling-method", m["sampler"])):
-        if has(flag):
+        if val is not None and has(flag):
             cmd += [flag, str(val)]
     if "high_noise" in files:  # Wan 2.2 A14B: two experts, the high-noise one shapes the motion first
         if not has("--high-noise-diffusion-model"):
@@ -263,7 +297,7 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
                 cmd += [flag, str(val)]
     vram = (imagegen.gpu().get("vram_mb") or 0)
     savers = ["--diffusion-fa", "--offload-to-cpu"]
-    if vram < 16000:  # tiling can leave seams and shimmer between tiles; only use it where memory is tight
+    if vram < (24000 if ltx else 16000):  # tiling can leave seams and shimmer between tiles; only use it where memory is tight
         savers += ["--clip-on-cpu", "--vae-tiling"]
     for flag in savers:
         if has(flag):
@@ -310,7 +344,7 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
     setup._say(progress, "filming: encoding the MP4")
     out = videos_dir() / f"oracle-{stamp}.mp4"
     if produced:
-        to_mp4(produced[0], out)
+        to_mp4(produced[0], out, audio=ltx)
     else:  # numbered frames: rename to a clean sequence for ffmpeg
         for i, f in enumerate(frames_png):
             f.rename(work / f"frame_{i:05d}.png")

@@ -180,8 +180,20 @@ def test_video_default_follows_the_card(tmp_path, monkeypatch):
     from oracle import imagegen, videogen
     monkeypatch.setattr(imagegen, "root", lambda: tmp_path)
     monkeypatch.setattr(imagegen, "gpu", lambda: {"vendor": "amd", "vram_mb": 24560})
-    assert videogen.default_id() == "wan22-14b"
+    assert videogen.default_id() == "ltx25"
     monkeypatch.setattr(imagegen, "gpu", lambda: {"vendor": "nvidia", "vram_mb": 8192})
     assert videogen.default_id() == "wan22-5b"
     videogen.set_default("wan21-1.3b")
     assert videogen.default_id() == "wan21-1.3b"
+
+
+def test_ltx25_is_listed_and_picked_on_big_cards(monkeypatch, tmp_path):
+    from oracle import videogen, imagegen
+    monkeypatch.setattr(imagegen, "root", lambda: tmp_path)
+    m = videogen.MODELS["ltx25"]
+    assert m["family"] == "ltx" and {"llm", "audio_vae", "vae", "diffusion"} <= set(m["files"])
+    monkeypatch.setattr(imagegen, "gpu", lambda: {"vram_mb": 24560})
+    assert videogen.default_id() == "ltx25"
+    monkeypatch.setattr(imagegen, "gpu", lambda: {"vram_mb": 16384})
+    assert videogen.default_id() == "wan22-14b"
+    assert videogen.frames_for(4, 24, 8) % 8 == 1

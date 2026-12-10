@@ -1923,7 +1923,7 @@ async function fillVideoStudio(d,r){
    <label>Frame rate<input data-k="fps" type="number" min="8" max="30" value="${st.fps}"></label>
    <label>Steps<input data-k="steps" type="number" min="1" max="80" value="${st.steps}"></label>
    <label>CFG<input data-k="cfg" type="number" min="0" max="20" step="0.5" value="${st.cfg}"></label>
-   <label>Flow shift<input data-k="flow_shift" type="number" min="0" max="20" step="0.5" value="${st.flow_shift}"></label></div>
+   <label>Flow shift<input data-k="flow_shift" type="number" min="0" max="20" step="0.5" value="${st.flow_shift??''}"></label></div>
   <div class="row"><label>Width<input data-k="width" type="number" min="256" max="1280" step="16" value="${st.width}"></label>
    <label>Height<input data-k="height" type="number" min="256" max="1280" step="16" value="${st.height}"></label>
    <label>Seed<input data-k="seed" type="number" placeholder="random" value="${st.seed??''}"></label></div>

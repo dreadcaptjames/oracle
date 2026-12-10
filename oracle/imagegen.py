@@ -158,10 +158,11 @@ def find_binary(base: Path | None = None) -> Path | None:
     return None
 
 
-def ensure_runtime(progress=None, need_video=False) -> Path:
+def ensure_runtime(progress=None, need_video=False, need=()) -> Path:
+    """need: option names (e.g. "--audio-vae") a newer model requires; an older engine is replaced."""
     base = runtime_dir()
     b = find_binary(base)
-    if b and need_video and "vid_gen" not in _supported(b):
+    if b and ((need_video and "vid_gen" not in _supported(b)) or any(f not in _supported(b) for f in need)):
         setup._say(progress, "updating the image engine to a version that can make video")
         shutil.rmtree(base, ignore_errors=True)
         _HELP_CACHE.pop(str(b), None)
