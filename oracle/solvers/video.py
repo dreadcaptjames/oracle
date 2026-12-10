@@ -106,8 +106,12 @@ class VideoSolver:
             return {}
         try:
             raw = self.llm.generate(f"Request: {question}", system=system, temperature=temperature)
+            from . import refused
             m = re.search(r"\{.*\}", raw, re.S)
-            return json.loads(m.group(0)) if m else {}
+            d = json.loads(m.group(0)) if m else {}
+            if not isinstance(d, dict) or refused(json.dumps(d)):
+                return {}  # the model refused: fall back to the user's own words
+            return d
         except Exception:
             return {}
 

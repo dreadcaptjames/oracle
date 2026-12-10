@@ -91,7 +91,8 @@ class ImageSolver:
                                     temperature=0.6)
             m = re.search(r"\{.*\}", raw, re.S)
             data = json.loads(m.group(0)) if m else {}
-            if isinstance(data.get("prompt"), str) and len(data["prompt"]) > 3:
+            from . import refused
+            if isinstance(data.get("prompt"), str) and len(data["prompt"]) > 3 and not refused(data["prompt"]):
                 base.update(prompt=data["prompt"].strip(), expanded=True)
                 if isinstance(data.get("negative"), str):
                     base["negative"] = data["negative"].strip()
@@ -336,7 +337,8 @@ class EditSolver:
                 raw = self.llm.generate(f"Request: {question}", system=EDIT_SYSTEM, temperature=0.3)
                 m = re.search(r"\{.*\}", raw, re.S)
                 text = (json.loads(m.group(0)) if m else {}).get("instruction")
-                if isinstance(text, str) and len(text) > 8:
+                from . import refused
+                if isinstance(text, str) and len(text) > 8 and not refused(text):
                     return text.strip(), True
             except Exception:
                 pass

@@ -70,7 +70,8 @@ def direct(llm, question: str, seen: list, fmt: str = "youtube") -> str:
         except Exception as e:
             if e.__class__.__name__ == "Cancelled":
                 raise
-    if len(text) < 40:
+    from .solvers import refused
+    if len(text) < 40 or refused(text):
         n = len(seen)
         text = (f"Epic cinematic key art for {shape}: the main character from image 1 as a huge central hero, "
                 + ", ".join(f"the scene from image {i} repainted around them" for i in range(2, n + 1))
