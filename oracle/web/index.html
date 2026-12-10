@@ -1225,8 +1225,8 @@ function fill(d,r){
  d._r=r;d._q=r.question;d._atts=(r.meta&&r.meta.attachments)||[];
  d.innerHTML=`<div class="q"><span class="qt">${esc(r.question)}</span><button class="qedit" title="Edit and resubmit" aria-label="Edit this question and resubmit"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg></button></div>${attRow(r.meta&&r.meta.attachments)}`+
   (isPlan||isVPlan?'<div class="studio-slot"></div>':isAudio?'<div class="aud-slot"></div>':isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
-  `<div class="meta"><span class="badge">${esc(label)}</span><span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
-   <span>${Math.round(r.confidence*100)}%</span><span class="sp"></span>
+  `<div class="meta"><span class="badge">${esc(label)}</span>${isFinite(parseFloat(r.confidence))?`<span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
+   <span>${Math.round(r.confidence*100)}%</span>`:''}<span class="sp"></span>
    <button class="link copy">copy</button><button class="link again" title="Ask again"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg> ask again</button><button class="link reply" title="Ask a follow-up about this answer"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reply"></use></svg> reply</button><button class="link rmturn" title="Remove this question and answer from the conversation"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg> remove</button>${knowBtn(r)}${harder(r)}${shareLinks(r)}
    ${steps?'<button class="link why" aria-expanded="false">show reasoning ▾</button>':''}</div>
   <div class="trace"><div><ol>${steps}</ol></div></div>`;
