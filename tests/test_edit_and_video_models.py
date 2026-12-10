@@ -174,3 +174,14 @@ def test_edit_reference_is_turned_upright(tmp_path):
     out = imageedit.upright_ref(src, 128, 256, tmp_path / "r.png")
     assert Image.open(out).size == (128, 256)
     assert imageedit.changed(out, out) == 0
+
+
+def test_video_default_follows_the_card(tmp_path, monkeypatch):
+    from oracle import imagegen, videogen
+    monkeypatch.setattr(imagegen, "root", lambda: tmp_path)
+    monkeypatch.setattr(imagegen, "gpu", lambda: {"vendor": "amd", "vram_mb": 24560})
+    assert videogen.default_id() == "wan22-14b"
+    monkeypatch.setattr(imagegen, "gpu", lambda: {"vendor": "nvidia", "vram_mb": 8192})
+    assert videogen.default_id() == "wan22-5b"
+    videogen.set_default("wan21-1.3b")
+    assert videogen.default_id() == "wan21-1.3b"

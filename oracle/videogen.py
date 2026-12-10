@@ -35,7 +35,7 @@ MODEL = {
         "vae": ["wan2.2_vae.safetensors", f"{HF}/Comfy-Org/Wan_2.2_ComfyUI_Repackaged/resolve/main/split_files/vae/wan2.2_vae.safetensors"],
         "text": ["umt5-xxl-encoder-Q8_0.gguf", f"{HF}/city96/umt5-xxl-encoder-gguf/resolve/main/umt5-xxl-encoder-Q8_0.gguf"],
     },
-    "fps": 24, "steps": 20, "cfg": 5.0, "flow_shift": 5.0, "sampler": "euler",
+    "fps": 24, "steps": 30, "cfg": 5.0, "flow_shift": 5.0, "sampler": "euler",
 }
 C21 = f"{HF}/Comfy-Org/Wan_2.1_ComfyUI_repackaged/resolve/main/split_files"
 UMT5 = ["umt5-xxl-encoder-Q8_0.gguf", f"{HF}/city96/umt5-xxl-encoder-gguf/resolve/main/umt5-xxl-encoder-Q8_0.gguf"]
@@ -58,7 +58,7 @@ MODELS = {
         "sizes": {"landscape": (832, 480), "portrait": (480, 832), "square": (624, 624)}, "vram": 6000,
         "note": "Quick, lower detail. Text only (can't start from a photo)."},
     "wan22-5b": dict(MODEL, note="Good all-rounder; text or a starting photo. Fits 8 GB cards.", image=True,
-                     sizes={"landscape": (832, 480), "portrait": (480, 832), "square": (640, 640)}, vram=8000),
+                     sizes={"landscape": (1280, 704), "portrait": (704, 1280), "square": (960, 960)}, vram=8000),  # its native 720p
     "wan22-14b": {"name": "Wan 2.2 A14B (best quality)", "files": _a14b("T2V"), "image_files": _a14b("I2V"),
                   "fps": 16, "steps": 20, "high_noise_steps": 10, "cfg": 3.5, "flow_shift": 3.0, "sampler": "euler",
                   "image": True, "sizes": {"landscape": (832, 480), "portrait": (480, 832), "square": (640, 640)},
@@ -79,7 +79,17 @@ def _settings_path() -> Path:
 def default_id() -> str:
     try:
         d = json.loads(_settings_path().read_text()).get("default")
-        return d if d in MODELS else DEFAULT
+        if d in MODELS:
+            return d
+    except Exception:
+        pass
+    return auto_default()
+
+
+def auto_default() -> str:
+    """No model chosen yet: the best one this computer's graphics card can run."""
+    try:
+        return "wan22-14b" if (imagegen.gpu().get("vram_mb") or 0) >= MODELS["wan22-14b"]["vram"] else DEFAULT
     except Exception:
         return DEFAULT
 
