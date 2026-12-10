@@ -1909,7 +1909,10 @@ function renderVModels(){const box=$('#vidmodels');if(!box)return;if(!VMODELS){b
  const vram=(VMODELS.gpu&&VMODELS.gpu.vram_mb)||0;
  box.innerHTML=VMODELS.models.map(m=>`<label class="mrow"><input type="radio" name="defvmodel" value="${m.id}"${m.id===VMODELS.default?' checked':''}>
   <span class="nm">${esc(m.name)}${m.installed?'':' <i class="hint">(downloads on first use)</i>'}<span class="mnote">${esc(m.note)}${vram&&vram<m.vram?' ⚠ more video memory than this card has':''}</span></span></label>`).join('');
- box.querySelectorAll('input').forEach(i=>i.onchange=()=>jpost('/api/video/models/default',{id:i.value}).then(loadVModels))}
+ box.innerHTML+=`<label class="mrow" style="display:block">Hugging Face token <span class="hint">(${VMODELS.hf_token?'saved':'only for models behind a licence, e.g. LTX-2.5'})</span>
+  <input id="hftok" type="password" placeholder="${VMODELS.hf_token?'••••••• (paste a new one to replace)':'hf_…'}" style="width:100%"></label>`;
+ box.querySelectorAll('input[name=defvmodel]').forEach(i=>i.onchange=()=>jpost('/api/video/models/default',{id:i.value}).then(loadVModels));
+ $('#hftok').onchange=e=>jpost('/api/video/models/default',{hf_token:e.target.value}).then(loadVModels)}
 $('#openSettings').addEventListener('click',loadVModels);
 function openVStudio(r,over){const st=Object.assign({},r.meta.settings,over||{});
  const plan={question:r.question,answer:'',format:'video_plan',kind:'plan',confidence:1,solver:'studio',reasoning:[],meta:{kind:'plan',settings:st}};

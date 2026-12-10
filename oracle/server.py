@@ -764,6 +764,10 @@ def make_handler(oracle, remote=False, lock=None):
                 return self._send(400, b'{"error":"bad request"}', "application/json")
             try:
                 if self.path == "/api/video/models/default":
+                    if "hf_token" in body:
+                        from . import imagegen as _ig
+                        _ig.set_hf_token(str(body.get("hf_token") or ""))
+                        return self._send(200, b'{"ok":true}', "application/json")
                     videogen.set_default(str(body.get("id")))
                     return self._send(200, b'{"ok":true}', "application/json")
                 if self.path == "/api/video/export":

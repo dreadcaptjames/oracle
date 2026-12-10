@@ -214,11 +214,32 @@ def install_runtime(rel: dict, dest: Path, progress=None, cpu: bool = False) -> 
     return b
 
 
+def hf_token() -> str:
+    """A Hugging Face access token (Settings -> Video models), for models whose makers ask you to accept a licence."""
+    import os
+    try:
+        return (root() / "hf-token.txt").read_text().strip() or os.environ.get("HF_TOKEN", "")
+    except Exception:
+        return os.environ.get("HF_TOKEN", "")
+
+
+def set_hf_token(tok: str):
+    p = root() / "hf-token.txt"
+    p.write_text(tok.strip())
+    try:
+        p.chmod(0o600)
+    except Exception:
+        pass
+
+
 def download(url: str, dest: Path, progress=None, label="downloading"):
     """Resumable download (these files are several GB)."""
     part = dest.with_suffix(dest.suffix + ".part")
     have = part.stat().st_size if part.exists() else 0
     headers = {"User-Agent": "oracle-engine"}
+    tok = hf_token()
+    if tok and url.startswith("https://huggingface.co/"):
+        headers["Authorization"] = f"Bearer {tok}"
     if have:
         headers["Range"] = f"bytes={have}-"
     from . import storage

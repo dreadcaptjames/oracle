@@ -150,7 +150,8 @@ def listing() -> dict:
                     "installed": all((d / f[0]).exists() for f in m["files"].values()),
                     "fps": m["fps"], "steps": m["steps"], "cfg": m["cfg"], "flow_shift": m["flow_shift"],
                     "sizes": m["sizes"]})
-    return {"models": out, "default": default_id(), "exports": EXPORTS, "gpu": imagegen.gpu()}
+    return {"models": out, "default": default_id(), "exports": EXPORTS, "gpu": imagegen.gpu(),
+            "hf_token": bool(imagegen.hf_token())}
 
 
 def frames_for(seconds: float, fps: int, step: int = 4) -> int:
@@ -232,6 +233,31 @@ def _hf_find(url: str, name: str) -> str | None:
     return _closest(name, files) and f"{HF}/{repo}/resolve/{rev}/{_closest(name, files)}"
 
 
+def _hf_mirror(url: str, name: str) -> str | None:
+    """Another public Hugging Face repo holding exactly this file name (not gated)."""
+    import urllib.parse
+    import urllib.request
+    mm = re.match(r"https://huggingface\.co/([^/]+)/([^/]+)/", url)
+    terms = [mm.group(2) if mm else "", re.sub(r"[-_.](bf16|fp16|fp8|q8_0)?\.(safetensors|gguf)$", "", name, flags=re.I)]
+    seen = set()
+    for term in terms:
+        if not term:
+            continue
+        q = urllib.parse.urlencode({"search": term, "limit": 30, "full": "true"})
+        req = urllib.request.Request(f"{HF}/api/models?{q}", headers={"User-Agent": "oracle-engine"})
+        with urllib.request.urlopen(req, timeout=30) as r:
+            hits = json.loads(r.read())
+        for h in hits:
+            rid = h.get("id") or h.get("modelId")
+            if not rid or rid in seen or h.get("gated") or h.get("private"):
+                continue
+            seen.add(rid)
+            for f in (x.get("rfilename", "") for x in h.get("siblings") or []):
+                if f.rsplit("/", 1)[-1] == name:
+                    return f"{HF}/{rid}/resolve/main/{f}"
+    return None
+
+
 def _closest(name: str, files: list) -> str | None:
     base = [f for f in files if f.rsplit("/", 1)[-1] == name]
     if base:
@@ -248,6 +274,18 @@ def _fetch(url: str, dest: Path, progress, label: str):
     try:
         imagegen.download(url, dest, progress, label)
     except urllib.error.HTTPError as e:
+        if e.code in (401, 403):  # the maker's repo is gated: look for an open copy of the same file
+            alt = None
+            try:
+                alt = _hf_mirror(url, dest.name)
+            except Exception:
+                pass
+            if not alt:
+                raise ImageError(f"{dest.name} is behind a licence you have to accept on Hugging Face. Open "
+                                 f"{url.split('/resolve/')[0]}, sign in and accept it, then make a read token at "
+                                 "huggingface.co/settings/tokens and paste it in Settings → Video models.")
+            imagegen.download(alt, dest, progress, label)
+            return
         if e.code != 404:
             raise
         alt = None
