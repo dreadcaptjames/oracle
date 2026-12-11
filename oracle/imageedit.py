@@ -77,10 +77,12 @@ def _download_any(name: str, urls: list, progress, label: str) -> Path:
     raise ImageError(f"couldn't download {name}: {err}")
 
 
-def ensure_kontext(progress=None) -> dict:
+def ensure_kontext(progress=None, quality=None) -> dict:
+    """quality: "large" (best, Q8), "small" (faster, Q4) or None to fit the graphics card."""
     k = kontext()
-    want = "diffusion_large" if large_card() else "diffusion_small"
-    if want == "diffusion_large" and not (imagegen.root() / "models" / k["files"]["diffusion_large"][0]).exists():
+    want = {"large": "diffusion_large", "small": "diffusion_small"}.get(quality or "") or (
+        "diffusion_large" if large_card() else "diffusion_small")
+    if not quality and want == "diffusion_large" and not (imagegen.root() / "models" / k["files"]["diffusion_large"][0]).exists():
         from .storage import free_bytes
         if free_bytes(imagegen.root()) < 22 * 2**30:  # not room for the larger editor: the smaller one still works well
             want = "diffusion_small"
@@ -155,13 +157,13 @@ def fit(src: Path, w: int, h: int, dest: Path, gray: bool = False) -> Path:
 
 
 def edit(image: Path, instruction: str, seed=None, steps=None, guidance=None, progress=None, size=None,
-         retry_instruction: str | None = None) -> dict:
+         retry_instruction: str | None = None, quality=None) -> dict:
     """Instruction edit with FLUX.1 Kontext. Returns {path, seed, seconds, settings}."""
     binary = imagegen.ensure_runtime(progress)
     helptext = imagegen._supported(binary)
     if not imagegen._flag(helptext, "--ref-image") and not imagegen._flag(helptext, "-r"):
         raise ImageError("this build of the image engine can't edit photos by instruction yet")
-    files = ensure_kontext(progress)
+    files = ensure_kontext(progress, quality)
     imagegen.free_gpu_memory()
     k = kontext()
     seed = random.randint(1, 2**31 - 1) if seed in (None, "", -1) else int(seed)

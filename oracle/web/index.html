@@ -1864,12 +1864,14 @@ function openStudio(r,over){const st=Object.assign({},r.meta.settings,over||{});
  const d=newCard(r.question);feed.append(d);fill(d,plan);toBottom(true)}
 /* attach a starting photo (or a text file into the prompt) to a studio */
 function attachRow(slot,st,refill){const box=document.createElement('div');box.className='dtools attachrow';
- box.innerHTML=`<button type="button" class="btn att">📎 ${st.init_image?'Change photo':'Attach photo or file'}</button>${st.init_image?'<span class="hint">Starting from your picture</span> <button type="button" class="link rm">Remove</button>':''}<input type="file" hidden accept="image/*,.txt,.md,text/plain">`;
+ box.innerHTML=`<button type="button" class="btn att">📎 ${st.init_image?'Change photo':'Attach photo or file'}</button>${st.init_image?'<span class="hint">Starting from your picture</span> <button type="button" class="btn ed">✎ Edit photo</button> <button type="button" class="link rm">Remove</button>':''}<input type="file" hidden accept="image/*,.txt,.md,text/plain">`;
  const inp=box.querySelector('input'),keep=()=>{for(const k of ['prompt','negative']){const x=slot.querySelector(`[data-k="${k}"]`);if(x)st[k]=x.value}};
  box.querySelector('.att').onclick=()=>inp.click();
  inp.onchange=async()=>{const f=inp.files[0];inp.value='';if(!f)return;
   if((f.type||'').startsWith('image/')){try{toast('Uploading…');st.init_image=await uploadOne(f);if(st.strength==null)st.strength=0.6;keep();refill()}catch(e){toast(e.message)}}
   else{const t=(await f.text()).slice(0,4000),p=slot.querySelector('[data-k="prompt"]');if(p)p.value=(p.value.trim()?p.value+'\n':'')+t}};
+ const ed=box.querySelector('.ed');if(ed)ed.onclick=()=>{const v=String(st.init_image),id=/^[0-9a-f]{12}$/.test(v),n=v.split(/[\\/]/).pop();
+  openEditor(id?v:n,id?`/api/upload/${v}/photo`:'/api/image/file/'+encodeURIComponent(n),'')};
  const rm=box.querySelector('.rm');if(rm)rm.onclick=()=>{keep();delete st.init_image;refill()};
  slot.querySelector('.studio').prepend(box)}
 async function fillStudio(d,r){
@@ -2255,7 +2257,7 @@ $('#fontpick').onchange=async e=>{for(const f of e.target.files){try{const x=awa
   const o=await x.json();if(!x.ok)throw new Error(o.error);toast('Added '+o.name)}catch(err){toast(err.message)}}e.target.value='';loadFonts()};
 
 /* =========================================================== photo editor */
-async function openEditor(ref,src){
+async function openEditor(ref,src,instr){
  if(!MODELS)loadModels();
  const o=document.createElement('div');o.className='fullview editor';o.setAttribute('role','dialog');o.setAttribute('aria-label','Edit photo');
  o.innerHTML=`<div class="fv-bar"><b>Edit photo</b><div class="seg tabs"><button data-t="describe" aria-pressed="true">Describe the change</button><button data-t="mask" aria-pressed="false">Paint the area</button></div>
@@ -2263,7 +2265,9 @@ async function openEditor(ref,src){
   <div class="ed-body"><div class="ed-stage"><div class="ed-wrap"><img alt="Photo to edit"><canvas class="off"></canvas></div></div>
   <div class="ed-side">
    <div data-pane="describe"><label>What should change?<textarea class="instr" placeholder="change the background to a snowy forest at dusk&#10;put her in a red leather jacket&#10;remove the people in the background"></textarea></label>
-    <p class="hint">Uses FLUX.1 Kontext, which keeps the face, pose and lighting and changes only what you ask. The first edit downloads it (about 10–17 GB, sized to your graphics card).</p>
+    <label>Editing model<select class="dmodel"><option value="auto">FLUX.1 Kontext: automatic (fits your card)</option><option value="large">FLUX.1 Kontext: best quality (about 17 GB, 16 GB+ cards)</option><option value="small">FLUX.1 Kontext: faster, lighter (about 10 GB)</option><optgroup label="Repaint the whole picture with an image model" class="dimg"></optgroup></select></label>
+    <label class="dstr" hidden>How much to change <span class="dsv">0.60</span><input type="range" class="dstrv" min="0.2" max="0.95" step="0.05" value="0.6"></label>
+    <p class="hint dnote">FLUX.1 Kontext keeps the face, pose and lighting and changes only what you ask. The first edit downloads it.</p>
     <button class="btn apply-d"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg> Apply edit</button></div>
    <div data-pane="mask" hidden>
     <p class="hint">Paint over the part to change, or select it automatically.</p>
@@ -2314,16 +2318,25 @@ async function openEditor(ref,src){
  o.querySelector('.auto-bg').onclick=()=>auto('background');
  o.querySelector('.auto-go').onclick=()=>{const t=o.querySelector('.auto-t').value.trim();if(t)auto(t)};
  // models for repainting
- const fillModels=()=>{const sel=o.querySelector('.mmodel');if(!MODELS)return;sel.innerHTML=MODELS.models.map(m=>`<option value="${esc(m.id)}"${m.id===MODELS.default?' selected':''}>${esc(m.name)}</option>`).join('')};
+ const fillModels=()=>{const sel=o.querySelector('.mmodel');if(!MODELS)return;sel.innerHTML=MODELS.models.map(m=>`<option value="${esc(m.id)}"${m.id===MODELS.default?' selected':''}>${esc(m.name)}</option>`).join('');
+  o.querySelector('.dimg').innerHTML=MODELS.models.map(m=>`<option value="img:${esc(m.id)}">${esc(m.name)}</option>`).join('');
+  const last=localStorage.getItem('oracle.editmodel');if(last&&[...o.querySelector('.dmodel').options].some(x=>x.value===last)){o.querySelector('.dmodel').value=last;dsync()}};
+ const dsync=()=>{const v=o.querySelector('.dmodel').value,img=v.startsWith('img:');o.querySelector('.dstr').hidden=!img;
+  o.querySelector('.dnote').textContent=img?'Repaints the whole picture from your description with this image model. Lower keeps more of the original; it may not keep faces exactly.':'FLUX.1 Kontext keeps the face, pose and lighting and changes only what you ask. The first edit downloads it.'};
+ o.querySelector('.dmodel').onchange=()=>{localStorage.setItem('oracle.editmodel',o.querySelector('.dmodel').value);dsync()};
+ {const r=o.querySelector('.dstrv');r.oninput=()=>o.querySelector('.dsv').textContent=(+r.value).toFixed(2)}
  fillModels();if(!MODELS)loadModels().then(fillModels);
  const str=o.querySelector('.mstr');str.oninput=()=>o.querySelector('.sv').textContent=(+str.value).toFixed(2);
  o.querySelector('.apply-d').onclick=()=>{const t=o.querySelector('.instr').value.trim();if(!t)return toast('Describe what should change');
-  close();streamCard('/api/image/edit',{image:ref,mode:'describe',instruction:t,question:t},'✎ '+t)};
+  const v=o.querySelector('.dmodel').value;
+  if(v.startsWith('img:')){const m=document.createElement('canvas');m.width=cv.width||64;m.height=cv.height||64;const h=m.getContext('2d');h.fillStyle='#fff';h.fillRect(0,0,m.width,m.height);
+   close();return streamCard('/api/image/edit',{image:ref,mode:'mask',mask_data:m.toDataURL('image/png'),prompt:t,question:t,settings:{model_id:v.slice(4),strength:+o.querySelector('.dstrv').value}},'✎ '+t)}
+  close();streamCard('/api/image/edit',{image:ref,mode:'describe',instruction:t,question:t,quality:v==='auto'?null:v},'✎ '+t)};
  o.querySelector('.apply-m').onclick=()=>{const t=o.querySelector('.mprompt').value.trim();if(!t)return toast('Say what goes in the painted area');
   if(!painted())return toast('Paint over the area to change first (or use Select)');
   const body={image:ref,mode:'mask',mask_data:maskData(),prompt:t,question:t,settings:{model_id:o.querySelector('.mmodel').value,strength:+str.value}};
   close();streamCard('/api/image/edit',body,'✎ '+t)};
- o.querySelector('.instr').focus()}
+ if(instr)o.querySelector('.instr').value=instr;o.querySelector('.instr').focus()}
 window.openEditor=openEditor;
 /* =========================================================== right-click menu */
 const MAC=/Mac/.test(navigator.platform),MOD=MAC?'⌘':'Ctrl+';
@@ -2505,7 +2518,11 @@ async function ask(text,opts){opts=opts||{};
  const sl=parseSlash(question);let force=opts.force||null;
  if(sl){if(sl.kind==='action'){q.value='';grow();setGo();runAction(sl.cmd,sl.rest);return}
   if(sl.kind==='effort')opts.effort={instant:'instant',think:'think',allin:'deep'}[sl.cmd];else force=sl.cmd;
-  if(!sl.rest&&!sending.length&&sl.cmd!=='animate'&&sl.cmd!=='studio'){toast(`Write what you want after /${sl.cmd}`);return}}
+  if(!sl.rest&&!sending.length&&sl.cmd!=='animate'&&sl.cmd!=='studio'&&sl.cmd!=='edit'){toast(`Write what you want after /${sl.cmd}`);return}}
+ if(sl&&sl.cmd==='edit'&&!uploading()){const imgs=sending.filter(a=>a.kind==='image');let ref=null,src=null;
+  if(imgs.length===1){ref=imgs[0].id;src=imgs[0].url}
+  else if(!imgs.length){for(const t of (conv.turns||[]).slice().reverse()){const im=t.meta&&t.meta.images;if(im&&im.length){const f=String(im[im.length-1].file||'').split(/[\\/]/).pop();if(f){ref=f;src='/api/image/file/'+encodeURIComponent(f)}break}}}
+  if(ref){if(text==null){atts=[];renderChips()}q.value='';grow();setGo();return openEditor(ref,src,sl.rest)}}
  if(busy||uploading()||(!question&&!sending.length))return;
  if(document.body.classList.contains('code')&&!force&&question){q.value='';grow();
   if(CP.ws)return codeTask(question,opts);

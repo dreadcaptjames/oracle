@@ -354,7 +354,8 @@ class EditSolver:
                             "images": [{"file": name, "seed": img["seed"], "seconds": img["seconds"]}],
                             "edit": st})
 
-    def solve(self, question, image, on_status=None, base=None, seed=None, steps=None, guidance=None) -> Answer:
+    def solve(self, question, image, on_status=None, base=None, seed=None, steps=None, guidance=None,
+              quality=None) -> Answer:
         from .. import imageedit
         say = on_status or (lambda m: None)
         say("working out the edit")
@@ -364,7 +365,8 @@ class EditSolver:
         try:
             plain = re.sub(r"^\s*(please\s+)?(can you\s+|could you\s+)?", "", question.strip(), flags=re.I).rstrip("?.")
             img = imageedit.edit(__import__("pathlib").Path(image), text, seed=seed, steps=steps, guidance=guidance,
-                                 progress=on_status, retry_instruction=plain[:1].upper() + plain[1:] + ".")
+                                 progress=on_status, retry_instruction=plain[:1].upper() + plain[1:] + ".",
+                                 quality=quality)
         except Exception as e:
             return Answer(f"I couldn't edit that photo: {e}", "image-edit", 0.0, trace, meta={"kind": "unknown"})
         if img.get("retried"):

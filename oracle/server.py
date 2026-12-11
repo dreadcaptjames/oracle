@@ -836,7 +836,8 @@ def make_handler(oracle, remote=False, lock=None):
                             a = EditSolver(oracle.llm).masked(st, src, mask, on_status=say)
                         else:
                             a = EditSolver(oracle.llm).solve(str(body.get("instruction", ""))[:2000], src,
-                                                             on_status=say, seed=body.get("seed"))
+                                                             on_status=say, seed=body.get("seed"),
+                                                             quality={"large": "large", "small": "small"}.get(str(body.get("quality") or "")))
                 self._event("answer", result(q, a))
             except jobs.Cancelled:
                 self._stopped()
