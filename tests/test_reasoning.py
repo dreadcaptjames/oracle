@@ -136,3 +136,30 @@ def test_native_thinking_mode(monkeypatch):
 def test_thinkbench_questions_have_answers():
     from oracle import thinkbench
     assert len(thinkbench.QUESTIONS) >= 10 and all(ok for _, ok in thinkbench.QUESTIONS)
+
+
+def test_document_stays_in_conversation():
+    from oracle import conversation as conv
+    hist = [{"question": "read this", "answer": "ok", "meta": {"attachments": [{"id": "abc123abc123", "name": "a.txt"}]}}]
+    hist += [{"question": f"q{i}", "answer": "a", "meta": {}} for i in range(20)]
+    assert conv.carried_attachments(hist) == ["abc123abc123"]  # not forgotten after 8 turns
+    m = conv.messages(hist[:1])
+    assert any("still part of this conversation" in x["content"] for x in m)
+
+
+def test_reasoning_method_gets_attached_document(tmp_path, monkeypatch):
+    from oracle import attachments as att
+    from oracle.core import Oracle
+    monkeypatch.setattr(att, "load", lambda ids: [{"id": "x", "name": "notes.txt", "kind": "document",
+                                                   "path": _write(tmp_path), "size": 10, "url": ""}])
+    o = Oracle.__new__(Oracle)
+    o.llm = None
+    docs = o._conversation_docs("what is the code word?", [], [{"question": "read", "answer": "ok",
+                                "meta": {"attachments": [{"id": "x", "name": "notes.txt"}]}}], None)
+    assert "PELICAN" in docs
+
+
+def _write(d):
+    p = d / "notes.txt"
+    p.write_text("The code word is PELICAN.")
+    return p

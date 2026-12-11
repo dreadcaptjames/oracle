@@ -239,6 +239,29 @@ class Oracle:
                      on_status, web=use_web is not False, oracle=self)
         return r.run(method, q)
 
+    def _conversation_docs(self, q, attachments, history, on_status) -> str:
+        """Text of the documents attached with this message or earlier in the conversation ('' if none)."""
+        from . import attachments as att
+        from . import conversation as conv
+        ids = list(attachments or []) or conv.carried_attachments(history or [])
+        items = [i for i in att.load(ids) if i["kind"] == "document"]
+        if not items:
+            return ""
+        room = None
+        if self.llm is not None and hasattr(self.llm, "room_for_text"):
+            try:
+                room = int(self.llm.room_for_text(used_chars=len(q) + 4000) * 0.6)  # the method adds its own prompts
+            except Exception:
+                room = None
+        last = str((history or [{}])[-1].get("question", "")) if history else ""
+        try:
+            docs, _ = att.documents_block(items, f"{q} {last}".strip(), room, on_status)
+        except Exception as e:
+            if e.__class__.__name__ == "Cancelled":
+                raise
+            return ""
+        return docs or ""
+
     def _forced(self, cmd, q, on_token, on_status, web, attachments, history):
         """Run one engine directly. Returns None to fall back to normal routing."""
         from pathlib import Path
@@ -252,6 +275,9 @@ class Oracle:
                 from . import conversation as conv
                 q = conv.resolve(q, history, self.llm if self.llm is not None and hasattr(self.llm, "generate") else None,
                                  None).standalone or q
+            docs = self._conversation_docs(q, attachments, history, on_status)
+            if docs:  # an attached document (now or earlier in this conversation) goes with the question
+                q = f"{q}\n\nDocuments attached in this conversation (use them as the primary source):\n{docs}"
             return self._reason(cmd, q, on_token, on_status, web)
         if cmd not in self.COMMANDS:
             return None
@@ -382,6 +408,7 @@ class Oracle:
 
     def _ask_effort(self, question, on_token, on_status, web, attachments, history, reply_to, image_mode):
         self._context = ""
+        self._doc_query = None
         self._history = list(history or [])
         self._asked = question.strip()  # the user's own words (follow-ups are also rewritten for the engines)
         self._image_mode = image_mode  # "plan": stop before painting so the image studio can be shown
@@ -401,6 +428,8 @@ class Oracle:
             self._context = f.context
             if not attachments and f.carry:
                 attachments = f.carry  # "what about page 3?" still has the PDF
+                last = str(history[-1].get("question", "")) if history else ""
+                self._doc_query = f"{question} {last}".strip()  # "go back and check" searches where the last answer came from
         if attachments:
             from . import attachments as att
             items = att.load(attachments)
@@ -460,7 +489,7 @@ class Oracle:
                     docs, doc_notes = None, [f"Reading the whole document failed ({e}); searched it instead"]
         if docs is None:
             more = doc_notes
-            docs, doc_notes = att.documents_block(items, question, room, on_status)
+            docs, doc_notes = att.documents_block(items, getattr(self, "_doc_query", None) or question, room, on_status)
             doc_notes = more + doc_notes
         notes += doc_notes
         if self.llm is None:

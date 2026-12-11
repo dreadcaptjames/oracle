@@ -167,7 +167,8 @@ def messages(history: list, limit_chars: int | None = None) -> list:
         q = str(turn.get("question", "")).strip() or "(sent attachments)"
         atts = meta.get("attachments") or []
         if atts:
-            q += "\n[attached: " + ", ".join(x.get("name", "?") for x in atts) + "]"
+            q += ("\n[attached: " + ", ".join(x.get("name", "?") for x in atts) +
+                  " (still part of this conversation: its text is given again with any question about it)]")
         if kind and kind != "code":
             a = describe(turn).split("ORACLE: ", 1)[-1]
         else:
@@ -204,7 +205,7 @@ def find_target(history: list, reply_to: Optional[int] = None) -> Optional[dict]
 def carried_attachments(history: list) -> list:
     """Attachments from earlier turns (most recent first), so 'what about page 3?' still has the PDF."""
     ids = []
-    for turn in reversed(history[-MAX_TURNS:]):
+    for turn in reversed(history):  # the whole conversation: a document attached early stays readable
         for a in (turn.get("meta") or {}).get("attachments") or []:
             if a.get("id") and a["id"] not in ids:
                 ids.append(a["id"])
