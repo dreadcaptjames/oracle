@@ -385,6 +385,8 @@ def make_handler(oracle, remote=False, lock=None):
                     body = json.loads(self.rfile.read(min(n, 10_000)) or b"{}")
                     if "context" in body:
                         devices.set_context(int(body["context"]))
+                    elif "thinking" in body:
+                        devices.set_thinking(str(body["thinking"]))
                     else:
                         devices.set_choice(str(body.get("task")), str(body.get("value")))
                 except Exception as e:

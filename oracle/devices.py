@@ -74,6 +74,32 @@ def set_context(value: int) -> int:
     return value
 
 
+THINKING = ("prompt", "native")
+
+
+def thinking() -> str:
+    """How the language model thinks: 'prompt' (ORACLE's step-by-step instructions) or 'native' (its own)."""
+    try:
+        v = json.loads(_path().read_text()).get("thinking", "prompt")
+    except Exception:
+        v = "prompt"
+    return v if v in THINKING else "prompt"
+
+
+def set_thinking(value: str) -> str:
+    if value not in THINKING:
+        raise ValueError("unknown thinking mode")
+    try:
+        d = json.loads(_path().read_text())
+    except Exception:
+        d = {}
+    d["thinking"] = value
+    p = _path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(d))
+    return value
+
+
 def cpu(task: str) -> bool:
     return load().get(task) == "cpu"
 
@@ -88,4 +114,4 @@ def info() -> dict:
     import os
     g = imagegen.gpu()
     return {"choices": load(), "tasks": TASKS, "gpu": g, "cores": os.cpu_count() or 0, "context": context(),
-            "contexts": list(CONTEXTS)}
+            "contexts": list(CONTEXTS), "thinking": thinking()}

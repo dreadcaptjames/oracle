@@ -425,7 +425,7 @@ class Oracle:
                     return a
             if f.standalone != question.strip():
                 question = f.standalone
-            self._context = f.context
+            self._context = conv.transcript(history)  # the whole conversation, not just the last few turns
             if not attachments and f.carry:
                 attachments = f.carry  # "what about page 3?" still has the PDF
                 last = str(history[-1].get("question", "")) if history else ""

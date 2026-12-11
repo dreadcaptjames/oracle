@@ -151,18 +151,35 @@ def inform(request: str, history: list, llm, model=None) -> str:
     return out if 3 <= len(out) <= 2000 else request
 
 
+def _sources_note(meta: dict, full: bool) -> str:
+    """The web pages an answer was built from, so 'what did the second source say?' still works."""
+    src = meta.get("sources") or []
+    if not src or not isinstance(src, list):
+        return ""
+    lines = []
+    for x in src[:8]:
+        if not isinstance(x, dict):
+            continue
+        head = f"[{x.get('n', '?')}] {x.get('title', '')}" + (f" ({x['url']})" if x.get("url") else "")
+        ex = str(x.get("excerpt") or "").strip() if full else ""
+        lines.append(head + (f": {ex}" if ex else ""))
+    return ("\n\n[Sources this answer used]\n" + "\n".join(lines)) if lines else ""
+
+
 def messages(history: list, limit_chars: int | None = None) -> list:
     """The conversation as chat messages (oldest first), the way ChatGPT/Claude/Gemini see it:
-    each question and ORACLE's full reply. Pictures, songs, videos and pages appear as short
-    descriptions. The oldest turns are dropped (with a one-line note) if it gets too long."""
+    each question and ORACLE's full reply, with the web sources it used. Pictures, songs, videos and pages
+    appear as short descriptions. When it gets too long, older turns are condensed (question and the start of
+    the reply), and only past that are the oldest dropped (with a one-line note)."""
     if limit_chars is None:  # about a third of the language model's memory for the conversation so far
         try:
             from .solvers.llm import memory_cap, CHARS_PER_TOKEN
             limit_chars = max(28000, int(memory_cap() * CHARS_PER_TOKEN * 0.33))
         except Exception:
             limit_chars = 28000
-    pairs, total = [], 0
-    for turn in reversed(history):
+    pairs, total, condensed = [], 0, False
+    extra = int(limit_chars * 0.25)  # room for condensed older turns
+    for i, turn in enumerate(reversed(history)):
         meta, kind = turn.get("meta") or {}, artifact_kind(turn)
         q = str(turn.get("question", "")).strip() or "(sent attachments)"
         atts = meta.get("attachments") or []
@@ -175,8 +192,15 @@ def messages(history: list, limit_chars: int | None = None) -> list:
             a = str(turn.get("answer", "")).strip()
             if len(a) > 8000:
                 a = a[:8000] + " …"
-        if total + len(q) + len(a) > limit_chars and pairs:
-            break
+        if not condensed:
+            a += _sources_note(meta, full=i < 4)
+            if total + len(q) + len(a) > limit_chars and pairs:
+                condensed = True
+        if condensed:  # older turns: the gist only
+            q, a = _short(q, 300), _short(a, 500) + _sources_note(meta, full=False)[:400]
+            if total + len(q) + len(a) > limit_chars + extra:
+                break
+            a = "(condensed) " + a
         pairs.append((q, a or "(no answer)"))
         total += len(q) + len(a)
     msgs = []
@@ -191,6 +215,12 @@ def messages(history: list, limit_chars: int | None = None) -> list:
     for q, a in reversed(pairs):
         msgs += [{"role": "user", "content": q}, {"role": "assistant", "content": a}]
     return msgs
+
+
+def transcript(history: list, limit_chars: int | None = None) -> str:
+    """The same conversation memory as messages(), as plain text for single-prompt engines."""
+    return "\n\n".join(("User: " if m["role"] == "user" else "ORACLE: ") + m["content"]
+                       for m in messages(history, limit_chars))
 
 
 def find_target(history: list, reply_to: Optional[int] = None) -> Optional[dict]:

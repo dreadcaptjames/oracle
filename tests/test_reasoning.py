@@ -163,3 +163,24 @@ def _write(d):
     p = d / "notes.txt"
     p.write_text("The code word is PELICAN.")
     return p
+
+
+def test_memory_keeps_sources_and_condenses(monkeypatch):
+    from oracle import conversation as conv
+    src = [{"n": 1, "title": "Page A", "url": "https://a.example", "excerpt": "Alpha fact."}]
+    hist = [{"question": "old q", "answer": "x" * 5000, "meta": {}} for _ in range(10)]
+    hist += [{"question": "web q", "answer": "web answer [1]", "meta": {"sources": src}}]
+    m = conv.messages(hist, limit_chars=12000)
+    text = "\n".join(x["content"] for x in m)
+    assert "Alpha fact." in text and "(condensed)" in text
+    assert "User: web q" in conv.transcript(hist, 12000)
+
+
+def test_thinking_setting(tmp_path, monkeypatch):
+    from oracle import devices
+    from oracle.solvers import llm
+    monkeypatch.setattr(devices, "_path", lambda: tmp_path / "devices.json")
+    monkeypatch.delenv("ORACLE_THINKING", raising=False)
+    assert llm.thinking_mode() == "prompt"
+    devices.set_thinking("native")
+    assert llm.thinking_mode() == "native" and devices.info()["thinking"] == "native"

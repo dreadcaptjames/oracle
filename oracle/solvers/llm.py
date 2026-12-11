@@ -71,8 +71,16 @@ NATIVE_NOTE = ("\n(Your own built-in thinking is switched on: think privately as
 
 def thinking_mode() -> str:
     """'prompt' (default): ORACLE asks for <think>...</think> in the reply and the model's own thinking is off.
-    'native': the model's built-in thinking (Ollama "think": true) is used instead. Set ORACLE_THINKING=native."""
-    return "native" if os.environ.get("ORACLE_THINKING", "").strip().lower() == "native" else "prompt"
+    'native': the model's built-in thinking (Ollama "think": true) is used instead. Chosen in Settings;
+    ORACLE_THINKING=native|prompt overrides it."""
+    env = os.environ.get("ORACLE_THINKING", "").strip().lower()
+    if env in ("native", "prompt"):
+        return env
+    try:  # Settings → Processing → Thinking
+        from .. import devices
+        return devices.thinking()
+    except Exception:
+        return "prompt"
 
 
 def _native_system(system: str) -> str:
@@ -431,5 +439,7 @@ class LocalLLMSolver(Solver):
         label = {"opinion": "A judgment formed from the sources.", "howto": "Instructions built from the sources."}.get(kind)
         return Answer(reply, f"{self.name}:{self.model}+web", conf, [x for x in (label, note) if x], format="markdown",
                       meta={"kind": "sourced" if cited else "likely", "final": final, "web_kind": kind,
-                            "sources": [{"n": x["n"], "title": x["title"], "url": x["url"]} for x in sources],
+                            "sources": [{"n": x["n"], "title": x["title"], "url": x["url"],  # the excerpt is kept for follow-ups
+                                         "excerpt": re.sub(r"\s+", " ", str(x.get("text") or x.get("snippet") or ""))[:1200]}
+                                        for x in sources],
                             "cited": cited})
