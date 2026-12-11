@@ -319,16 +319,24 @@ def total_ram_gb() -> float:
 def recommended_model() -> str:
     """Largest sensible default for this machine's memory."""
     ram = total_ram_gb()
-    if ram >= 30:
-        return "qwen2.5:14b"
     if ram >= 12:
-        return "llama3.1:8b"
-    return "llama3.2:3b"
+        return "qwen3.5:9b"
+    return "qwen3.5:4b"
+
+
+# If this computer's Ollama is too old for a current model, fall back to the previous generation.
+LEGACY = {"qwen3.5:27b": "qwen2.5:32b", "qwen3.5:9b": "llama3.1:8b", "qwen3.5:4b": "llama3.2:3b",
+          "qwen3.5:2b": "qwen2.5:3b"}
+_FALLBACK = {}
+
+
+def effective(model):
+    return _FALLBACK.get(model, model)
 
 
 def recommended_vision_model() -> str:
     """Model that can look at pictures, sized to this machine's memory."""
-    return "qwen2.5vl:7b" if total_ram_gb() >= 12 else "qwen2.5vl:3b"
+    return effective("qwen3.5:9b" if total_ram_gb() >= 12 else "qwen3.5:4b")
 
 
 def recommended_code_model() -> str:
@@ -380,7 +388,7 @@ def pull_model(name: str, progress=None):
 # ------------------------------------------------------------------------ overall
 
 def status(model: str | None = None) -> dict:
-    model = model or recommended_model()
+    model = effective(model or recommended_model())
     up = running()
     return {"enabled": enabled(), "installed": bool(find_ollama()) or up, "running": up,
             "model": model, "model_ready": up and has_model(model)}
@@ -400,10 +408,21 @@ def ensure_llm(model: str | None = None, progress=None) -> bool:
                 if not start_ollama(binary, progress):
                     _say(progress, "the reasoning runtime did not start")
                     return False
+            model = effective(model)
             if not has_model(model):
                 if not enabled():
                     return False
-                pull_model(model, progress)
+                try:
+                    pull_model(model, progress)
+                except Exception as e:
+                    if model not in LEGACY:
+                        raise
+                    old = LEGACY[model]
+                    _say(progress, f"couldn't get {model} ({e}); using {old} instead. Updating Ollama brings the newer model")
+                    _FALLBACK[model] = old
+                    model = old
+                    if not has_model(model):
+                        pull_model(model, progress)
             _say(progress, f"{model} is ready")
             return True
         except Exception as e:

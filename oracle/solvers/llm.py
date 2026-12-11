@@ -95,7 +95,8 @@ class LocalLLMSolver(Solver):
 
     def trained_context(self, model=None) -> int:
         """The longest context the model was trained for (from Ollama), or a safe default."""
-        m = model or self.model
+        from ..setup import effective
+        m = effective(model or self.model)
         key = ("trained", m)
         if key not in _ctx_cache:
             n = 0
@@ -131,14 +132,15 @@ class LocalLLMSolver(Solver):
     def _gen(self, prompt, temperature, on_token=None, system=SYSTEM, model=None, images=None, max_tokens=None):
         import datetime
         system = f"Today's date is {datetime.date.today():%A, %d %B %Y}.\n" + system
-        m = model or self.model
+        from ..setup import effective
+        m = effective(model or self.model)
         top = self.max_context(m)
         if images:  # every picture goes in at a size the model can hold whole, and its tokens are counted
             from ..attachments import vision_image, vision_tokens
             images = [str(vision_image(p)) for p in images]
         extra = sum(vision_tokens(p) for p in images or [])
         prompt = fit_prompt(prompt, top - (max_tokens or REPLY_ROOM) - tokens(system) - extra)
-        payload = {"model": m, "system": system, "prompt": prompt,
+        payload = {"model": m, "system": system, "prompt": prompt, "think": False,  # ORACLE asks for <think> itself
                    "stream": on_token is not None,
                    "options": {"temperature": temperature,
                                "num_ctx": self.num_ctx(tokens(system) + tokens(prompt) + extra, m, max_tokens)}}
@@ -171,7 +173,8 @@ class LocalLLMSolver(Solver):
     def chat(self, messages, system=CHAT_SYSTEM, temperature=0.2, on_token=None, model=None, max_tokens=None):
         """One reply to a list of {'role', 'content'} messages (Ollama /api/chat), streamed to on_token."""
         import datetime
-        m = model or self.model
+        from ..setup import effective
+        m = effective(model or self.model)
         sysmsg = {"role": "system", "content": f"Today's date is {datetime.date.today():%A, %d %B %Y}.\n" + system}
         msgs = [dict(x) for x in messages]
         budget = self.max_context(m) - (max_tokens or REPLY_ROOM) - tokens(sysmsg["content"]) - 8 * len(msgs)
@@ -180,7 +183,7 @@ class LocalLLMSolver(Solver):
         if msgs and sum(tokens(x.get("content", "")) for x in msgs) > budget:
             msgs[-1]["content"] = fit_prompt(msgs[-1].get("content", ""), budget)
         used = tokens(sysmsg["content"]) + sum(tokens(x.get("content", "")) + 8 for x in msgs)
-        payload = {"model": m, "stream": on_token is not None, "messages": [sysmsg] + msgs,
+        payload = {"model": m, "stream": on_token is not None, "messages": [sysmsg] + msgs, "think": False,
                    "options": {"temperature": temperature, "num_ctx": self.num_ctx(used, m, max_tokens)}}
         if _on_cpu():
             payload["options"]["num_gpu"] = 0  # Settings → Processing: run the language model on the processor

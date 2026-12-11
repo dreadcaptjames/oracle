@@ -92,6 +92,6 @@ def test_deep_model_needs_a_big_card(monkeypatch):
     monkeypatch.delenv("ORACLE_DEEP_MODEL", raising=False)
     monkeypatch.setattr(setup, "total_ram_gb", lambda: 32)
     monkeypatch.setattr(ig, "gpu", lambda: {"vendor": "amd", "vram_mb": 24560})
-    assert effort.deep_model("qwen2.5:14b") == "qwen2.5:32b"
+    assert effort.deep_model("qwen2.5:14b") == "qwen3.5:27b"
     monkeypatch.setattr(ig, "gpu", lambda: {"vendor": "nvidia", "vram_mb": 8192})
     assert effort.deep_model("qwen2.5:14b") == "qwen2.5:14b"

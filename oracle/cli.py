@@ -272,7 +272,7 @@ def main(argv=None):
     p.add_argument("--no-web", action="store_true", help="never search the web")
     p.add_argument("-a", "--attach", action="append", default=[], metavar="FILE",
                    help="attach a photo, video or document (repeatable)")
-    p.add_argument("-m", "--model", help="Ollama model (default $ORACLE_MODEL or llama3.1)")
+    p.add_argument("-m", "--model", help="Ollama model (default $ORACLE_MODEL or one sized to this computer)")
     p.add_argument("-n", "--samples", type=int, default=3, help="(unused; see --effort)")
     p.add_argument("-e", "--effort", choices=["instant", "think", "deep"], default="think",
                    help="instant: quick answer · think: step by step (default) · deep: all in")

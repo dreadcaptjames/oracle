@@ -74,7 +74,7 @@ def test_disabled_never_downloads(monkeypatch, tmp_path):
 
 
 def test_recommended_model_scales_with_memory(monkeypatch):
-    for ram, want in ((8, "llama3.2:3b"), (16, "llama3.1:8b"), (64, "qwen2.5:14b")):
+    for ram, want in ((8, "qwen3.5:4b"), (16, "qwen3.5:9b"), (64, "qwen3.5:9b")):
         monkeypatch.setattr(setup, "total_ram_gb", lambda r=ram: r)
         assert setup.recommended_model() == want
 

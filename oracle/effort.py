@@ -40,7 +40,7 @@ def get(name: str | None) -> dict:
 def instant_model() -> str:
     """Small and fast: answers in a second or two even on modest graphics cards."""
     import os
-    return os.environ.get("ORACLE_INSTANT_MODEL") or "qwen2.5:3b"
+    return os.environ.get("ORACLE_INSTANT_MODEL") or "qwen3.5:2b"
 
 
 def deep_model(base: str) -> str:
@@ -56,5 +56,5 @@ def deep_model(base: str) -> str:
         g = {}
     vram = g.get("vram_mb") or 0
     if vram >= 20000 or (g.get("vendor") == "apple" and setup.total_ram_gb() >= 48) or setup.total_ram_gb() >= 60:
-        return "qwen2.5:32b"  # ~20 GB: a 24 GB card such as the Radeon 7900 XTX runs it fully on the GPU
+        return "qwen3.5:27b"  # ~17 GB: a 24 GB card such as the Radeon 7900 XTX runs it fully on the GPU
     return base
