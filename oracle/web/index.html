@@ -1134,15 +1134,15 @@ const COMMANDS=[
 ['Build','game',uiIcon('play'),'HTML5 game or 3D project','force','a snake game with neon graphics'],
 ['Build','code',uiIcon('code'),'Write and test code','force','a python function that merges sorted lists'],
  ['Reason','oracle','Ω','ALL methods: frame, attack several ways, cross-examine, verify','force','is it cheaper to rent or buy in Seattle over 10 years?'],
-['Reason','cot',uiIcon('link'),'Chain-of-Thought: step-by-step reasoning','force','a bat and ball cost $1.10…'],
+['Reason','cot',uiIcon('link'),'Chain-of-Thought: now the same as Think (step-by-step reasoning)','effort','','hidden'],
 ['Reason','sc',uiIcon('check'),'Self-Consistency: several chains, majority vote','force','how many r’s are in “strawberry”?'],
 ['Reason','tot',uiIcon('branch'),'Tree of Thoughts: branch, score, expand the best','force','solve the 24 game with 4 7 8 8'],
 ['Reason','got',uiIcon('branch'),'Graph of Thoughts: merge independent solutions','force','plan a 3-day Kyoto itinerary'],
 ['Reason','react',uiIcon('settings'),'ReAct: reason + act (web, calculator, code)','force','how many days until the next leap day?'],
 ['Reason','pal',uiIcon('code'),'Program-Aided (PAL/PoT): write and run code','force','compound interest on $5k at 4.5% for 7 years'],
 ['Reason','l2m',uiIcon('list'),'Least-to-Most: sub-problems, easiest first','force','how to budget a kitchen remodel'],
-['Reason','plan',uiIcon('list'),'Plan-and-Solve: plan first, then execute','force','schedule 5 meetings with constraints…'],
-['Reason','stepback',uiIcon('reply'),'Step-Back: general principle first','force','why does ice float?'],
+['Reason','plan',uiIcon('list'),'Plan-and-Solve: plan first, then execute','force','schedule 5 meetings with constraints…','hidden'],
+['Reason','stepback',uiIcon('reply'),'Step-Back: general principle first','force','why does ice float?','hidden'],
 ['Reason','selfask',uiIcon('help'),'Self-Ask: follow-up questions with search','force','who was president when the Space Needle opened?'],
 ['Reason','refine',uiIcon('reload'),'Self-Refine: draft, critique, revise','force','a cover letter for a junior dev role'],
 ['Reason','cove',uiIcon('check'),'Chain-of-Verification: check each claim','force','list 5 facts about the Mariana Trench'],
@@ -1170,7 +1170,8 @@ function slashOpen(){return !$('#slash').hidden}
 function slashClose(){$('#slash').hidden=true;slashList=[]}
 function renderSlash(){const m=q.value.match(/^\/([\w-]*)$/);if(!m){slashClose();return}
  const f=m[1].toLowerCase();
- slashList=COMMANDS.filter(c=>!f||c[1].startsWith(f)).concat(f?COMMANDS.filter(c=>!c[1].startsWith(f)&&(c[1].includes(f)||c[3].toLowerCase().includes(f))):[]);
+ const shown=COMMANDS.filter(c=>c[6]!=='hidden');  /* hidden ones still work when typed in full */
+ slashList=shown.filter(c=>!f||c[1].startsWith(f)).concat(f?shown.filter(c=>!c[1].startsWith(f)&&(c[1].includes(f)||c[3].toLowerCase().includes(f))):[]);
  slashSel=Math.min(slashSel,Math.max(0,slashList.length-1));
  const box=$('#slash');box.hidden=false;
  if(!slashList.length){box.innerHTML=`<div class="empty">No command “/${esc(f)}”. Press Esc, or keep typing to ask normally.</div>`;return}
@@ -1184,7 +1185,7 @@ function pickSlash(i){const c=slashList[i];if(!c)return;slashClose();
  $('#hint').textContent='⟡ /'+c[1]+': '+c[3]}
 function runAction(name,rest){if(name==='new')$('#newTop').click();else if(name==='attach')$('#attach').click();
  else if(name==='settings')$('#openSettings').click();else if(name==='help')slashHelp();else if(name==='musicstudio')openMStudio(rest);else if(name==='videostudio')openNewVStudio(rest)}
-function slashHelp(){const by={};COMMANDS.forEach(c=>(by[c[0]]=by[c[0]]||[]).push(c));
+function slashHelp(){const by={};COMMANDS.filter(c=>c[6]!=='hidden').forEach(c=>(by[c[0]]=by[c[0]]||[]).push(c));
  const text=Object.entries(by).map(([g,cs])=>`### ${g}\n`+cs.map(c=>`- **/${c[1]}** — ${c[3]}${c[5]?` (e.g. \`/${c[1]} ${c[5]}\`)`:''}`).join('\n')).join('\n\n');
  document.body.classList.add('asked');const d=newCard('/help');feed.append(d);
  fill(d,{question:'/help',answer:'Type **/** in the question box to see these. Pick one (or keep typing to filter), then write what you want.\n\n'+text,
@@ -2523,7 +2524,7 @@ async function ask(text,opts){opts=opts||{};
  let question=(text??q.value).trim();const sending=text==null?readyAtts():(opts.atts||[]);
  const sl=parseSlash(question);let force=opts.force||null;
  if(sl){if(sl.kind==='action'){q.value='';grow();setGo();runAction(sl.cmd,sl.rest);return}
-  if(sl.kind==='effort')opts.effort={instant:'instant',think:'think',allin:'deep'}[sl.cmd];else force=sl.cmd;
+  if(sl.kind==='effort')opts.effort={instant:'instant',think:'think',cot:'think',allin:'deep'}[sl.cmd];else force=sl.cmd;
   if(!sl.rest&&!sending.length&&sl.cmd!=='animate'&&sl.cmd!=='studio'&&sl.cmd!=='edit'){toast(`Write what you want after /${sl.cmd}`);return}}
  if(sl&&sl.cmd==='edit'&&!uploading()){const imgs=sending.filter(a=>a.kind==='image');let ref=null,src=null;
   if(imgs.length===1){ref=imgs[0].id;src=imgs[0].url}

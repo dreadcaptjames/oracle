@@ -121,3 +121,18 @@ def test_methods_come_through_ask():
     a = o.ask("what is 6*7?", force="cot")
     assert a.solver == "reason:cot" and "42" in a.answer
     assert "Write the question" in o.ask("", force="tot").answer
+
+
+def test_native_thinking_mode(monkeypatch):
+    from oracle.solvers import llm
+    monkeypatch.delenv("ORACLE_THINKING", raising=False)
+    assert llm.thinking_mode() == "prompt"
+    monkeypatch.setenv("ORACLE_THINKING", "native")
+    assert llm.thinking_mode() == "native"
+    s = llm._native_system(llm.CHAT_SYSTEM)
+    assert "<think>" not in s.replace("do not write <think> tags", "") and "FINAL ANSWER" in s
+
+
+def test_thinkbench_questions_have_answers():
+    from oracle import thinkbench
+    assert len(thinkbench.QUESTIONS) >= 10 and all(ok for _, ok in thinkbench.QUESTIONS)

@@ -65,6 +65,23 @@ def memory_cap() -> int:
         return 32768
 
 
+NATIVE_NOTE = ("\n(Your own built-in thinking is switched on: think privately as you normally do, and do not write "
+               "<think> tags yourself; your reply is what follows the thinking.)")
+
+
+def thinking_mode() -> str:
+    """'prompt' (default): ORACLE asks for <think>...</think> in the reply and the model's own thinking is off.
+    'native': the model's built-in thinking (Ollama "think": true) is used instead. Set ORACLE_THINKING=native."""
+    return "native" if os.environ.get("ORACLE_THINKING", "").strip().lower() == "native" else "prompt"
+
+
+def _native_system(system: str) -> str:
+    """The same instructions without asking for <think> tags (the model thinks on its own)."""
+    s = re.sub(r"First think the problem through step by step inside <think> and </think> \(([^)]*)\)\. Then, after "
+               r"</think>, write", r"Think the problem through carefully (\1). Write", system)
+    return s + NATIVE_NOTE
+
+
 def _on_cpu() -> bool:
     try:
         from .. import devices
@@ -183,7 +200,10 @@ class LocalLLMSolver(Solver):
         if msgs and sum(tokens(x.get("content", "")) for x in msgs) > budget:
             msgs[-1]["content"] = fit_prompt(msgs[-1].get("content", ""), budget)
         used = tokens(sysmsg["content"]) + sum(tokens(x.get("content", "")) + 8 for x in msgs)
-        payload = {"model": m, "stream": on_token is not None, "messages": [sysmsg] + msgs, "think": False,
+        native = thinking_mode() == "native" and "<think>" in system  # only where ORACLE would ask for thinking
+        if native:
+            sysmsg["content"] = f"Today's date is {datetime.date.today():%A, %d %B %Y}.\n" + _native_system(system)
+        payload = {"model": m, "stream": on_token is not None, "messages": [sysmsg] + msgs, "think": native,
                    "options": {"temperature": temperature, "num_ctx": self.num_ctx(used, m, max_tokens)}}
         if _on_cpu():
             payload["options"]["num_gpu"] = 0  # Settings → Processing: run the language model on the processor
@@ -193,19 +213,30 @@ class LocalLLMSolver(Solver):
                                      {"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=600) as r:
             if on_token is None:
-                return json.loads(r.read())["message"]["content"]
-            parts = []
+                msg = json.loads(r.read())["message"]
+                th = (msg.get("thinking") or "").strip()
+                return (f"<think>{th}</think>\n" if th else "") + msg.get("content", "")
+            parts, thinking = [], None  # the model's own thinking is passed on inside <think> tags
             for line in r:
                 if not line.strip():
                     continue
                 chunk = json.loads(line)
-                tok = (chunk.get("message") or {}).get("content", "")
+                msg = chunk.get("message") or {}
+                th, tok = msg.get("thinking", ""), msg.get("content", "")
                 from .. import jobs
                 jobs.check()
+                if th:
+                    if thinking is None:
+                        thinking = True; parts.append("<think>"); on_token("<think>")
+                    parts.append(th); on_token(th)
                 if tok:
+                    if thinking:
+                        thinking = False; parts.append("</think>\n"); on_token("</think>\n")
                     parts.append(tok); on_token(tok)
                 if chunk.get("done"):
                     break
+            if thinking:
+                parts.append("</think>\n"); on_token("</think>\n")
             return "".join(parts)
 
     @staticmethod
