@@ -195,13 +195,13 @@ def test_adult_switch_and_minor_guard(tmp_path, monkeypatch):
     with pytest.raises(adult.Refused):
         adult.check("naked teen")  # refused whatever the switch says
     adult.check("a child flying a kite")
-    assert "petite" not in adult.negative("blurry")
+    assert "loli" not in adult.negative("blurry")
     adult.set_enabled(True)
     assert adult.enabled() and devices.info()["adult"]
     with pytest.raises(adult.Refused):
         adult.check("a child flying a kite")
     adult.check("a nude adult woman on a beach")
-    assert "petite" in adult.negative("blurry") and adult.negative("").startswith("child")
+    assert "loli" in adult.negative("blurry") and "young" not in adult.negative("") and adult.negative("").startswith("child")
 
 
 def test_adult_auto_model(tmp_path, monkeypatch):

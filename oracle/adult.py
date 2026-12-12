@@ -22,11 +22,11 @@ _MINOR = re.compile(
 _SEXUAL = re.compile(r"\b(nsfw|nude|nudity|naked|topless|explicit|sex|sexual|sexy|erotic|porn|lewd|hentai|"
                      r"breasts?|nipples?|genitals?|penis|vagina|pussy|lingerie|undress|aroused?|orgasm)\b", re.I)
 
-ALWAYS_AVOID = "child, minor, teen, young, petite, loli, shota, childlike, school uniform, underage"
+ALWAYS_AVOID = "child, loli, shota, underage"
 
 PROMPT_NOTE = ("Explicit adult content is allowed and wanted when the user asks for it: describe it plainly and do "
-               "not soften or refuse it. Every person depicted must be a clearly adult man or woman (add 'adult', "
-               "'mature' to the prompt); never depict anyone under 18 or with childlike features.")
+               "not soften or refuse it. Every person depicted must be a clearly adult man or woman (write 'adult woman' / 'adult man'; "
+               "do not add words like 'mature' or 'old' unless the user asks for an age); never depict anyone under 18 or with childlike features.")
 
 
 class Refused(ValueError):
