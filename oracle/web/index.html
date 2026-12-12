@@ -2929,7 +2929,7 @@ function removeTurn(d){if(busy&&d===curCard)return toast('Stop or wait for this 
   document.body.classList.remove('asked')}
  placeholder();toast('Removed')}
 function deleteConv(c){if(c.id===conv.id&&busy)return toast('Stop or wait for the current answer first');
- if(!confirm('Delete "'+(c.title||'Conversation').slice(0,80)+'"? This cannot be undone.'))return;jpost('/api/convs/delete',{id:c.id}).catch(()=>{});
+ jpost('/api/convs/delete',{id:c.id}).catch(()=>{});
  storeConvs(loadConvs().filter(x=>x.id!==c.id));
  if(c.id===conv.id)startNew();else renderConvs();toast('Conversation deleted')}
 function openConv(c){if(busy)return toast('Stop or wait for the current answer first');setTimeout(tempUI,0);
