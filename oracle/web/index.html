@@ -850,7 +850,7 @@ body.code #q::placeholder{color:var(--accent2)}
  const name=g=>{const l=g.querySelector('.lbl,label');return g.querySelector('#reset')?'':(l?l.textContent.replace(/\s*\d+%$/,'').replace(/ +\S*%$/,'').trim():'')};
  const upd=groups.find(g=>name(g)==='Updates');
  if(upd){const top=document.createElement('div');top.className='group updtop';top.innerHTML='<div class="lbl">ORACLE updates</div>';
-  top.append(upd.querySelector('#updbox'),upd.querySelector('#updprog'));head.after(top);
+  top.append(upd.querySelector('#updbox'),upd.querySelector('#updprog'),upd.querySelector('#updcheck').parentNode);head.after(top);
   upd.querySelector('.lbl').textContent='Update settings'}
  const bar=document.createElement('div');bar.className='stabs';bar.setAttribute('role','tablist');
  (upd?S.querySelector('.updtop'):head).after(bar);
