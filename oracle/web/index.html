@@ -2939,17 +2939,7 @@ apply();renderConvs();refreshStatus();pollSetup();
    page from sliding up, so the question box sits right above the keyboard instead of drifting or zooming. */
 (function(){const vv=window.visualViewport;if(!vv)return;const root=document.documentElement;let raf=0;
  function fit(){raf=0;root.style.setProperty('--vvh',Math.round(vv.height)+'px');
-  if(window.scrollY||document.scrollingElement&&document.scrollingElement.scrollTop)window.scrollTo(0,0);
-  recaret()}
- /* Phones leave the blinking cursor where the box was before the keyboard moved it, until you type. Re-placing the
-    selection after the move makes the browser draw it in the right spot. */
- function recaret(){const el=document.activeElement;if(!el||!el.matches||!el.matches('textarea,input')||el.type==='checkbox'||el.type==='radio')return;
-  /* Safari only moves its cursor when the selection really changes, and it merges changes made in the same frame:
-     so add a character and move the cursor in one frame, then put everything back in the next. */
-  const fix=()=>{try{if(document.activeElement!==el||el.dataset.recaret)return;const a=el.selectionStart,b=el.selectionEnd,v=el.value;if(a==null)return;
-   el.dataset.recaret='1';el.value=v+' ';el.setSelectionRange(v.length+1,v.length+1);
-   requestAnimationFrame(()=>requestAnimationFrame(()=>{try{if(el.value===v+' ')el.value=v;el.setSelectionRange(a,b)}catch(e){}delete el.dataset.recaret}))}catch(e){delete el.dataset.recaret}};
-  requestAnimationFrame(fix);setTimeout(fix,300);setTimeout(fix,700)}
+  if(window.scrollY||document.scrollingElement&&document.scrollingElement.scrollTop)window.scrollTo(0,0)}
  /* The real cause: Safari scrolls the whole page to show the box, we scroll it back, and its cursor stays where the
     box would have been. Focusing the box ourselves with preventScroll stops that first scroll. */
  const IOS=/iP(hone|ad|od)/.test(navigator.platform)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
