@@ -544,6 +544,11 @@ aside.on{transform:none}
 /* nothing inside Settings may be wider than the panel: wrap rows, shrink inputs, break long paths */
 #settings *{max-width:100%;min-width:0}
 #settings .group{overflow-wrap:anywhere}
+#settings .stabs{display:flex;gap:.25rem;flex-wrap:wrap;margin:.2rem 0 .8rem;position:sticky;top:-1px;z-index:2;background:var(--bg2);padding:.4rem 0;border-bottom:1px solid var(--line)}
+#settings .stabs button{flex:1 1 auto;padding:.45rem .6rem;border-radius:var(--r,8px);border:1px solid transparent;background:none;color:var(--dim);font:600 .82rem var(--sans);cursor:pointer}
+#settings .stabs button[aria-selected=true]{color:var(--ink,inherit);border-color:var(--line);background:var(--bg)}
+#settings .group[data-tab]:not(.on){display:none}
+#settings .updtop{margin-bottom:.4rem}
 #settings input:not([type=checkbox]):not([type=radio]),#settings select,#settings textarea{max-width:100%;min-width:0}
 #settings code{word-break:break-all}
 #settings .size button{white-space:nowrap;flex-shrink:0;min-width:2.4rem}
@@ -831,6 +836,28 @@ body.code #q::placeholder{color:var(--accent2)}
     <p class="hint">Thumbnails and posters pick fonts to match the topic: free look-alikes for games (Assassin's Creed, No Man's Sky, Helldivers 2…), from a catalogue of about 150 fonts, downloaded when first used. Fonts you add here, or that are installed on this computer, can be used by name; if you own a game's real logo font, add it and ORACLE uses it for that game.</p></div>
   <div class="group"><button class="btn" id="reset">Reset appearance</button></div>
 </section>
+<script>
+/* Settings: ORACLE's update status and button first, then the rest in tabs. */
+(function(){const S=document.getElementById('settings');if(!S)return;
+ const TABS=[['look','Look',['Theme','Accent colour','Background','Wallpaper','Glass','Corners','Text size','Reading width','Reading font','Spacing','Motion','']],
+  ['answers','Answers',['Answers appear','Web search','Library & memory']],
+  ['create','Create',['Pictures & videos','Image models','Video models','Taste engine','Fonts']],
+  ['system','System',['Processing','Storage','Remote access','Connections','Update settings']]];
+ const head=S.querySelector('.panel-head'),groups=[...S.querySelectorAll(':scope>.group')];
+ const name=g=>{const l=g.querySelector('.lbl,label');return g.querySelector('#reset')?'':(l?l.textContent.replace(/\s*\d+%$/,'').replace(/ +\S*%$/,'').trim():'')};
+ const upd=groups.find(g=>name(g)==='Updates');
+ if(upd){const top=document.createElement('div');top.className='group updtop';top.innerHTML='<div class="lbl">ORACLE updates</div>';
+  top.append(upd.querySelector('#updbox'),upd.querySelector('#updprog'));head.after(top);
+  upd.querySelector('.lbl').textContent='Update settings'}
+ const bar=document.createElement('div');bar.className='stabs';bar.setAttribute('role','tablist');
+ (upd?S.querySelector('.updtop'):head).after(bar);
+ for(const g of groups){const n=name(g),t=(TABS.find(t=>t[2].includes(n))||TABS[0])[0];g.dataset.tab=t}
+ function show(t){localStorage.setItem('oracle.stab',t);bar.querySelectorAll('button').forEach(b=>b.setAttribute('aria-selected',b.dataset.t===t));
+  groups.forEach(g=>g.classList.toggle('on',g.dataset.tab===t))}
+ bar.innerHTML=TABS.map(([k,l])=>`<button type="button" role="tab" data-t="${k}">${l}</button>`).join('');
+ bar.onclick=e=>{const b=e.target.closest('button[data-t]');if(b)show(b.dataset.t)};
+ show(TABS.some(t=>t[0]===localStorage.getItem('oracle.stab'))?localStorage.getItem('oracle.stab'):'look')})();
+</script>
 
 <div class="app">
  <section id="codepane" aria-label="Code workspace">
