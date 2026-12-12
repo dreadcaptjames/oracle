@@ -84,6 +84,10 @@ def model_id() -> str | None:
         if saved in models:
             return saved
         d = imagemodels.models_dir()
+        installed = {k: e for k, e in models.items() if (d / e["file"]).exists()}
+        for mid, e in installed.items():  # the one Settings downloads comes first
+            if "257749" in e.get("source", "") or re.search(r"pony ?diffusion ?v?6", e.get("name", "") + e.get("file", ""), re.I):
+                return mid
         for mid, e in models.items():
             if _ADULT_NAME.search(" ".join((e.get("name", ""), e.get("file", ""), e.get("source", "")))) \
                     and (d / e["file"]).exists():
@@ -98,3 +102,26 @@ def pick(question: str) -> str | None:
     if not enabled() or not _SEXUAL.search(question or ""):
         return None
     return model_id()
+
+
+def choices() -> list[dict]:
+    """Installed models the user can pick for adult pictures."""
+    try:
+        from . import imagemodels
+        d = imagemodels.models_dir()
+        return [{"id": k, "name": e.get("name", k)} for k, e in imagemodels._load()["models"].items()
+                if (d / e["file"]).exists()]
+    except Exception:
+        return []
+
+
+def set_model(mid: str) -> None:
+    """Pin the adult model ('' = automatic)."""
+    p = _path()
+    try:
+        d = json.loads(p.read_text())
+    except Exception:
+        d = {}
+    d["adult_model"] = mid or None
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(d))

@@ -385,6 +385,9 @@ def make_handler(oracle, remote=False, lock=None):
                     body = json.loads(self.rfile.read(min(n, 10_000)) or b"{}")
                     if "context" in body:
                         devices.set_context(int(body["context"]))
+                    elif "adult_model_id" in body:
+                        from . import adult
+                        adult.set_model(str(body["adult_model_id"] or ""))
                     elif "adult" in body:
                         from . import adult
                         adult.set_enabled(bool(body["adult"]))

@@ -117,4 +117,14 @@ def info() -> dict:
             "contexts": list(CONTEXTS), "thinking": thinking(),
             "adult": __import__("oracle.adult", fromlist=["x"]).enabled(),
             "adult_model": {"url": __import__("oracle.adult", fromlist=["x"]).MODEL_URL,
-                            "name": __import__("oracle.adult", fromlist=["x"]).MODEL_NAME}}
+                            "name": __import__("oracle.adult", fromlist=["x"]).MODEL_NAME},
+            "adult_model_id": __import__("oracle.adult", fromlist=["x"]).model_id(),
+            "adult_pinned": _adult_pinned(),
+            "adult_choices": __import__("oracle.adult", fromlist=["x"]).choices()}
+
+
+def _adult_pinned() -> str:
+    try:
+        return json.loads(_path().read_text()).get("adult_model") or ""
+    except Exception:
+        return ""

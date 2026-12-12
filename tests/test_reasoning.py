@@ -215,3 +215,21 @@ def test_adult_auto_model(tmp_path, monkeypatch):
     adult.set_enabled(True)
     assert adult.pick("a nude adult woman") == "pony"
     assert adult.pick("a mountain at sunset") is None
+
+
+def test_adult_model_prefers_pony_v6_and_pin(tmp_path, monkeypatch):
+    from oracle import adult, devices, imagemodels
+    monkeypatch.setattr(devices, "_path", lambda: tmp_path / "devices.json")
+    monkeypatch.setattr(imagemodels, "models_dir", lambda: tmp_path)
+    for f in ("autismmixPony.safetensors", "ponyDiffusionV6XL.safetensors", "real.safetensors"):
+        (tmp_path / f).write_bytes(b"x")
+    reg = {"models": {"amix": {"name": "AutismMix Pony", "file": "autismmixPony.safetensors", "source": ""},
+                      "pv6": {"name": "Pony Diffusion V6 XL", "file": "ponyDiffusionV6XL.safetensors",
+                              "source": "https://civitai.com/models/257749"},
+                      "real": {"name": "Realistic", "file": "real.safetensors", "source": ""}}}
+    monkeypatch.setattr(imagemodels, "_load", lambda: reg)
+    assert adult.model_id() == "pv6"
+    adult.set_model("real")
+    assert adult.model_id() == "real" and len(adult.choices()) == 3
+    adult.set_model("")
+    assert adult.model_id() == "pv6"
