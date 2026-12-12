@@ -378,9 +378,9 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 @keyframes shine{to{background-position:-200% 0}}
 .prompt-line{font:.82rem/1.5 var(--sans);color:var(--dim);margin-top:.4rem}
 .prompt-line b{color:var(--ink);font-weight:600}
-.lightbox{position:fixed;inset:0;z-index:1000;background:#000;display:grid;place-items:center;padding:1.5rem;touch-action:none;overscroll-behavior:contain;overflow:hidden;user-select:none;-webkit-user-select:none}
-.lightbox img{max-width:100%;max-height:100%;border-radius:.5rem;box-shadow:0 1rem 4rem #000;transform-origin:0 0;will-change:transform;touch-action:none;-webkit-user-drag:none;cursor:zoom-in}
-.lightbox.zoomed img{cursor:grab;border-radius:0}
+.lightbox{position:fixed;inset:0;z-index:1000;background:#000;display:block;touch-action:none;overscroll-behavior:contain;overflow:hidden;user-select:none;-webkit-user-select:none}
+.lightbox img{position:absolute;left:0;top:0;max-width:none;max-height:none;opacity:0;border-radius:.5rem;box-shadow:0 1rem 4rem #000;transform-origin:0 0;will-change:transform;touch-action:none;-webkit-user-drag:none;cursor:zoom-in}
+.lightbox.ready img{opacity:1}.lightbox.zoomed img{cursor:grab;border-radius:0}
 .lightbox .lb-close{position:absolute;top:calc(.75rem + env(safe-area-inset-top));right:calc(.75rem + env(safe-area-inset-right));z-index:1;width:2.75rem;height:2.75rem;border-radius:50%;border:0;background:rgba(255,255,255,.16);color:#fff;font-size:1.5rem;line-height:1;cursor:pointer}
 
 /* conversations */
@@ -1558,21 +1558,23 @@ async function designFlow(d,r,setStatus){
 /* =========================================================== image engine */
 const imgUrl=f=>'/api/image/file/'+encodeURIComponent(f);
 function lightbox(src){
- // Full-screen viewer with its own pinch / pan / double-tap / wheel zoom, so the page (and its header and
- // composer) never zooms behind it.
+ // Full-screen viewer, laid out entirely in JS (no CSS centring that iOS can throw off): the picture opens
+ // fitted and centred; pinch, wheel or double-tap zooms (double-tap goes to full resolution); drag moves it.
  const o=document.createElement('div');o.className='lightbox';
- o.innerHTML=`<button class="lb-close" aria-label="Close">×</button><img src="${src}" alt="">`;
- const im=o.querySelector('img');let s=1,x=0,y=0;const pts=new Map();let start=null,moved=false,lastTap=0;
- const apply=()=>{im.style.transform=`translate(${x}px,${y}px) scale(${s})`;o.classList.toggle('zoomed',s>1.01)};
- const base=()=>{const t=im.style.transform;im.style.transform='none';const r=im.getBoundingClientRect();im.style.transform=t;
-  return{l:r.left,t:r.top,w:r.width,h:r.height}};  // the picture's own box, unzoomed
- const clamp=()=>{if(s<=1){s=1;x=0;y=0;return}const b=base(),W=innerWidth,H=innerHeight;
-  const sw=b.w*s,sh=b.h*s;
-  const fit=(pos,size,view,off)=>size<=view?(view-size)/2-off:Math.min(-off,Math.max(view-size-off,pos));
-  x=fit(x,sw,W,b.l);y=fit(y,sh,H,b.t)};
- const zoomAt=(ns,cx,cy)=>{ns=Math.max(1,Math.min(8,ns));const b=base();
-  const px=(cx-b.l-x)/s,py=(cy-b.t-y)/s;s=ns;x=cx-b.l-px*s;y=cy-b.t-py*s;clamp();apply()};
- const close=()=>{o.remove();removeEventListener('keydown',k,true)},k=e=>{if(e.key==='Escape'){e.stopPropagation();close()}};
+ o.innerHTML=`<button class="lb-close" aria-label="Close">×</button><img src="${src}" alt="" draggable="false">`;
+ const im=o.querySelector('img');let s=1,x=0,y=0,fit=1,nw=1,nh=1;const pts=new Map();let start=null,moved=false,lastTap=0;
+ const view=()=>{const v=window.visualViewport;return{W:v?v.width:innerWidth,H:v?v.height:innerHeight}};
+ const apply=()=>{im.style.transform=`translate(${x}px,${y}px) scale(${s})`;o.classList.toggle('zoomed',s>fit*1.01)};
+ const clamp=()=>{const{W,H}=view();s=Math.max(fit,Math.min(Math.max(fit*8,2),s));const sw=nw*s,sh=nh*s;
+  x=sw<=W?(W-sw)/2:Math.min(0,Math.max(W-sw,x));y=sh<=H?(H-sh)/2:Math.min(0,Math.max(H-sh,y))};
+ const reset=()=>{const{W,H}=view();fit=Math.min(1,(W-24)/nw,(H-24)/nh);s=fit;clamp();apply()};
+ const zoomAt=(ns,cx,cy)=>{const px=(cx-x)/s,py=(cy-y)/s;s=ns;x=cx-px*s;y=cy-py*s;clamp();apply()};
+ const ready=()=>{nw=im.naturalWidth||1;nh=im.naturalHeight||1;im.style.width=nw+'px';im.style.height=nh+'px';reset();o.classList.add('ready')};
+ if(im.complete&&im.naturalWidth)requestAnimationFrame(ready);else im.onload=ready;
+ const onResize=()=>{const was=s<=fit*1.01;const{W,H}=view();fit=Math.min(1,(W-24)/nw,(H-24)/nh);if(was)s=fit;clamp();apply()};
+ addEventListener('resize',onResize);window.visualViewport?.addEventListener('resize',onResize);
+ const close=()=>{o.remove();removeEventListener('keydown',k,true);removeEventListener('resize',onResize);window.visualViewport?.removeEventListener('resize',onResize)},
+  k=e=>{if(e.key==='Escape'){e.stopPropagation();close()}};
  o.querySelector('.lb-close').onclick=e=>{e.stopPropagation();close()};
  o.addEventListener('pointerdown',e=>{if(e.target.closest('.lb-close'))return;o.setPointerCapture?.(e.pointerId);pts.set(e.pointerId,{x:e.clientX,y:e.clientY});
   moved=false;const a=[...pts.values()];
@@ -1583,16 +1585,18 @@ function lightbox(src){
   if(a.length===2&&start&&start.d){const d=Math.hypot(a[0].x-a[1].x,a[0].y-a[1].y),cx=(a[0].x+a[1].x)/2,cy=(a[0].y+a[1].y)/2;
    x=start.x;y=start.y;s=start.s;zoomAt(start.s*d/start.d,start.cx,start.cy);x+=cx-start.cx;y+=cy-start.cy;clamp();apply();moved=true}
   else if(a.length===1&&start&&start.px!=null){const dx=e.clientX-start.px,dy=e.clientY-start.py;
-   if(Math.abs(dx)+Math.abs(dy)>6)moved=true;if(s>1){x=start.x+dx;y=start.y+dy;clamp();apply()}}});
+   if(Math.abs(dx)+Math.abs(dy)>6)moved=true;x=start.x+dx;y=start.y+dy;clamp();apply()}});
  const up=e=>{if(!pts.has(e.pointerId))return;pts.delete(e.pointerId);
   if(pts.size===1){const p=[...pts.values()][0];start={px:p.x,py:p.y,x,y};moved=true;return}
   if(pts.size)return;start=null;if(moved)return;
   const now=Date.now();
-  if(now-lastTap<320){lastTap=0;clearTimeout(o._t);zoomAt(s>1.01?1:2.5,e.clientX,e.clientY);return}
+  if(now-lastTap<320){lastTap=0;clearTimeout(o._t);zoomAt(s>fit*1.01?fit:Math.max(1,fit*2.5),e.clientX,e.clientY);return}
   lastTap=now;const onImg=e.target===im;
-  o._t=setTimeout(()=>{if(s<=1.01&&!onImg)close()},330)};  // a single tap outside the picture closes it
+  o._t=setTimeout(()=>{if(s<=fit*1.01&&!onImg)close()},330)};  // a single tap outside the picture closes it
  o.addEventListener('pointerup',up);o.addEventListener('pointercancel',up);
- o.addEventListener('wheel',e=>{e.preventDefault();zoomAt(s*Math.exp(-e.deltaY*0.002),e.clientX,e.clientY)},{passive:false});
+ o.addEventListener('wheel',e=>{e.preventDefault();
+  if(e.ctrlKey||!o.classList.contains('zoomed'))zoomAt(s*Math.exp(-e.deltaY*(e.ctrlKey?0.01:0.002)),e.clientX,e.clientY);
+  else{x-=e.deltaX;y-=e.deltaY;clamp();apply()}},{passive:false});  // zoomed: the wheel / trackpad scrolls around
  ['gesturestart','gesturechange','gestureend'].forEach(t=>o.addEventListener(t,e=>e.preventDefault()));  // Safari page zoom
  o.addEventListener('touchmove',e=>e.preventDefault(),{passive:false});
  addEventListener('keydown',k,true);document.body.append(o)}
