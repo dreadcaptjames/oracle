@@ -292,7 +292,10 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .creative .meta2{color:var(--dim);font-size:.76rem}.creative .score{font-size:.72rem;color:var(--dim)}
 .sto-bar{height:.55rem;border-radius:1rem;background:var(--code-bg);overflow:hidden;border:1px solid var(--line);margin:.25rem 0 .1rem}
 .sto-bar i{display:block;height:100%;background:linear-gradient(90deg,var(--accent2),var(--accent))}.sto-bar.low i{background:#e5484d}
-#devbox .mrow{display:flex;flex-wrap:wrap;align-items:center;gap:.3rem .6rem}#devbox .nm{flex:1 1 9rem;min-width:0;white-space:normal}#devbox .seg{flex:0 0 auto;margin-left:auto}#devbox .seg button{padding:.25rem .6rem;font-size:.75rem;white-space:nowrap}
+#devbox{gap:0}#devbox .mrow{display:flex;flex-direction:column;align-items:stretch;gap:.45rem;padding:.75rem 0;border-top:1px solid var(--line)}
+#devbox .mrow:first-of-type{border-top:none}#settings #devbox .mrow .nm{flex:none;min-width:0;white-space:normal;font-weight:600}#devbox .mnote{font-weight:400;margin-top:.2rem;line-height:1.4}
+#settings #devbox .mrow .seg{display:flex;flex:none;width:100%;margin:0}#devbox .seg button{flex:1 1 0;padding:.5rem .7rem;font-size:.8rem;white-space:nowrap;text-align:center}
+#devbox .seg button+button{border-left:1px solid var(--line)}
 #stobox .mrow .sz{color:var(--dim);font:.75rem var(--sans);white-space:nowrap}
 .remqr{display:grid;grid-template-columns:repeat(auto-fill,minmax(9.5rem,1fr));gap:.6rem;margin:.5rem 0}
 .remqr figure{margin:0;padding:.5rem;border:1px solid var(--line);border-radius:.7rem;text-align:center;font:.75rem var(--sans);color:var(--dim)}
