@@ -202,3 +202,16 @@ def test_adult_switch_and_minor_guard(tmp_path, monkeypatch):
         adult.check("a child flying a kite")
     adult.check("a nude adult woman on a beach")
     assert "petite" in adult.negative("blurry") and adult.negative("").startswith("child")
+
+
+def test_adult_auto_model(tmp_path, monkeypatch):
+    from oracle import adult, devices, imagemodels
+    monkeypatch.setattr(devices, "_path", lambda: tmp_path / "devices.json")
+    monkeypatch.setattr(imagemodels, "models_dir", lambda: tmp_path)
+    (tmp_path / "ponyDiffusionV6XL.safetensors").write_bytes(b"x")
+    monkeypatch.setattr(imagemodels, "_load", lambda: {"models": {"pony": {
+        "id": "pony", "name": "Pony Diffusion V6 XL", "file": "ponyDiffusionV6XL.safetensors", "source": ""}}})
+    assert adult.pick("a nude adult woman") is None  # switch off
+    adult.set_enabled(True)
+    assert adult.pick("a nude adult woman") == "pony"
+    assert adult.pick("a mountain at sunset") is None

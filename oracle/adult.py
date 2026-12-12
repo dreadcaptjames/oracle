@@ -70,3 +70,31 @@ def negative(neg: str) -> str:
     if not enabled():
         return neg or ""
     return ", ".join(x for x in (neg, ALWAYS_AVOID) if x)
+
+
+_ADULT_NAME = re.compile(r"pony|nsfw|uncensor|lustify|xxx|porn|hentai", re.I)
+
+
+def model_id() -> str | None:
+    """The installed model to switch to for explicit requests, if any."""
+    try:
+        from . import imagemodels
+        saved = json.loads(_path().read_text()).get("adult_model") if _path().exists() else None
+        models = imagemodels._load()["models"]
+        if saved in models:
+            return saved
+        d = imagemodels.models_dir()
+        for mid, e in models.items():
+            if _ADULT_NAME.search(" ".join((e.get("name", ""), e.get("file", ""), e.get("source", "")))) \
+                    and (d / e["file"]).exists():
+                return mid
+    except Exception:
+        pass
+    return None
+
+
+def pick(question: str) -> str | None:
+    """Model id to use automatically: only with the switch on and an explicit request."""
+    if not enabled() or not _SEXUAL.search(question or ""):
+        return None
+    return model_id()

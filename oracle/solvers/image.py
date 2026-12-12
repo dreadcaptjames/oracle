@@ -112,6 +112,12 @@ class ImageSolver:
         from .. import imagemodels
         say = on_status or (lambda m: None)
         base = dict(base or {})
+        if not model_id and not base.get("model_id"):
+            from .. import adult
+            auto = adult.pick(question)
+            if auto:
+                model_id = auto
+                say(f"using {imagemodels.get(auto)['name']} for adult content")
         m = imagemodels.get(model_id or base.get("model_id"))
         preset = imagemodels.PRESETS[m["preset"]]
         style = None
