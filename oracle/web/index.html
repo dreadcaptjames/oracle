@@ -2923,7 +2923,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#convMenu').hid
 $('#cmRename').onclick=()=>{closeConvMenu();if(conv.turns.length&&!loadConvs().some(x=>x.id===conv.id))persistConv();renameConv(conv)};
 $('#cmDelete').onclick=()=>{closeConvMenu();if(!loadConvs().some(x=>x.id===conv.id))return startNew();deleteConv(conv)};
 function removeTurn(d){if(busy&&d===curCard)return toast('Stop or wait for this answer first');
- if(!confirm('Remove this question and its answer from the conversation?'))return;
+
  const i=conv.turns.indexOf(d._r);if(i>=0)conv.turns.splice(i,1);d.remove();
  const f=feed.querySelector('.card');if(f)f.classList.remove('followup');
  if(conv.turns.length)persistConv();
