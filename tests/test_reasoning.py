@@ -184,3 +184,21 @@ def test_thinking_setting(tmp_path, monkeypatch):
     assert llm.thinking_mode() == "prompt"
     devices.set_thinking("native")
     assert llm.thinking_mode() == "native" and devices.info()["thinking"] == "native"
+
+
+def test_adult_switch_and_minor_guard(tmp_path, monkeypatch):
+    from oracle import adult, devices
+    monkeypatch.setattr(devices, "_path", lambda: tmp_path / "devices.json")
+    assert adult.enabled() is False and devices.info()["adult"] is False
+    adult.check("a nude adult woman on a beach")  # off: not painted explicitly anyway, but not refused
+    import pytest
+    with pytest.raises(adult.Refused):
+        adult.check("naked teen")  # refused whatever the switch says
+    adult.check("a child flying a kite")
+    assert "petite" not in adult.negative("blurry")
+    adult.set_enabled(True)
+    assert adult.enabled() and devices.info()["adult"]
+    with pytest.raises(adult.Refused):
+        adult.check("a child flying a kite")
+    adult.check("a nude adult woman on a beach")
+    assert "petite" in adult.negative("blurry") and adult.negative("").startswith("child")

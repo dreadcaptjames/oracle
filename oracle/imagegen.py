@@ -351,7 +351,9 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
              mask: str | None = None) -> dict:
     """Paint one image with the chosen model and settings (unset ones come from the model's preset).
     loras: [{"id": ..., "weight": 0.8}]. Returns {path, seed, seconds, settings}."""
-    from . import imagemodels
+    from . import imagemodels, adult
+    adult.check(prompt)
+    negative = adult.negative(negative)
     m = imagemodels.get(model_id)
     preset = imagemodels.PRESETS[m["preset"]]
     binary = ensure_runtime(progress)

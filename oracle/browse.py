@@ -115,7 +115,8 @@ def _get_json(url: str, timeout: int = 20):
 
 def civitai(query: str, kind: str | None = None) -> list:
     """Civitai models: [{title, url, stats, about}]. kind: Checkpoint, LORA, TextualInversion… (None: any)."""
-    p = {"query": query, "limit": 20, "sort": "Highest Rated", "nsfw": "false"}
+    p = {"query": query, "limit": 20, "sort": "Highest Rated",
+         "nsfw": "true" if __import__("oracle.adult", fromlist=["x"]).enabled() else "false"}
     if kind:
         p["types"] = kind
     try:

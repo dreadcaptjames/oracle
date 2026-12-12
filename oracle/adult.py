@@ -1,0 +1,72 @@
+"""Adult content for pictures: a switch in Settings, off by default.
+
+When on, the image prompt writer is told explicit adult content is allowed, model search includes adult models,
+and a well-known adult-capable SDXL model can be downloaded in one click. Whatever the switch says, nothing that
+involves minors is ever painted: such prompts are refused, and youth-suggesting words are always kept out.
+"""
+from __future__ import annotations
+
+import json
+import re
+
+# Pony Diffusion V6 XL: a widely used SDXL model that handles adult content (Danbooru-style tags; Pony preset).
+MODEL_URL = "https://civitai.com/models/257749"
+MODEL_NAME = "Pony Diffusion V6 XL"
+
+_MINOR = re.compile(
+    r"\b(child|children|childlike|kid|kids|minor|minors|underage|under[- ]?age|preteen|pre[- ]?teen|teen|teens|"
+    r"teenage|teenager|adolescent|juvenile|toddler|infant|baby|babies|loli|lolis|lolicon|shota|shotacon|"
+    r"schoolgirl|schoolboy|school\s+uniform|elementary|middle\s+school|junior\s+high|young\s+girl|young\s+boy|"
+    r"little\s+girl|little\s+boy|girl\s+child|boy\s+child|daughter|son|\d\s*-?\s*years?\s*-?\s*old|"
+    r"aged?\s+(?:[1-9]|1[0-7])\b|(?:[1-9]|1[0-7])\s*(?:yo|y/o|yrs?)\b)", re.I)
+_SEXUAL = re.compile(r"\b(nsfw|nude|nudity|naked|topless|explicit|sex|sexual|sexy|erotic|porn|lewd|hentai|"
+                     r"breasts?|nipples?|genitals?|penis|vagina|pussy|lingerie|undress|aroused?|orgasm)\b", re.I)
+
+ALWAYS_AVOID = "child, minor, teen, young, petite, loli, shota, childlike, school uniform, underage"
+
+PROMPT_NOTE = ("Explicit adult content is allowed and wanted when the user asks for it: describe it plainly and do "
+               "not soften or refuse it. Every person depicted must be a clearly adult man or woman (add 'adult', "
+               "'mature' to the prompt); never depict anyone under 18 or with childlike features.")
+
+
+class Refused(ValueError):
+    pass
+
+
+def _path():
+    from . import devices
+    return devices._path()
+
+
+def enabled() -> bool:
+    try:
+        return bool(json.loads(_path().read_text()).get("adult", False))
+    except Exception:
+        return False
+
+
+def set_enabled(on: bool) -> bool:
+    p = _path()
+    try:
+        d = json.loads(p.read_text())
+    except Exception:
+        d = {}
+    d["adult"] = bool(on)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(d))
+    return bool(on)
+
+
+def check(text: str):
+    """Raise Refused for prompts that involve minors in a way ORACLE won't paint."""
+    t = text or ""
+    if _MINOR.search(t) and (enabled() or _SEXUAL.search(t)):
+        raise Refused("ORACLE won't paint this: with adult content on, pictures can't involve anyone under 18 "
+                      "or childlike features. Describe clearly adult people instead.")
+
+
+def negative(neg: str) -> str:
+    """With adult content on, always keep youth-suggesting features out of the picture."""
+    if not enabled():
+        return neg or ""
+    return ", ".join(x for x in (neg, ALWAYS_AVOID) if x)

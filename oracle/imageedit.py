@@ -159,6 +159,8 @@ def fit(src: Path, w: int, h: int, dest: Path, gray: bool = False) -> Path:
 def edit(image: Path, instruction: str, seed=None, steps=None, guidance=None, progress=None, size=None,
          retry_instruction: str | None = None, quality=None) -> dict:
     """Instruction edit with FLUX.1 Kontext. Returns {path, seed, seconds, settings}."""
+    from . import adult
+    adult.check(instruction)
     binary = imagegen.ensure_runtime(progress)
     helptext = imagegen._supported(binary)
     if not imagegen._flag(helptext, "--ref-image") and not imagegen._flag(helptext, "-r"):
@@ -245,6 +247,8 @@ def compose(images: list, instruction: str, aspect: str = "landscape", seed=None
             progress=None) -> dict:
     """Combine several photos into one new picture with FLUX Kontext, following `instruction`
     (which refers to the photos as the first/left, second, … image)."""
+    from . import adult
+    adult.check(instruction)
     work = imagegen.images_dir() / "work"
     work.mkdir(parents=True, exist_ok=True)
     ref, _ = stitch([Path(p) for p in images], work / f"combine-{time.time_ns()}.png")

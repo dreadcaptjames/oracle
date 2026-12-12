@@ -87,7 +87,11 @@ class ImageSolver:
         if self.llm is None or not self.llm.available():
             return base
         try:
-            raw = self.llm.generate(f"Request: {question}", system=TAGS_SYSTEM if style == "tags" else PROMPT_SYSTEM,
+            from .. import adult
+            system = TAGS_SYSTEM if style == "tags" else PROMPT_SYSTEM
+            if adult.enabled():
+                system += "\n" + adult.PROMPT_NOTE
+            raw = self.llm.generate(f"Request: {question}", system=system,
                                     temperature=0.6)
             m = re.search(r"\{.*\}", raw, re.S)
             data = json.loads(m.group(0)) if m else {}

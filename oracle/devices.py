@@ -114,4 +114,7 @@ def info() -> dict:
     import os
     g = imagegen.gpu()
     return {"choices": load(), "tasks": TASKS, "gpu": g, "cores": os.cpu_count() or 0, "context": context(),
-            "contexts": list(CONTEXTS), "thinking": thinking()}
+            "contexts": list(CONTEXTS), "thinking": thinking(),
+            "adult": __import__("oracle.adult", fromlist=["x"]).enabled(),
+            "adult_model": {"url": __import__("oracle.adult", fromlist=["x"]).MODEL_URL,
+                            "name": __import__("oracle.adult", fromlist=["x"]).MODEL_NAME}}
