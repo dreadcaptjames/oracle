@@ -410,6 +410,7 @@ class Oracle:
         self._context = ""
         self._doc_query = None
         self._history = list(history or [])
+        self._reply = reply_to is not None
         self._asked = question.strip()  # the user's own words (follow-ups are also rewritten for the engines)
         self._image_mode = image_mode  # "plan": stop before painting so the image studio can be shown
         if history and not self._direction:  # a chosen design concept is a fresh design, not an edit
@@ -649,18 +650,19 @@ class Oracle:
         on_status("drawing on this conversation's research")
         return conv.inform(question, hist, self.llm, getattr(self.llm, "model", None))
 
-    def _image(self, question, on_status, init_image=None, base=None):
+    def _image(self, question, on_status, init_image=None, base=None, revise=False):
         question = self._inform(question, on_status)
         from .solvers.image import ImageSolver
         solver = ImageSolver(self.llm)
         if getattr(self, "_image_mode", None) == "plan":
             try:
-                st = solver.plan(question, on_status, init_image=init_image, base=base)
+                st = solver.plan(question, on_status, init_image=init_image, base=base, **({"revise": True} if revise else {}))
             except Exception as e:
                 return Answer(f"I couldn't plan that picture: {e}", "image", 0.0, [], meta={"kind": "unknown"})
             return Answer(st["prompt"], "image:studio", 0.5, ["Waiting for you to adjust the settings and paint."],
                           format="image_plan", meta={"kind": "plan", "settings": st})
-        return solver.solve(question, on_status=on_status, init_image=init_image, base=base)
+        return solver.solve(question, on_status=on_status, init_image=init_image, base=base,
+                            **({"revise": True} if revise else {}))
 
     def _learn_subject(self, question, on_status):
         """"Learn what X looks like": train an add-on for X in the background; paint now too if asked."""
@@ -733,6 +735,10 @@ class Oracle:
             from .solvers.image import wants_edit
             if f.edits and wants_edit(f.standalone):  # "now change the background": edit, don't repaint
                 return self._edit(f.standalone, on_status, str(last))
+            if getattr(self, "_reply", False) and meta.get("prompt"):
+                base = dict(base or {}, prompt=meta["prompt"], negative=meta.get("negative", ""))
+                # a reply to the picture: the next step for that picture, from its own prompt, changed as asked
+                return self._image(self._asked, on_status, init_image=str(last), base=base, revise=True)
             return self._image(f.standalone, on_status, init_image=str(last), base=base)
         if kind == "video":
             return self._video(f.standalone, on_status, base=meta.get("settings"))

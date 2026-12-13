@@ -180,7 +180,22 @@ class ImageSolver:
             pass
         return base
 
-    def plan(self, question, on_status=None, init_image=None, model_id=None, base=None) -> dict:
+    def revise_prompt(self, previous: str, negative: str, change: str, style: str = "prose") -> dict:
+        """The earlier picture's prompt with the user's change worked in; everything else kept."""
+        out = {"prompt": f"{previous}, {plain_prompt(change)}".strip(", "), "negative": negative or "",
+               "shape": "square", "expanded": False}
+        if self.llm is None or not self.llm.available():
+            return out
+        p = self.write_prompt(
+            f"Revise an existing image prompt. Previous prompt: {previous}\nPrevious negative prompt: {negative or '(none)'}"
+            f"\nThe user's change: {change}\nReturn the previous prompt with only this change applied: keep its subject, "
+            "composition, style and wording wherever the change doesn't touch them; add, remove or replace only what the "
+            "change needs. Keep the negative prompt unless the change affects it.", style)
+        if p["expanded"]:
+            out.update(prompt=p["prompt"], negative=p["negative"] or out["negative"], expanded=True)
+        return out
+
+    def plan(self, question, on_status=None, init_image=None, model_id=None, base=None, revise=False) -> dict:
         """Everything needed to paint, without painting: the image studio shows this for editing.
         base: settings from an earlier picture in the conversation (model, sampler, LoRAs… are kept)."""
         from .. import imagemodels
@@ -195,7 +210,11 @@ class ImageSolver:
         m = imagemodels.get(model_id or base.get("model_id"))
         preset = imagemodels.PRESETS[m["preset"]]
         style = None
-        if (question or "").strip():
+        if revise and base.get("prompt") and (question or "").strip():  # a reply to a picture: change its prompt
+            say("changing the picture's prompt")
+            self.refs = []
+            p = self.revise_prompt(base["prompt"], base.get("negative", ""), question, preset["style"])
+        elif (question or "").strip():
             from .. import taste
             style = taste.for_request(question)
             say("writing the image prompt" + (" as tags" if preset["style"] == "tags" else "")
@@ -355,9 +374,9 @@ class ImageSolver:
                 trace.append(f"Upscale skipped: {e}")
         return path, extra
 
-    def solve(self, question, on_status=None, init_image=None, model_id=None, base=None) -> Answer:
+    def solve(self, question, on_status=None, init_image=None, model_id=None, base=None, revise=False) -> Answer:
         try:
-            st = self.plan(question, on_status, init_image, model_id, base)
+            st = self.plan(question, on_status, init_image, model_id, base, revise=revise)
         except Exception as e:
             return Answer(f"I couldn't paint that: {e}", "image", 0.0, [], meta={"kind": "unknown"})
         a = self.paint(st, on_status)

@@ -282,3 +282,20 @@ def test_subject_own_pictures(tmp_path, monkeypatch):
     import pytest
     with pytest.raises(ValueError, match="already"):
         subjects.add_pictures("my-ship", [src2])
+
+
+def test_reply_to_picture_revises_its_prompt():
+    from oracle.solvers.image import ImageSolver
+
+    class FakeLLM:
+        def available(self):
+            return True
+
+        def generate(self, prompt, system="", temperature=0.0):
+            assert "Previous prompt: a red fox in snow" in prompt and "make it night" in prompt
+            return '{"prompt": "a red fox in snow at night, moonlight", "negative": "blurry"}'
+
+    p = ImageSolver(FakeLLM()).revise_prompt("a red fox in snow", "blurry", "make it night")
+    assert p["prompt"] == "a red fox in snow at night, moonlight" and p["expanded"]
+    q = ImageSolver(None).revise_prompt("a red fox in snow", "blurry", "make it night")
+    assert q["prompt"].startswith("a red fox in snow, ") and q["negative"] == "blurry"
