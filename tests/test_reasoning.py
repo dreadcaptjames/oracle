@@ -233,3 +233,10 @@ def test_adult_model_prefers_pony_v6_and_pin(tmp_path, monkeypatch):
     assert adult.model_id() == "real" and len(adult.choices()) == 3
     adult.set_model("")
     assert adult.model_id() == "pv6"
+
+
+def test_image_lookup_trigger():
+    from oracle.solvers.image import wants_lookup
+    assert wants_lookup("look up what a 1967 Shelby GT500 looks like, then draw one racing")
+    assert wants_lookup("research Greek hoplite armour and paint a hoplite in battle")
+    assert not wants_lookup("a cat on a windowsill at sunset")

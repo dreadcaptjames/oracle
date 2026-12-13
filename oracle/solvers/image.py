@@ -20,6 +20,21 @@ _NOT_IMAGE = re.compile(r"\b(function|class|script|python|javascript|code|api|pr
 
 SIZES = {"square": (1024, 1024), "portrait": (832, 1216), "landscape": (1216, 832), "wide": (1344, 768)}
 
+_LOOKUP = re.compile(r"\b(look(?:s|ing)? up|research|search (?:for|up|the web)|find out|google|check (?:online|the web)|"
+                     r"what (?:does |do |did )?.{1,60}? look(?:s)? like)\b", re.I)
+
+
+def wants_lookup(question: str) -> bool:
+    return bool(_LOOKUP.search(question or ""))
+
+
+SUBJECT_SYSTEM = """The user wants a picture and asked you to look up what something looks like first. Reply with ONLY
+the thing to look up, as a short web-search phrase (e.g. "Greek hoplite armor" or "1967 Shelby GT500"). No other words."""
+
+LOOKS_SYSTEM = """From the sources, write concise visual reference notes for drawing the subject: overall silhouette,
+shapes, materials, colours, markings, typical equipment or features, and typical setting. Concrete visual facts only,
+no history or story, under 110 words, as one plain paragraph. If the sources don't describe its look, reply with nothing."""
+
 PROMPT_SYSTEM = """You write prompts for an SDXL image model. Turn the user's request into one vivid, specific prompt:
 subject, setting, composition, lighting, colour palette, medium/style, lens or brushwork where relevant, and quality cues.
 Keep everything the user asked for; invent only tasteful details they didn't specify. Under 70 words.
@@ -81,6 +96,28 @@ class ImageSolver:
     def __init__(self, llm=None):
         self.llm = llm
 
+    def look_up(self, question: str, say) -> str:
+        """For "look up what X looks like, then draw…": search the web and boil the pages down to visual notes."""
+        if not wants_lookup(question) or self.llm is None or not self.llm.available():
+            return ""
+        try:
+            from .. import search
+            if not search.enabled():
+                return ""
+            subject = self.llm.generate(f"Request: {question}", system=SUBJECT_SYSTEM, temperature=0).strip().strip('"')[:120]
+            if not subject:
+                return ""
+            say(f"looking up what {subject} looks like")
+            found = search.research(f"{subject} appearance", on_status=say, n_read=3)
+            if not found["sources"]:
+                return ""
+            say("noting the visual details")
+            notes = self.llm.generate(f"Subject: {subject}\n\nSources:\n{search.context_block(found['sources'])[:9000]}",
+                                      system=LOOKS_SYSTEM, temperature=0.2).strip()
+            return notes[:1200]
+        except Exception:
+            return ""
+
     def write_prompt(self, question: str, style: str = "prose") -> dict:
         """Ask the language model for a detailed prompt (prose or Danbooru tags); fall back to the request itself."""
         base = {"prompt": plain_prompt(question), "negative": "", "shape": "square", "expanded": False}
@@ -126,7 +163,9 @@ class ImageSolver:
             style = taste.for_request(question)
             say("writing the image prompt" + (" as tags" if preset["style"] == "tags" else "")
                 + (f" in your “{style['name']}” style" if style else ""))
-            p = self.write_prompt(question + ("\n\n" + taste.brief(style) if style else ""), preset["style"])
+            looks = self.look_up(question, say)
+            p = self.write_prompt(question + (f"\n\nVisual reference notes from the web (use them for the look):\n{looks}" if looks else "")
+                                  + ("\n\n" + taste.brief(style) if style else ""), preset["style"])
             if style and not p["expanded"]:  # no language model: the request itself plus the style's words
                 p["prompt"] = plain_prompt(question) + ", " + taste.prompt_words(style)
         else:  # an empty studio: the user writes the prompt there
