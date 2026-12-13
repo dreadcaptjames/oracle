@@ -20,7 +20,7 @@ _NOT_IMAGE = re.compile(r"\b(function|class|script|python|javascript|code|api|pr
 
 SIZES = {"square": (1024, 1024), "portrait": (832, 1216), "landscape": (1216, 832), "wide": (1344, 768)}
 
-_LOOKUP = re.compile(r"\b(look(?:s|ing)? up|research|search (?:for|up|the web)|find out|google|check (?:online|the web)|"
+_LOOKUP = re.compile(r"\b(look(?:s|ing)? up|research|learn|study|search (?:for|up|the web)|find out|google|check (?:online|the web)|"
                      r"what (?:does |do |did )?.{1,60}? look(?:s)? like)\b", re.I)
 
 
@@ -125,30 +125,11 @@ class ImageSolver:
             return ""
 
     def _study_pictures(self, subject: str, say, want: int = 4) -> str:
-        """Download a few image-search results and have the vision model describe them; merge into notes."""
-        import tempfile
-        import urllib.request
-        from .. import metasearch
-        try:
-            hits = metasearch.images(subject, n=want * 3)
-        except Exception:
-            return ""
-        tmp = Path(tempfile.mkdtemp(prefix="oracle-ref-"))
-        files = []
-        for h in hits:
-            if len(files) >= want:
-                break
-            try:
-                req = urllib.request.Request(h["img"], headers={"User-Agent": "Mozilla/5.0"})
-                data = urllib.request.urlopen(req, timeout=10).read(8_000_000)
-                if len(data) < 8000 or not (data[:3] == b"\xff\xd8\xff" or data[:8] == b"\x89PNG\r\n\x1a\n"
-                                             or data[8:12] == b"WEBP"):
-                    continue  # tiny thumbnails and non-images are skipped
-                f = tmp / f"ref{len(files) + 1}.{'png' if data[:4] == bytes([0x89, 0x50, 0x4E, 0x47]) else 'webp' if data[8:12] == b'WEBP' else 'jpg'}"
-                f.write_bytes(data)
-                files.append(f)
-            except Exception:
-                continue
+        """Download a few image-search results and have the vision model describe them; merge into notes.
+        The pictures that show the subject are kept in self.refs, so painting can use them directly."""
+        from .. import refpaint
+        tmp = refpaint.refs_dir() / time.strftime("%Y%m%d-%H%M%S")
+        files = refpaint.fetch_pictures(subject, want, tmp)
         if not files:
             return ""
         from .vision import VisionSolver
@@ -161,9 +142,12 @@ class ImageSolver:
                     "looks for an illustrator, in 3-5 sentences: silhouette, shapes, materials, colours, markings, "
                     "gear or features, and setting. Visual facts only.")).strip())
             except Exception:
-                continue
-        import shutil
-        shutil.rmtree(tmp, ignore_errors=True)
+                seen.append("")
+        keep = [f for f, d in zip(files, seen) if d and not d.upper().startswith("NOT")]
+        for f in files:
+            if f not in keep:
+                f.unlink(missing_ok=True)
+        self.refs = [str(f) for f in keep]
         seen = [d for d in seen if d and not d.upper().startswith("NOT")]
         if not seen:
             return ""
@@ -216,6 +200,7 @@ class ImageSolver:
             style = taste.for_request(question)
             say("writing the image prompt" + (" as tags" if preset["style"] == "tags" else "")
                 + (f" in your “{style['name']}” style" if style else ""))
+            self.refs = []
             looks = self.look_up(question, say)
             p = self.write_prompt(question + (f"\n\nVisual reference notes from the web (use them for the look):\n{looks}" if looks else "")
                                   + ("\n\n" + taste.brief(style) if style else ""), preset["style"])
@@ -244,6 +229,12 @@ class ImageSolver:
             strength = 0.4 if re.search(r"\b(subtle|slight|light|gently|a bit|touch up)\b", ql) else \
                 0.8 if re.search(r"\b(completely|totally|dramatic|very different|reimagine)\b", ql) else 0.6
         same_model = base.get("model_id") == m["id"]
+        from .. import subjects
+        learned = subjects.matching(question, m)
+        for sj in learned:
+            say(f"using what I learned about {sj['subject']}")
+            if prompt and sj["trigger"] not in prompt:
+                prompt = f"{sj['trigger']} {sj['subject']}, " + prompt
         style_lora = None
         if style:
             from .. import taste_train
@@ -256,10 +247,15 @@ class ImageSolver:
                 "sampler": base.get("sampler") if same_model else preset["sampler"],
                 "clip_skip": base.get("clip_skip") if same_model else preset["clip_skip"],
                 "seed": None, "batch": (__import__("oracle.taste", fromlist=["x"]).settings()["variants"] if style else 1), "loras": ([x for x in (base.get("loras", []) if same_model else []) if x.get("id") != (style_lora or {}).get("id")]
-                          + ([{k: style_lora[k] for k in ("id", "name", "weight")}] if style_lora else [])),
+                          + ([{k: style_lora[k] for k in ("id", "name", "weight")}] if style_lora else [])
+                          + [{k: sj[k] for k in ("id", "name", "weight")} for sj in learned
+                             if sj["id"] not in [x.get("id") for x in base.get("loras", [])]]),
                 "strength": strength, "init_image": init_image, "expanded": p["expanded"], "question": question,
                 "fix_faces": _defaults()["fix_faces"], "upscale": _defaults()["upscale"], "style_profile": style["name"] if style else "",
-                "style_id": style["id"] if style else ""}
+                "style_id": style["id"] if style else "",
+                "refs": (list(getattr(self, "refs", []) or []) if __import__("oracle.refpaint", fromlist=["x"]).usable(m)
+                         and not init_image else []),
+                "ref_strength": __import__("oracle.refpaint", fromlist=["x"]).DEFAULT_STRENGTH}
 
     def paint(self, st: dict, on_status=None) -> Answer:
         """Paint from (possibly user-edited) studio settings."""
@@ -284,7 +280,25 @@ class ImageSolver:
                 if on_status:
                     on_status(f"image {i + 1} of {batch} · {msg}" if batch > 1 else msg)
             try:
-                img = imagegen.generate(st["prompt"], st["negative"], st["width"], st["height"],
+                img = None
+                if st.get("refs"):
+                    from .. import refpaint
+                    try:
+                        img = refpaint.generate(st["prompt"], st["negative"], st["refs"], st["width"], st["height"],
+                                                seed=(int(seed) + i) if seed not in (None, "", -1) else None,
+                                                model_id=st["model_id"], steps=st["steps"], cfg=st["cfg"],
+                                                strength=st.get("ref_strength", refpaint.DEFAULT_STRENGTH),
+                                                loras=st.get("loras"), progress=say)
+                        if i == 0:
+                            trace.append(f"Painted from {len(st['refs'])} reference picture(s) with IP-Adapter "
+                                         f"(strength {st.get('ref_strength', refpaint.DEFAULT_STRENGTH)}).")
+                    except Exception as e:
+                        if i == 0:
+                            trace.append(f"Couldn't paint from the reference pictures ({str(e)[:200]}); "
+                                         "used the written notes instead.")
+                        st = dict(st, refs=[])
+                if img is None:
+                  img = imagegen.generate(st["prompt"], st["negative"], st["width"], st["height"],
                                         seed=(int(seed) + i) if seed not in (None, "", -1) else None, progress=say,
                                         init_image=st.get("init_image"), strength=st.get("strength", 0.6),
                                         model_id=st["model_id"], steps=st["steps"], cfg=st["cfg"], sampler=st["sampler"],

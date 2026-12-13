@@ -240,3 +240,25 @@ def test_image_lookup_trigger():
     assert wants_lookup("look up what a 1967 Shelby GT500 looks like, then draw one racing")
     assert wants_lookup("research Greek hoplite armour and paint a hoplite in battle")
     assert not wants_lookup("a cat on a windowsill at sunset")
+
+
+def test_learn_subject_request_and_matching(tmp_path, monkeypatch):
+    from oracle import subjects, imagemodels
+    assert subjects.learn_request("learn what a Helldiver from Helldivers 2 looks like") == "Helldiver from Helldivers 2"
+    assert subjects.learn_request("Learn what Helldivers look like, then draw one") == "Helldivers"
+    assert subjects.wants_learn("study the T-800 so you can draw it")
+    assert not subjects.wants_learn("learn python")
+    monkeypatch.setattr(subjects, "root", lambda: tmp_path)
+    monkeypatch.setattr(imagemodels, "loras_dir", lambda: tmp_path)
+    (tmp_path / "subject-x.safetensors").write_bytes(b"x")
+    subjects._save({"id": "helldiver-from-helldivers-2", "name": "Helldiver from Helldivers 2", "status": "done",
+                    "lora": {"id": "L1", "file": "subject-x.safetensors", "trigger": "osjabc", "weight": 0.9}})
+    hit = subjects.matching("paint two helldivers on a battlefield", {"arch": "sdxl"})
+    assert hit and hit[0]["trigger"] == "osjabc"
+    assert subjects.matching("paint a cat", {"arch": "sdxl"}) == []
+    assert subjects.matching("paint a helldiver", {"arch": "flux"}) == []
+
+
+def test_refpaint_only_sdxl():
+    from oracle import refpaint
+    assert refpaint.usable({"arch": "sdxl"}) and not refpaint.usable({"arch": "flux"})

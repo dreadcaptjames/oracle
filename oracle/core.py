@@ -662,6 +662,27 @@ class Oracle:
                           format="image_plan", meta={"kind": "plan", "settings": st})
         return solver.solve(question, on_status=on_status, init_image=init_image, base=base)
 
+    def _learn_subject(self, question, on_status):
+        """"Learn what X looks like": train an add-on for X in the background; paint now too if asked."""
+        from . import subjects
+        from .solvers.image import wants_image
+        name = subjects.learn_request(question)
+        try:
+            subjects.start(name, self.llm)
+            note = (f"I'm learning what {name} looks like: collecting about {subjects.WANT} pictures from the web, then "
+                    f"training a small add-on on them in the background (about 10–30 minutes; progress is in Settings → "
+                    f"Learned subjects). Once it's done, any picture that mentions {name} uses it automatically.")
+        except Exception as e:
+            note = f"I couldn't start learning {name}: {e}"
+        paint_too = wants_image(re.sub(r"(?i)^.*?\b(?:then|and then|after that)\b", "", question)) and \
+            re.search(r"(?i)\b(then|and then|after that)\b", question)
+        if not paint_too:
+            return Answer(note, "subjects", 0.9, [note], meta={"kind": "unknown"})
+        a = self._image(question, on_status)
+        a.reasoning = [note] + list(a.reasoning or [])
+        a.answer = note + "\n\n" + a.answer if a.format == "text" else a.answer
+        return a
+
     def _video(self, question, on_status, init_image=None, base=None):
         question = self._inform(question, on_status)
         from .solvers.video import VideoSolver, mode_of
@@ -779,6 +800,9 @@ class Oracle:
             from .solvers.graphic import GraphicSolver
             return GraphicSolver(self.llm).solve(self._inform(question, on_status), on_status=on_status)
         from .solvers.image import wants_image
+        from .subjects import wants_learn
+        if wants_learn(question) and getattr(self, "images", True):
+            return self._learn_subject(question, on_status)
         if wants_image(question) and getattr(self, "images", True):
             return self._image(question, on_status)
         if self.llm is not None:

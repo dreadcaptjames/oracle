@@ -806,6 +806,7 @@ body.code #q::placeholder{color:var(--accent2)}
   <div class="group"><div class="lbl">Processing</div><div id="devbox" class="imgmodels"><p class="hint">Loading…</p></div>
     <p class="hint">Graphics card is fastest. Choose Processor if your graphics card is old, small or unsupported but your processor is strong: it works, just slower (a picture takes minutes instead of seconds; music and video much longer).</p></div>
   <div class="group"><div class="lbl">Taste engine</div><div id="tastebox"><p class="hint">Loading…</p></div></div>
+  <div class="group"><div class="lbl">Learned subjects</div><div id="subjbox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Library &amp; memory</div><div id="libbox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Storage</div><div id="stobox" class="imgmodels"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Remote access</div><div id="rembox"><p class="hint">Loading…</p></div></div>
@@ -846,7 +847,7 @@ body.code #q::placeholder{color:var(--accent2)}
 (function(){const S=document.getElementById('settings');if(!S)return;
  const TABS=[['look','Look',['Theme','Accent colour','Background','Wallpaper','Glass','Corners','Text size','Reading width','Reading font','Spacing','Motion','']],
   ['answers','Answers',['Answers appear','Web search','Library & memory']],
-  ['create','Create',['Pictures & videos','Image models','Video models','Taste engine','Fonts']],
+  ['create','Create',['Pictures & videos','Image models','Video models','Taste engine','Learned subjects','Fonts']],
   ['system','System',['Processing','Storage','Remote access','Connections','Update settings']]];
  const head=S.querySelector('.panel-head'),groups=[...S.querySelectorAll(':scope>.group')];
  const name=g=>{const l=g.querySelector('.lbl,label');return g.querySelector('#reset')?'':(l?l.textContent.replace(/\s*\d+%$/,'').replace(/ +\S*%$/,'').trim():'')};
@@ -2134,7 +2135,23 @@ function tasteButtons(d,r,slot){const m=r.meta;if(!(m.style||TASTEON))return;
     if(o){r.meta.votes[im.file]=nv;toast(nv>0?'👍 Learned: more like this':nv<0?'👎 Learned: less like this':'Rating cleared')}}
    if(o){if(typeof updateHist==='function')updateHist();fillImage(d,r)}})})}
 let TASTE=null,tastePoll=null;
-async function loadTaste(){try{TASTE=await fetch('/api/taste').then(x=>x.json())}catch(e){TASTE=null}renderTaste()}
+let subjPoll=null;
+async function loadSubjects(){const box=$('#subjbox');if(!box)return;let d;try{d=await fetch('/api/subjects').then(x=>x.json())}catch(e){return}
+ const L=d.subjects||[];clearTimeout(subjPoll);
+ let h=`<p class="hint" style="margin:0 0 .4rem">Ask “learn what a Helldiver looks like” and ORACLE collects pictures from the web and trains a small add-on on them. Pictures that mention the subject then use it automatically.</p>`;
+ h+=L.length?L.map(s=>{const busy=s.status==='collecting'||s.status==='training';
+  const pr=s.status==='training'&&s.total?` (${Math.round(100*(s.step||0)/s.total)}%)`:'';
+  return `<div class="row" style="flex-wrap:wrap;gap:.4rem;align-items:center"><b>${esc(s.name)}</b><span class="hint" style="flex:1;min-width:10rem">${esc(s.status==='failed'?(s.error||s.message||'failed'):(s.message||s.status))}${pr}${s.pictures?` · ${s.pictures} pictures`:''}</span>`+
+  (s.status==='done'?`<label class="hint">strength <input type="range" min="0.3" max="1.3" step="0.1" value="${(s.lora||{}).weight||0.9}" data-w="${esc(s.id)}"></label>`:'')+
+  (busy?'':`<button class="btn" data-forget="${esc(s.id)}">Forget</button>`)+`</div>`}).join(''):'<p class="hint">Nothing learned yet.</p>';
+ h+=`<div class="row" style="gap:.4rem;margin-top:.4rem"><input id="subjname" placeholder="Something to learn, e.g. Helldiver" style="flex:1"><button class="btn" id="subjgo">Learn</button></div>`;
+ box.innerHTML=h;
+ const post=b=>fetch('/api/subjects',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}).then(async r=>{const o=await r.json();if(!r.ok)toast(o.error||'failed');loadSubjects()});
+ box.querySelectorAll('[data-forget]').forEach(b=>b.onclick=()=>post({action:'forget',id:b.dataset.forget}));
+ box.querySelectorAll('[data-w]').forEach(r=>r.onchange=()=>post({action:'weight',id:r.dataset.w,weight:+r.value}));
+ $('#subjgo').onclick=()=>{const n=$('#subjname').value.trim();if(n)post({action:'learn',name:n})};
+ if(L.some(s=>s.status==='collecting'||s.status==='training'))subjPoll=setTimeout(()=>{if($('#subjbox')&&document.activeElement!==$('#subjname'))loadSubjects();else subjPoll=setTimeout(loadSubjects,3000)},4000)}
+async function loadTaste(){loadSubjects();try{TASTE=await fetch('/api/taste').then(x=>x.json())}catch(e){TASTE=null}renderTaste()}
 async function tasteDo(body){try{const o=await jpost('/api/taste',body);TASTE=o;if(o.errors&&o.errors.length)toast(o.errors[0]);renderTaste();return o}catch(e){toast(e.message)}}
 async function uploadOne(f){const r=await fetch('/api/upload',{method:'POST',headers:{'X-Filename':encodeURIComponent(f.name)},body:f});
  const o=await r.json().catch(()=>({}));if(!r.ok||!o.id)throw new Error(o.error||('could not upload '+f.name));return o.id}

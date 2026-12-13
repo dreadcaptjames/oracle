@@ -170,6 +170,9 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/taste":
                 from . import taste
                 return self._send(200, json.dumps(taste.status()).encode(), "application/json")
+            if self.path == "/api/subjects":
+                from . import subjects
+                return self._send(200, json.dumps({"subjects": subjects.listing()}).encode(), "application/json")
             if self.path.startswith("/api/taste/img/"):  # /api/taste/img/<profile>/<file>
                 from . import taste
                 parts = self.path.split("?")[0].split("/")
@@ -376,6 +379,24 @@ def make_handler(oracle, remote=False, lock=None):
                 return self._library_api()
             if self.path == "/api/taste":
                 return self._taste_api()
+            if self.path == "/api/subjects":
+                from . import subjects
+                if not self._same_origin():
+                    return self._send(403, b'{"error":"refused"}', "application/json")
+                try:
+                    body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
+                    act = body.get("action")
+                    if act == "learn":
+                        subjects.start(str(body.get("name", ""))[:60], oracle.llm)
+                    elif act == "forget":
+                        subjects.forget(subjects.slug(str(body.get("id", ""))))
+                    elif act == "weight":
+                        subjects.set_weight(subjects.slug(str(body.get("id", ""))), float(body.get("weight", 0.9)))
+                    else:
+                        raise ValueError("unknown action")
+                except ValueError as e:
+                    return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                return self._send(200, json.dumps({"subjects": subjects.listing()}).encode(), "application/json")
             if self.path == "/api/devices":
                 from . import devices
                 if not self._same_origin():
