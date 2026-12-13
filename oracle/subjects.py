@@ -77,7 +77,8 @@ def listing() -> list:
     for d in sorted(root().iterdir()) if root().exists() else []:
         s = load(d.name)
         if s:
-            if s.get("status") in ("collecting", "training") and not (_threads.get(s["id"]) and _threads[s["id"]].is_alive()):
+            s["files"] = [f.name for f in pictures(s["id"])]
+            if s.get("status") in ("collecting", "training") and not busy(s["id"]):
                 s["status"], s["message"] = "failed", "Interrupted (ORACLE was closed). Ask to learn it again."
             out.append(s)
     return out
@@ -105,61 +106,137 @@ def matching(question: str, model: dict) -> list:
     return hits
 
 
-def start(name: str, llm=None) -> dict:
-    """Begin learning a subject in the background; returns its record."""
-    from . import search, taste, taste_train
-    if not search.enabled():
-        raise ValueError("learning a subject needs the built-in web search (Settings → Search)")
+IMG_EXT = (".jpg", ".jpeg", ".png", ".webp")
+
+
+def pictures(sid: str) -> list:
+    d = root() / slug(sid) / "pictures"
+    return sorted(f for f in d.iterdir() if f.suffix.lower() in IMG_EXT) if d.exists() else []
+
+
+def picture_path(sid: str, name: str) -> Path | None:
+    f = root() / slug(sid) / "pictures" / Path(name).name
+    return f if f.exists() and f.suffix.lower() in IMG_EXT else None
+
+
+def busy(sid: str) -> bool:
+    return bool(_threads.get(sid) and _threads[sid].is_alive())
+
+
+def add_pictures(name_or_id: str, files: list) -> dict:
+    """Add the user's own pictures to a subject (creating it if new). They're always kept and trained on."""
+    sid = slug(name_or_id)
+    if busy(sid):
+        raise ValueError("wait until it finishes learning, then add pictures and retrain")
+    s = load(sid) or _set(sid, id=sid, name=name_or_id.strip(), status="ready",
+                          message="Add pictures, then press Learn.")
+    d = root() / sid / "pictures"
+    d.mkdir(parents=True, exist_ok=True)
+    n = len(list(d.glob("mine-*")))
+    added = 0
+    for f in files:
+        f = Path(f)
+        ext = f.suffix.lower() if f.suffix.lower() in IMG_EXT else ""
+        if not ext:
+            continue
+        n += 1
+        shutil.copy(f, d / f"mine-{n}{ext}")
+        added += 1
+    if not added:
+        raise ValueError("those weren't JPEG, PNG or WebP pictures")
+    if s.get("status") != "done":
+        _set(sid, status="ready", message=f"{len(pictures(sid))} pictures. Press Learn to train.")
+    else:
+        _set(sid, message=f"{added} picture(s) added. Press Retrain to use them.")
+    return load(sid)
+
+
+def remove_picture(sid: str, name: str):
+    sid = slug(sid)
+    if busy(sid):
+        raise ValueError("wait until it finishes learning")
+    f = picture_path(sid, name)
+    if f:
+        f.unlink()
+        s = load(sid) or {}
+        caps = s.get("captions") or {}
+        caps.pop(f.name, None)
+        _set(sid, captions=caps)
+
+
+def start(name: str, llm=None, web: bool = True) -> dict:
+    """Learn (or retrain) a subject in the background: optionally collect web pictures, then train on all of them
+    (the user's own pictures included)."""
+    from . import search, taste
+    sid = slug(name)
+    old = load(sid)
+    if old:
+        name = old["name"]
+    if web and not search.enabled() and not pictures(sid):
+        raise ValueError("learning from the web needs the built-in web search (Settings → Search); "
+                         "you can add your own pictures instead")
     if taste.hardware()["max"] != "full":
         raise ValueError("this computer's graphics card can't train add-ons")
-    sid = slug(name)
     with _lock:
-        if _threads.get(sid) and _threads[sid].is_alive():
+        if busy(sid):
             raise ValueError(f"already learning {name}")
-        shutil.rmtree(root() / sid, ignore_errors=True)
-        s = _set(sid, id=sid, name=name.strip(), status="collecting", message="looking for pictures", step=0,
+        s = _set(sid, id=sid, name=name.strip(), status="collecting", message="getting ready", step=0,
                  started=time.time(), error="")
-        t = threading.Thread(target=_run, args=(sid, llm), daemon=True, name=f"subject-{sid}")
+        t = threading.Thread(target=_run, args=(sid, llm, web), daemon=True, name=f"subject-{sid}")
         _threads[sid] = t
         t.start()
     return s
 
 
-def _run(sid: str, llm):
-    from . import imagemodels, refpaint, taste_train
+def _run(sid: str, llm, web: bool = True):
+    from . import imagemodels, refpaint, search, taste_train
     say = lambda m: _set(sid, message=str(m)[:200])
     try:
         s = load(sid)
         name, trig = s["name"], trigger_for(sid)
-        pics = refpaint.fetch_pictures(name, WANT, root() / sid / "pictures")
-        captions, keep = [], []
+        d = root() / sid / "pictures"
+        d.mkdir(parents=True, exist_ok=True)
+        mine = [f for f in pictures(sid) if f.name.startswith("mine-")]
+        have_web = [f for f in pictures(sid) if not f.name.startswith("mine-")]
+        if web and search.enabled() and not have_web:
+            say("looking for pictures on the web")
+            tmp = root() / sid / "incoming"
+            shutil.rmtree(tmp, ignore_errors=True)
+            for i, f in enumerate(refpaint.fetch_pictures(name, max(4, WANT - len(mine)), tmp), 1):
+                shutil.move(str(f), str(d / f"web-{i}{f.suffix}"))
+            shutil.rmtree(tmp, ignore_errors=True)
+        caps = dict(s.get("captions") or {})
         vision = None
         if llm is not None:
             from .solvers.vision import VisionSolver
             vision = VisionSolver(llm)
-        for i, f in enumerate(pics, 1):
-            say(f"checking picture {i} of {len(pics)}")
-            desc = ""
-            if vision:
+        keep, captions = [], []
+        allp = pictures(sid)
+        for i, f in enumerate(allp, 1):
+            if f.name not in caps and vision:
+                say(f"checking picture {i} of {len(allp)}")
                 try:
                     desc = vision.describe([{"kind": "image", "path": f, "name": f.name}], say, ask=(
                         f"This should be a picture of: {name}. If it isn't, reply only NOT. Otherwise describe the "
                         "picture in one short sentence (pose, setting, framing)")).strip()
                 except Exception:
                     desc = ""
-                if desc.upper().startswith("NOT"):
-                    f.unlink(missing_ok=True)
+                if desc.upper().startswith("NOT") and not f.name.startswith("mine-"):
+                    f.unlink(missing_ok=True)  # only web pictures are dropped; the user's own are trusted
                     continue
+                caps[f.name] = "" if desc.upper().startswith("NOT") else desc[:160]
             keep.append(f)
-            captions.append(f"{trig} {name}" + (f", {desc[:160]}" if desc else ""))
+            captions.append(f"{trig} {name}" + (f", {caps.get(f.name)}" if caps.get(f.name) else ""))
+        _set(sid, captions=caps, pictures=len(keep))
         if len(keep) < MIN:
-            raise RuntimeError(f"found only {len(keep)} usable pictures of {name} (need {MIN})")
+            raise RuntimeError(f"only {len(keep)} usable pictures of {name} (need {MIN}); add some of your own")
         py = taste_train.ensure_trainer(say)
         base = taste_train.base_model(say)
         g = imagegen.gpu()
         cfg = taste_train.plan({}, len(keep), int(g.get("vram_mb") or 0))
-        cfg["steps"] = max(500, min(1500, 80 * len(keep)))
+        cfg["steps"] = max(500, min(2000, 80 * len(keep)))
         work = root() / sid / "train"
+        shutil.rmtree(work, ignore_errors=True)
         work.mkdir(parents=True, exist_ok=True)
         vae = imagegen.root() / "models" / imagegen.MODEL["vae_file"]
         job = dict(cfg, base=base["path"], vae=str(vae) if vae.exists() else "", images=[str(f) for f in keep],
@@ -168,7 +245,7 @@ def _run(sid: str, llm):
         (work / "job.json").write_text(json.dumps(job))
         (work / "worker.py").write_text(taste_train.WORKER, encoding="utf-8")
         imagegen.free_gpu_memory()
-        _set(sid, status="training", total=cfg["steps"], pictures=len(keep), base=base["name"], message="starting")
+        _set(sid, status="training", total=cfg["steps"], base=base["name"], message="starting")
         code, tail = _spawn(py, work, sid)
         out = work / "style.safetensors"
         if code != 0 or not out.exists():
@@ -178,8 +255,9 @@ def _run(sid: str, llm):
         shutil.copy(out, dest)
         info = imagemodels.register(dest, name=f"Subject: {name}", source="learned subject")
         shutil.rmtree(work, ignore_errors=True)
-        _set(sid, status="done", message=f"Learned. Pictures that mention {name} use it automatically.",
-             finished=time.time(), lora={"id": info["id"], "file": dest.name, "trigger": trig, "weight": 0.9,
+        weight = ((load(sid) or {}).get("lora") or {}).get("weight", 0.9)
+        _set(sid, status="done", message=f"Learned from {len(keep)} pictures. Pictures that mention {name} use it.",
+             finished=time.time(), lora={"id": info["id"], "file": dest.name, "trigger": trig, "weight": weight,
                                          "base": base["name"]})
     except Exception as ex:
         _set(sid, status="failed", error=str(ex)[:500], message="Learning failed.")

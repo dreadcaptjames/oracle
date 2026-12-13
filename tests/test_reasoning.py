@@ -262,3 +262,18 @@ def test_learn_subject_request_and_matching(tmp_path, monkeypatch):
 def test_refpaint_only_sdxl():
     from oracle import refpaint
     assert refpaint.usable({"arch": "sdxl"}) and not refpaint.usable({"arch": "flux"})
+
+
+def test_subject_own_pictures(tmp_path, monkeypatch):
+    from oracle import subjects
+    monkeypatch.setattr(subjects, "root", lambda: tmp_path / "subj")
+    (tmp_path / "subj").mkdir()
+    src = tmp_path / "a.jpg"
+    src.write_bytes(b"\xff\xd8\xff" + b"0" * 9000)
+    (tmp_path / "b.txt").write_text("no")
+    s = subjects.add_pictures("My Ship", [src, src, tmp_path / "b.txt"])
+    assert s["status"] == "ready" and [f.name for f in subjects.pictures("my-ship")] == ["mine-1.jpg", "mine-2.jpg"]
+    assert subjects.listing()[0]["files"] == ["mine-1.jpg", "mine-2.jpg"]
+    assert subjects.picture_path("my-ship", "../../etc/passwd") is None
+    subjects.remove_picture("my-ship", "mine-1.jpg")
+    assert [f.name for f in subjects.pictures("my-ship")] == ["mine-2.jpg"]

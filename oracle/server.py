@@ -170,6 +170,14 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/taste":
                 from . import taste
                 return self._send(200, json.dumps(taste.status()).encode(), "application/json")
+            if self.path.startswith("/api/subjects/img/"):  # /api/subjects/img/<id>/<file>
+                from . import subjects
+                parts = self.path.split("?")[0].split("/")
+                f = subjects.picture_path(parts[4], parts[5]) if len(parts) == 6 else None
+                if not f:
+                    return self._send(404, b"not found", "text/plain")
+                ct = {".png": "image/png", ".webp": "image/webp"}.get(f.suffix.lower(), "image/jpeg")
+                return self._send(200, f.read_bytes(), ct)
             if self.path == "/api/subjects":
                 from . import subjects
                 return self._send(200, json.dumps({"subjects": subjects.listing()}).encode(), "application/json")
@@ -387,7 +395,14 @@ def make_handler(oracle, remote=False, lock=None):
                     body = json.loads(self.rfile.read(int(self.headers.get("Content-Length") or 0)) or b"{}")
                     act = body.get("action")
                     if act == "learn":
-                        subjects.start(str(body.get("name", ""))[:60], oracle.llm)
+                        subjects.start(str(body.get("name") or body.get("id") or "")[:60], oracle.llm,
+                                       web=bool(body.get("web", True)))
+                    elif act == "add":
+                        from . import attachments
+                        files = [attachments.find(str(a)) for a in (body.get("uploads") or [])[:60]]
+                        subjects.add_pictures(str(body.get("id") or body.get("name") or "")[:60], [f for f in files if f])
+                    elif act == "unpic":
+                        subjects.remove_picture(str(body.get("id", "")), str(body.get("file", "")))
                     elif act == "forget":
                         subjects.forget(subjects.slug(str(body.get("id", ""))))
                     elif act == "weight":
