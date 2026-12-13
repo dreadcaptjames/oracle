@@ -669,7 +669,7 @@ class Oracle:
         name = subjects.learn_request(question)
         try:
             subjects.start(name, self.llm)
-            note = (f"I'm learning what {name} looks like: collecting about {subjects.WANT} pictures from the web, then "
+            note = (f"I'm learning what {name} {'look' if name.lower().endswith('s') else 'looks'} like: collecting about {subjects.WANT} pictures from the web, then "
                     f"training a small add-on on them in the background (about 10–30 minutes; progress is in Settings → "
                     f"Learned subjects). Once it's done, any picture that mentions {name} uses it automatically.")
         except Exception as e:
@@ -677,7 +677,7 @@ class Oracle:
         paint_too = wants_image(re.sub(r"(?i)^.*?\b(?:then|and then|after that)\b", "", question)) and \
             re.search(r"(?i)\b(then|and then|after that)\b", question)
         if not paint_too:
-            return Answer(note, "subjects", 0.9, [note], meta={"kind": "unknown"})
+            return Answer(note, "subjects", 0.9, [note], meta={"kind": "learning" if note.startswith("I'm") else "unknown"})
         a = self._image(question, on_status)
         a.reasoning = [note] + list(a.reasoning or [])
         a.answer = note + "\n\n" + a.answer if a.format == "text" else a.answer

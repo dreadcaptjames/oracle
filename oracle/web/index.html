@@ -1064,7 +1064,7 @@ function startBg(){cancelAnimationFrame(raf);raf=requestAnimationFrame(frame)}
 addEventListener('resize',()=>{sizeBg();startBg()});sizeBg();
 
 /* =========================================================== markdown + highlighting */
-const LABEL={plan:"STUDIO",proven:"PROVEN",probable:"DEDUCED",likely:"LIKELY",unknown:"UNKNOWN",
+const LABEL={plan:"STUDIO",proven:"PROVEN",probable:"DEDUCED",likely:"LIKELY",unknown:"UNKNOWN",learning:"LEARNING",
  tested:"TESTED",untested:"UNTESTED",failing:"FAILING TESTS"};
 // --- tiny markdown + code highlighter (no external libraries: everything stays local)
 const KW=new Set(("def class return if elif else for while in not and or is None True False import from as with try except "+
@@ -1104,7 +1104,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('.cp');if(!b)retu
 const TONE={plan:'k-good',proven:'k-good',probable:'k-good',tested:'k-good',checked:'k-good',likely:'k-warn',untested:'k-warn',draft:'k-warn',issues:'k-warn',failing:'k-bad',unknown:'k-bad'};
 Object.assign(LABEL,{stopped:'STOPPED',vision:'SEEN',read:'FROM YOUR FILES',song:'SONG',composed:'COMPOSED',checked:'DESIGN CHECKED',issues:'NEEDS REVIEW',draft:'CHECKING',sourced:'SOURCED',image:'IMAGE',video:'VIDEO'});
 TONE.video='k-good';TONE.stopped='k-warn';TONE.vision='k-warn';TONE.read='k-warn';TONE.song='k-good';TONE.composed='k-good';
-TONE.image='k-good';
+TONE.image='k-good';TONE.learning='k-good';
 TONE.sourced='k-good';
 
 /* =========================================================== playful status lines */
