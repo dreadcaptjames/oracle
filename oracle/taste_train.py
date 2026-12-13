@@ -205,7 +205,7 @@ def _run(pid: str, resume: bool):
             return
         out = work / "style.safetensors"
         if code != 0 or not out.exists():
-            raise RuntimeError("training stopped: " + (" ".join(tail[-3:])[:400] or f"exit code {code}"))
+            raise RuntimeError(stop_reason(code, tail))
         info = install(pid, out, base, trig, cfg)
         import shutil
         shutil.rmtree(work, ignore_errors=True)  # the checkpoint and working copies aren't needed any more
@@ -217,7 +217,8 @@ def _run(pid: str, resume: bool):
 
 def _spawn(py: Path, work: Path, pid: str) -> tuple:
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True",
+               MIOPEN_FIND_MODE=os.environ.get("MIOPEN_FIND_MODE", "FAST"))
     proc = subprocess.Popen([str(py), str(work / "worker.py"), str(work / "job.json")], stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, bufsize=1, env=env, **kw)
     tail = []
@@ -233,6 +234,18 @@ def _spawn(py: Path, work: Path, pid: str) -> tuple:
             tail = (tail + [line])[-8:]
     proc.wait()
     return proc.returncode, tail
+
+
+def stop_reason(code: int, tail: list) -> str:
+    """A readable reason the trainer stopped: its last real error, not library warnings."""
+    lines = [l for l in tail if not re.search(r"Warning|warnings\.warn|^\s*$", l)]
+    if code is not None and (code < 0 or code in (137, 139, 134)):
+        sig = -code if code < 0 else code - 128
+        why = {9: "the system ran out of memory and stopped it", 11: "it crashed inside the graphics driver",
+               6: "it crashed inside the graphics driver"}.get(sig, f"the system stopped it (signal {sig})")
+        return f"training stopped: {why}. Try again with fewer pictures, or close other programs using the graphics card."
+    err = " ".join(lines[-3:])[:400]
+    return "training stopped: " + (err or f"exit code {code}")
 
 
 def install(pid: str, out: Path, base: dict, trig: str, cfg: dict) -> dict:
@@ -327,11 +340,11 @@ pipe.vae.to(dev, dtype=torch.float32); pipe.text_encoder.to(dev); pipe.text_enco
 data = []
 with torch.no_grad():
     for path, cap in zip(job["images"], job["captions"]):
-        im = ImageOps.fit(Image.open(path).convert("RGB"), (R, R), Image.LANCZOS)
+        im = ImageOps.fit(ImageOps.exif_transpose(Image.open(path)).convert("RGB"), (R, R), Image.LANCZOS)
         pe, _, pooled, _ = pipe.encode_prompt(cap, device=dev, num_images_per_prompt=1, do_classifier_free_guidance=False)
         for flip in (False, True):
             x = ImageOps.mirror(im) if flip else im
-            t = torch.from_numpy(__import__("numpy").asarray(x)).float().permute(2, 0, 1)[None] / 127.5 - 1
+            t = torch.from_numpy(__import__("numpy").array(x)).float().permute(2, 0, 1)[None] / 127.5 - 1
             lat = pipe.vae.encode(t.to(dev, torch.float32)).latent_dist.sample() * pipe.vae.config.scaling_factor
             data.append((lat.to("cpu", dtype), pe.to("cpu", dtype), pooled.to("cpu", dtype)))
 pipe.vae.to("cpu"); pipe.text_encoder.to("cpu"); pipe.text_encoder_2.to("cpu")

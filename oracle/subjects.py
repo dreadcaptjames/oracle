@@ -132,18 +132,25 @@ def add_pictures(name_or_id: str, files: list) -> dict:
                           message="Add pictures, then press Learn.")
     d = root() / sid / "pictures"
     d.mkdir(parents=True, exist_ok=True)
-    n = len(list(d.glob("mine-*")))
-    added = 0
+    import hashlib
+    seen = {hashlib.sha1(p.read_bytes()).hexdigest() for p in d.iterdir() if p.is_file()}
+    n = max([int(m.group(1)) for p in d.glob("mine-*") if (m := re.match(r"mine-(\d+)", p.name))] or [0])
+    added = dup = 0
     for f in files:
         f = Path(f)
         ext = f.suffix.lower() if f.suffix.lower() in IMG_EXT else ""
         if not ext:
             continue
+        h = hashlib.sha1(f.read_bytes()).hexdigest()
+        if h in seen:
+            dup += 1
+            continue
+        seen.add(h)
         n += 1
         shutil.copy(f, d / f"mine-{n}{ext}")
         added += 1
     if not added:
-        raise ValueError("those weren't JPEG, PNG or WebP pictures")
+        raise ValueError("those pictures are already there" if dup else "those weren't JPEG, PNG or WebP pictures")
     if s.get("status") != "done":
         _set(sid, status="ready", message=f"{len(pictures(sid))} pictures. Press Learn to train.")
     else:
@@ -211,7 +218,13 @@ def _run(sid: str, llm, web: bool = True):
             from .solvers.vision import VisionSolver
             vision = VisionSolver(llm)
         keep, captions = [], []
-        allp = pictures(sid)
+        import hashlib
+        allp, hashes = [], set()
+        for f in pictures(sid):  # an identical copy adds nothing but over-weights that picture
+            h = hashlib.sha1(f.read_bytes()).hexdigest()
+            if h not in hashes:
+                hashes.add(h)
+                allp.append(f)
         for i, f in enumerate(allp, 1):
             if f.name not in caps and vision:
                 say(f"checking picture {i} of {len(allp)}")
@@ -249,7 +262,7 @@ def _run(sid: str, llm, web: bool = True):
         code, tail = _spawn(py, work, sid)
         out = work / "style.safetensors"
         if code != 0 or not out.exists():
-            raise RuntimeError("training stopped: " + (" ".join(tail[-3:])[:400] or f"exit code {code}"))
+            raise RuntimeError(taste_train.stop_reason(code, tail))
         dest = imagemodels.loras_dir() / f"subject-{sid}.safetensors"
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(out, dest)
@@ -268,7 +281,8 @@ def _spawn(py, work: Path, sid: str) -> tuple:
     import subprocess
     import sys
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
-    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True")
+    env = dict(os.environ, PYTHONIOENCODING="utf-8", PYTORCH_CUDA_ALLOC_CONF="expandable_segments:True",
+               MIOPEN_FIND_MODE=os.environ.get("MIOPEN_FIND_MODE", "FAST"))
     proc = subprocess.Popen([str(py), str(work / "worker.py"), str(work / "job.json")], stdout=subprocess.PIPE,
                             stderr=subprocess.STDOUT, text=True, bufsize=1, env=env, **kw)
     tail = []

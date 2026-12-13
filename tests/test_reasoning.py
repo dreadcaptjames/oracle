@@ -270,10 +270,15 @@ def test_subject_own_pictures(tmp_path, monkeypatch):
     (tmp_path / "subj").mkdir()
     src = tmp_path / "a.jpg"
     src.write_bytes(b"\xff\xd8\xff" + b"0" * 9000)
+    src2 = tmp_path / "c.jpg"
+    src2.write_bytes(b"\xff\xd8\xff" + b"1" * 9000)
     (tmp_path / "b.txt").write_text("no")
-    s = subjects.add_pictures("My Ship", [src, src, tmp_path / "b.txt"])
+    s = subjects.add_pictures("My Ship", [src, src, src2, tmp_path / "b.txt"])  # the repeat is skipped
     assert s["status"] == "ready" and [f.name for f in subjects.pictures("my-ship")] == ["mine-1.jpg", "mine-2.jpg"]
     assert subjects.listing()[0]["files"] == ["mine-1.jpg", "mine-2.jpg"]
     assert subjects.picture_path("my-ship", "../../etc/passwd") is None
     subjects.remove_picture("my-ship", "mine-1.jpg")
     assert [f.name for f in subjects.pictures("my-ship")] == ["mine-2.jpg"]
+    import pytest
+    with pytest.raises(ValueError, match="already"):
+        subjects.add_pictures("my-ship", [src2])
