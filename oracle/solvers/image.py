@@ -35,6 +35,10 @@ LOOKS_SYSTEM = """From the sources, write concise visual reference notes for dra
 shapes, materials, colours, markings, typical equipment or features, and typical setting. Concrete visual facts only,
 no history or story, under 110 words, as one plain paragraph. If the sources don't describe its look, reply with nothing."""
 
+MERGE_SYSTEM = """These are descriptions of several reference pictures of the same subject. Write one set of visual
+reference notes for drawing it: what the pictures agree on (silhouette, shapes, materials, colours, markings, gear,
+setting). Skip details only one picture shows. Under 110 words, one plain paragraph."""
+
 PROMPT_SYSTEM = """You write prompts for an SDXL image model. Turn the user's request into one vivid, specific prompt:
 subject, setting, composition, lighting, colour palette, medium/style, lens or brushwork where relevant, and quality cues.
 Keep everything the user asked for; invent only tasteful details they didn't specify. Under 70 words.
@@ -97,7 +101,7 @@ class ImageSolver:
         self.llm = llm
 
     def look_up(self, question: str, say) -> str:
-        """For "look up what X looks like, then draw…": search the web and boil the pages down to visual notes."""
+        """For "look up what X looks like, then draw…": find pictures of it on the web and study them."""
         if not wants_lookup(question) or self.llm is None or not self.llm.available():
             return ""
         try:
@@ -107,16 +111,65 @@ class ImageSolver:
             subject = self.llm.generate(f"Request: {question}", system=SUBJECT_SYSTEM, temperature=0).strip().strip('"')[:120]
             if not subject:
                 return ""
-            say(f"looking up what {subject} looks like")
+            say(f"looking for pictures of {subject}")
+            notes = self._study_pictures(subject, say)
+            if notes:
+                return notes
+            say("no pictures to study; reading about it instead")  # SearXNG off or no image results
             found = search.research(f"{subject} appearance", on_status=say, n_read=3)
             if not found["sources"]:
                 return ""
-            say("noting the visual details")
-            notes = self.llm.generate(f"Subject: {subject}\n\nSources:\n{search.context_block(found['sources'])[:9000]}",
-                                      system=LOOKS_SYSTEM, temperature=0.2).strip()
-            return notes[:1200]
+            return self.llm.generate(f"Subject: {subject}\n\nSources:\n{search.context_block(found['sources'])[:9000]}",
+                                     system=LOOKS_SYSTEM, temperature=0.2).strip()[:1200]
         except Exception:
             return ""
+
+    def _study_pictures(self, subject: str, say, want: int = 4) -> str:
+        """Download a few image-search results and have the vision model describe them; merge into notes."""
+        import tempfile
+        import urllib.request
+        from .. import metasearch
+        try:
+            hits = metasearch.images(subject, n=want * 3)
+        except Exception:
+            return ""
+        tmp = Path(tempfile.mkdtemp(prefix="oracle-ref-"))
+        files = []
+        for h in hits:
+            if len(files) >= want:
+                break
+            try:
+                req = urllib.request.Request(h["img"], headers={"User-Agent": "Mozilla/5.0"})
+                data = urllib.request.urlopen(req, timeout=10).read(8_000_000)
+                if len(data) < 8000 or not (data[:3] == b"\xff\xd8\xff" or data[:8] == b"\x89PNG\r\n\x1a\n"
+                                             or data[8:12] == b"WEBP"):
+                    continue  # tiny thumbnails and non-images are skipped
+                f = tmp / f"ref{len(files) + 1}.{'png' if data[:4] == bytes([0x89, 0x50, 0x4E, 0x47]) else 'webp' if data[8:12] == b'WEBP' else 'jpg'}"
+                f.write_bytes(data)
+                files.append(f)
+            except Exception:
+                continue
+        if not files:
+            return ""
+        from .vision import VisionSolver
+        v, seen = VisionSolver(self.llm), []
+        for i, f in enumerate(files, 1):
+            say(f"studying reference picture {i} of {len(files)}")
+            try:
+                seen.append(v.describe([{"kind": "image", "path": f, "name": f.name}], say, ask=(
+                    f"This should be a picture of: {subject}. If it isn't, reply only NOT. Otherwise describe how it "
+                    "looks for an illustrator, in 3-5 sentences: silhouette, shapes, materials, colours, markings, "
+                    "gear or features, and setting. Visual facts only.")).strip())
+            except Exception:
+                continue
+        import shutil
+        shutil.rmtree(tmp, ignore_errors=True)
+        seen = [d for d in seen if d and not d.upper().startswith("NOT")]
+        if not seen:
+            return ""
+        say("combining what the pictures show")
+        listing = "\n".join(f"Picture {i}: {d}" for i, d in enumerate(seen, 1))
+        return self.llm.generate(f"Subject: {subject}\n\n{listing}", system=MERGE_SYSTEM, temperature=0.2).strip()[:1200]
 
     def write_prompt(self, question: str, style: str = "prose") -> dict:
         """Ask the language model for a detailed prompt (prose or Danbooru tags); fall back to the request itself."""

@@ -275,6 +275,30 @@ def query(q: str, n: int = 8, timeout: float = 12) -> list:
     return out
 
 
+def images(q: str, n: int = 6, timeout: float = 12) -> list:
+    """[{title, url, img}] image results from SearXNG, best first."""
+    url = base_url()
+    if not url:
+        raise RuntimeError("SearXNG isn't ready")
+    params = urllib.parse.urlencode({"q": q, "format": "json", "categories": "images", "language": "auto"})
+    req = urllib.request.Request(f"{url}/search?{params}", headers={"User-Agent": "oracle-engine",
+                                                                   "X-Forwarded-For": "127.0.0.1",
+                                                                   "X-Real-IP": "127.0.0.1"})
+    data = json.loads(urllib.request.urlopen(req, timeout=timeout).read())
+    out, seen = [], set()
+    for r in data.get("results", []):
+        img = r.get("img_src") or ""
+        if img.startswith("//"):
+            img = "https:" + img
+        if not img.startswith("http") or img in seen:
+            continue
+        seen.add(img)
+        out.append({"title": r.get("title") or "", "url": r.get("url") or img, "img": img})
+        if len(out) >= n:
+            break
+    return out
+
+
 def status() -> dict:
     s = settings()
     st = _state["status"] if not s["url"] else "external"
