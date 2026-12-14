@@ -90,3 +90,41 @@ def test_exif_reads_camera_data(tmp_path):
     m = cases.exif_of(p)
     assert m["Make"] == "Canon" and m["size"] == "8×8"
     assert any("editing" in f for f in cases.photo_flags(m))
+
+
+def test_gmail_thread_becomes_text_and_attachments(monkeypatch):
+    import base64
+    from oracle import connections as cn
+    enc = lambda b: base64.urlsafe_b64encode(b).decode().rstrip("=")  # noqa: E731
+    thread = {"messages": [{"id": "m1", "payload": {
+        "headers": [{"name": "From", "value": "Dana <d@x.com>"}, {"name": "Subject", "value": "The lease?"},
+                    {"name": "Received", "value": "from mail.x.com"}, {"name": "X-Spam", "value": "no"}],
+        "mimeType": "multipart/mixed", "parts": [
+            {"mimeType": "text/html", "body": {"data": enc(b"<p>Hi &amp; bye</p>")}},
+            {"mimeType": "application/pdf", "filename": "lease.pdf", "body": {"attachmentId": "a1", "size": 3}}]}}]}
+    calls = []
+
+    def fake(method, url, *a, **k):
+        calls.append(url)
+        return ({"data": enc(b"PDF")} if "/attachments/" in url else thread), {}
+    monkeypatch.setattr(cn, "_drive", fake)
+    (name, text), (aname, data) = cn.gmail_fetch("abc123")
+    text = text.decode()
+    assert name == "Email - The lease_.txt" and "From: Dana <d@x.com>" in text and "Received: from mail.x.com" in text
+    assert "X-Spam" not in text and "Hi & bye" in text and "Attachments: lease.pdf" in text
+    assert (aname, data) == ("lease.pdf", b"PDF")
+    assert len(cn.gmail_fetch("abc123", attachments=False)) == 1
+
+
+def test_drive_exports_google_docs(monkeypatch):
+    from oracle import connections as cn
+    urls = []
+
+    def fake(method, url, *a, **k):
+        urls.append(url)
+        if "/export?" in url:
+            return b"doc text", {}
+        return {"name": "Notes", "mimeType": "application/vnd.google-apps.document"}, {}
+    monkeypatch.setattr(cn, "_drive", fake)
+    assert cn.drive_fetch("1234567890abc") == ("Notes.txt", b"doc text")
+    assert "text%2Fplain" in urls[-1]

@@ -10,6 +10,9 @@ creates, the "drive.file" permission):
   * save pictures, videos, songs, designs and projects to a folder "ORACLE" in your Google Drive
   * save an answer as a Google Doc
 
+Optionally (a box you tick before Connect) ORACLE may also READ your Gmail and Google Drive: search them and
+bring emails, attachments and files into a chat or an Investigate case. Read-only: it can't send, change or delete.
+
 Nothing is sent anywhere unless you press one of those buttons.
 """
 from __future__ import annotations
@@ -33,6 +36,13 @@ G_REVOKE = "https://oauth2.googleapis.com/revoke"
 G_DRIVE = "https://www.googleapis.com/drive/v3"
 G_UPLOAD = "https://www.googleapis.com/upload/drive/v3/files"
 G_SCOPES = "openid email https://www.googleapis.com/auth/drive.file"
+G_READ_SCOPES = "https://www.googleapis.com/auth/drive.readonly https://www.googleapis.com/auth/gmail.readonly"
+G_GMAIL = "https://gmail.googleapis.com/gmail/v1/users/me"
+# Google's own formats can't be downloaded as they are; they're exported
+G_EXPORT = {"application/vnd.google-apps.document": ("text/plain", ".txt"),
+            "application/vnd.google-apps.spreadsheet": ("text/csv", ".csv"),
+            "application/vnd.google-apps.presentation": ("application/pdf", ".pdf"),
+            "application/vnd.google-apps.drawing": ("image/png", ".png")}
 
 
 class ConnectionError_(Exception):
@@ -209,14 +219,15 @@ def google_setup(client_id: str, client_secret: str):
 def google_status() -> dict:
     d = _load()
     g = d.get("google") or {}
+    sc = g.get("scopes") or ""
     return {"configured": bool((d.get("google_client") or {}).get("id")), "connected": bool(g.get("refresh")),
-            "email": g.get("email")}
+            "email": g.get("email"), "drive_read": "drive.readonly" in sc, "gmail_read": "gmail.readonly" in sc}
 
 
 _pending = {}
 
 
-def google_auth_url(redirect_uri: str) -> str:
+def google_auth_url(redirect_uri: str, read: bool = False) -> str:
     c = _load().get("google_client") or {}
     if not c.get("id"):
         raise ConnectionError_("add your Google OAuth client ID first")
@@ -225,7 +236,8 @@ def google_auth_url(redirect_uri: str) -> str:
     _pending.clear()
     _pending[state] = {"verifier": verifier, "redirect": redirect_uri, "t": time.time()}
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode()).digest()).decode().rstrip("=")
-    q = {"client_id": c["id"], "redirect_uri": redirect_uri, "response_type": "code", "scope": G_SCOPES,
+    q = {"client_id": c["id"], "redirect_uri": redirect_uri, "response_type": "code",
+         "scope": G_SCOPES + (" " + G_READ_SCOPES if read else ""),
          "access_type": "offline", "prompt": "consent", "state": state, "code_challenge": challenge,
          "code_challenge_method": "S256"}
     return G_AUTH + "?" + urllib.parse.urlencode(q)
@@ -250,7 +262,8 @@ def google_callback(code: str, state: str) -> dict:
         except Exception:
             pass
     _store(google={"access": data["access_token"], "refresh": data["refresh_token"],
-                   "expires": time.time() + int(data.get("expires_in", 3600)) - 60, "email": email})
+                   "expires": time.time() + int(data.get("expires_in", 3600)) - 60, "email": email,
+                   "scopes": data.get("scope", "")})
     return {"email": email}
 
 
@@ -276,7 +289,8 @@ def _google_token() -> str:
         "client_id": c.get("id"), "client_secret": c.get("secret", ""), "refresh_token": g["refresh"],
         "grant_type": "refresh_token"}).encode(), {"Content-Type": "application/x-www-form-urlencoded"})
     if status != 200:
-        raise ConnectionError_("Google sign-in expired; press Connect again")
+        raise ConnectionError_("Google sign-in expired; press Connect again in Settings → Connections "
+                               "(Google asks again every 7 days while your app is in Testing)")
     g.update(access=data["access_token"], expires=time.time() + int(data.get("expires_in", 3600)) - 60)
     _store(google=g)
     return g["access"]
@@ -290,7 +304,10 @@ def _drive(method, url, payload=None, headers=None, raw=None):
     status, data, hdrs = _http(url, body, h, method, timeout=600)
     if status >= 400:
         msg = (data.get("error") or {}).get("message") if isinstance(data, dict) else str(data)[:200]
-        raise ConnectionError_(f"Google Drive: {msg} (HTTP {status})")
+        if status == 403 and "insufficient" in str(msg).lower():
+            raise ConnectionError_("ORACLE isn't allowed to read that yet: in Settings → Connections tick "
+                                   "\"Let ORACLE read my Gmail and Drive\" and press Connect again")
+        raise ConnectionError_(f"Google: {msg} (HTTP {status})")
     return data, hdrs
 
 
@@ -322,6 +339,134 @@ def drive_upload(data: bytes, name: str, mime: str, as_doc: bool = False, progre
         raise ConnectionError_("Google Drive didn't start the upload")
     f, _ = _drive("PUT", loc, raw=data, headers={"Content-Type": mime})
     return {"url": f.get("webViewLink") or f"https://drive.google.com/file/d/{f['id']}/view", "id": f["id"]}
+
+
+# ---------------------------------------------------------------- reading Drive and Gmail
+
+def _q(s: str) -> str:
+    return s.replace("\\", "\\\\").replace("'", "\\'")
+
+
+def drive_search(query: str, n: int = 25) -> list:
+    """Files in your Drive whose name or contents match (newest first)."""
+    query = (query or "").strip()
+    q = "trashed = false and mimeType != 'application/vnd.google-apps.folder'"
+    if query:
+        q += f" and (name contains '{_q(query)}' or fullText contains '{_q(query)}')"
+    params = {"q": q, "pageSize": max(1, min(n, 100)),
+              "fields": "files(id,name,mimeType,modifiedTime,size,owners(displayName))"}
+    if not query:  # Drive refuses an order together with a full-text search
+        params["orderBy"] = "modifiedTime desc"
+    data, _ = _drive("GET", f"{G_DRIVE}/files?" + urllib.parse.urlencode(params))
+    return [{"id": f["id"], "name": f["name"], "mime": f.get("mimeType", ""), "modified": f.get("modifiedTime", ""),
+             "size": int(f.get("size") or 0), "owner": ((f.get("owners") or [{}])[0]).get("displayName", "")}
+            for f in data.get("files", [])]
+
+
+def drive_fetch(fid: str) -> tuple:
+    """(file name, bytes) of a Drive file; Google Docs/Sheets/Slides are exported."""
+    if not re.fullmatch(r"[\w-]{10,}", fid or ""):
+        raise ConnectionError_("that isn't a Drive file")
+    meta, _ = _drive("GET", f"{G_DRIVE}/files/{fid}?fields=name,mimeType,size")
+    name, mime = meta.get("name", "file"), meta.get("mimeType", "")
+    if mime in G_EXPORT:
+        out, ext = G_EXPORT[mime]
+        data, _ = _drive("GET", f"{G_DRIVE}/files/{fid}/export?" + urllib.parse.urlencode({"mimeType": out}))
+        name = name if name.lower().endswith(ext) else name + ext
+    elif mime.startswith("application/vnd.google-apps"):
+        raise ConnectionError_(f"{name} is a Google file type ORACLE can't download")
+    else:
+        if int(meta.get("size") or 0) > 512 * 2**20:
+            raise ConnectionError_(f"{name} is larger than 512 MB")
+        data, _ = _drive("GET", f"{G_DRIVE}/files/{fid}?alt=media")
+    if isinstance(data, (dict, list)):
+        data = json.dumps(data).encode()
+    elif isinstance(data, str):
+        data = data.encode()
+    return name, data
+
+
+def _hdr(msg: dict, name: str) -> str:
+    for h in (msg.get("payload") or {}).get("headers", []):
+        if h.get("name", "").lower() == name.lower():
+            return h.get("value", "")
+    return ""
+
+
+def gmail_search(query: str, n: int = 25) -> list:
+    """Email threads matching a Gmail search (the same syntax as Gmail's search box: from:, after:, has:attachment…)."""
+    data, _ = _drive("GET", f"{G_GMAIL}/threads?" + urllib.parse.urlencode({"q": query or "", "maxResults": max(1, min(n, 50))}))
+    out = []
+    for t in data.get("threads", []):
+        m, _ = _drive("GET", f"{G_GMAIL}/threads/{t['id']}?" + urllib.parse.urlencode(
+            {"format": "metadata", "metadataHeaders": ["From", "Subject", "Date"]}, doseq=True))
+        msgs = m.get("messages") or [{}]
+        first = msgs[0]
+        out.append({"id": t["id"], "subject": _hdr(first, "Subject") or "(no subject)", "from": _hdr(first, "From"),
+                    "date": _hdr(msgs[-1], "Date"), "count": len(msgs), "snippet": t.get("snippet", "")})
+    return out
+
+
+def _b64(s: str) -> bytes:
+    return base64.urlsafe_b64decode((s or "") + "=" * (-len(s or "") % 4))
+
+
+def _walk(part: dict, texts: list, files: list):
+    mime, body = part.get("mimeType", ""), part.get("body") or {}
+    if part.get("filename"):
+        files.append({"name": part["filename"], "mime": mime, "id": body.get("attachmentId"), "data": body.get("data"),
+                      "size": body.get("size", 0)})
+    elif mime == "text/plain" and body.get("data"):
+        texts.append(("plain", _b64(body["data"]).decode("utf-8", "replace")))
+    elif mime == "text/html" and body.get("data"):
+        texts.append(("html", _b64(body["data"]).decode("utf-8", "replace")))
+    for p in part.get("parts") or []:
+        _walk(p, texts, files)
+
+
+def _html_text(h: str) -> str:
+    import html as _h
+    h = re.sub(r"(?is)<(script|style).*?</\1>", "", h)
+    h = re.sub(r"(?i)<br\s*/?>|</p>|</div>|</tr>", "\n", h)
+    return _h.unescape(re.sub(r"<[^>]+>", "", h))
+
+
+KEEP_HEADERS = ("From", "To", "Cc", "Bcc", "Reply-To", "Date", "Subject", "Message-ID", "In-Reply-To", "Return-Path",
+                "X-Originating-IP", "Authentication-Results", "Received")
+
+
+def gmail_fetch(tid: str, attachments: bool = True) -> list:
+    """An email thread as a text file (with the headers investigators use), plus its attachments: [(name, bytes)]."""
+    if not re.fullmatch(r"[0-9a-f]{6,}", tid or ""):
+        raise ConnectionError_("that isn't an email thread")
+    t, _ = _drive("GET", f"{G_GMAIL}/threads/{tid}?format=full")
+    msgs = t.get("messages") or []
+    lines, out = [], []
+    for i, m in enumerate(msgs, 1):
+        lines.append(f"===== Message {i} of {len(msgs)} =====")
+        for h in (m.get("payload") or {}).get("headers", []):
+            if h.get("name") in KEEP_HEADERS:
+                lines.append(f"{h['name']}: {h.get('value', '')}")
+        texts, files = [], []
+        _walk(m.get("payload") or {}, texts, files)
+        body = next((x for k, x in texts if k == "plain"), None) or next((_html_text(x) for k, x in texts if k == "html"), "")
+        lines += ["", body.strip(), ""]
+        if files:
+            lines.append("Attachments: " + ", ".join(f["name"] for f in files))
+        if attachments:
+            for f in files:
+                if f.get("size", 0) > 512 * 2**20:
+                    continue
+                data = _b64(f["data"]) if f.get("data") else None
+                if data is None and f.get("id"):
+                    a, _ = _drive("GET", f"{G_GMAIL}/messages/{m['id']}/attachments/{f['id']}")
+                    data = _b64(a.get("data", ""))
+                if data:
+                    out.append((f["name"], data))
+        lines.append("")
+    subject = _hdr(msgs[0], "Subject") if msgs else "email"
+    name = "Email - " + (re.sub(r"[^\w .,()-]+", "_", subject).strip()[:80] or "no subject") + ".txt"
+    return [(name, "\n".join(lines).encode("utf-8"))] + out
 
 
 def status() -> dict:

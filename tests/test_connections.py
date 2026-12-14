@@ -82,7 +82,8 @@ def test_google_sign_in_uses_pkce_and_stores_refresh_token(home, monkeypatch):
     state = next(iter(cn._pending))
     assert cn.google_callback("code", state)["email"] == "me@example.com"
     assert sent["code_verifier"] and sent["grant_type"] == ["authorization_code"]
-    assert cn.status()["google"] == {"configured": True, "connected": True, "email": "me@example.com"}
+    assert cn.status()["google"] == {"configured": True, "connected": True, "email": "me@example.com",
+                                       "drive_read": False, "gmail_read": False}
 
 
 def test_drive_upload_is_resumable_into_the_oracle_folder(home, monkeypatch):

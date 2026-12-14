@@ -308,6 +308,11 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .toast a{color:var(--accent);margin-left:.4rem}
 .sharedlg{position:fixed;inset:0;z-index:70;display:grid;place-items:center;background:rgba(0,0,0,.55)}
 .sharedlg>div{background:var(--bg2);border:1px solid var(--line);border-radius:1rem;padding:1.1rem 1.2rem;width:min(26rem,92vw);display:grid;gap:.7rem;font:.88rem var(--sans)}
+.gpick>div{width:min(40rem,94vw);max-height:86vh;overflow:auto}
+.gpick .tabs{display:flex;gap:.3rem}.gpick .tabs button[aria-pressed=true]{border-color:var(--accent);color:var(--accent)}
+.gpick .it{display:flex;gap:.5rem;align-items:flex-start;padding:.45rem .5rem;border:1px solid var(--line);border-radius:.5rem;cursor:pointer}
+.gpick .it small{color:var(--dim);display:block}.gpick .it input{margin-top:.2rem}
+.gpick input[type=search]{flex:1;background:var(--code-bg);color:var(--fg);border:1px solid var(--line);border-radius:.45rem;padding:.45rem .5rem;font:inherit}
 .sharedlg input[type=text]{background:var(--code-bg);color:var(--fg);border:1px solid var(--line);border-radius:.45rem;padding:.4rem .5rem;font:inherit}
 .sharedlg label{display:flex;gap:.5rem;align-items:center}.sharedlg h3{margin:0;font:600 1rem var(--sans)}
 .md .mdh{margin:1.1em 0 .45em;font:600 1.05em var(--sans);color:var(--fg)}.md h2.mdh{font-size:1.18em}
@@ -847,11 +852,12 @@ body.code #q::placeholder{color:var(--accent2)}
      <div class="addrow"><input id="ghconn" type="password" placeholder="github_pat_…" aria-label="GitHub token"><button class="btn" id="ghconnect">Connect</button></div></details>
     <details class="conn"><summary>Google</summary>
      <p class="hint">Save pictures, videos, songs, designs and projects to an "ORACLE" folder in Google Drive, and answers as Google Docs.
-      ORACLE can only see files it creates. One-time setup: in Google Cloud Console create a project, enable the <b>Google Drive API</b>,
+      ORACLE can only see files it creates, unless you tick the box below. One-time setup: in Google Cloud Console create a project, enable the <b>Google Drive API</b> (and the <b>Gmail API</b> if you want ORACLE to read your mail),
       set up the OAuth consent screen (add yourself as a test user), then create an <b>OAuth client ID</b> of type <i>Desktop app</i>
       and paste its ID and secret here. Then press Connect and sign in in your browser.</p>
      <div class="addrow"><input id="gcid" placeholder="Client ID (…apps.googleusercontent.com)" aria-label="Google client ID"></div>
-     <div class="addrow"><input id="gcsec" type="password" placeholder="Client secret" aria-label="Google client secret"><button class="btn" id="gconnect">Connect</button></div></details></div>
+     <div class="addrow"><input id="gcsec" type="password" placeholder="Client secret" aria-label="Google client secret"><button class="btn" id="gconnect">Connect</button></div>
+     <label class="hint" style="display:flex;gap:.4rem;align-items:flex-start"><input type="checkbox" id="gread"> <span>Let ORACLE <b>read</b> my Gmail and Google Drive, so I can bring emails, attachments and files into chats and Investigate cases. Read-only: it can't send, change or delete anything. On the consent screen, add the scopes <code>gmail.readonly</code> and <code>drive.readonly</code>. While your Google app is in Testing, Google asks you to sign in again every 7 days.</span></label></details></div>
   <div class="group"><div class="lbl">Updates</div><div id="updbox" class="imgmodels"><p class="hint">Loading…</p></div>
     <div class="upd-grid">
      <label>ORACLE<select data-u="app"><option value="auto">Automatic</option><option value="ask">Ask me first</option><option value="off">Off</option></select></label>
@@ -954,6 +960,7 @@ body.code #q::placeholder{color:var(--accent2)}
     <div id="chips" aria-label="Attachments"></div>
     <form id="f" class="box">
       <div id="slash" role="listbox" aria-label="Commands" hidden></div>
+      <button type="button" id="gattach" hidden aria-label="Attach from Gmail or Google Drive" title="Attach from Gmail or Google Drive"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-search"></use></svg></button>
       <button type="button" id="attach" aria-label="Attach photos, videos or files" title="Attach photos, videos or files (or drop / paste them)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-attach"></use></svg></button>
       <input type="file" id="file" multiple hidden>
       <textarea id="q" rows="1" placeholder="What do you seek to know?" aria-label="Your question" autofocus></textarea>
@@ -2320,8 +2327,37 @@ let CONN={github:{},google:{}};
 async function loadConn(){try{CONN=await fetch('/api/connections').then(x=>x.json())}catch(e){}renderConn();return CONN}
 function renderConn(){const box=$('#connbox');if(!box)return;const g=CONN.github||{},o=CONN.google||{};
  box.innerHTML=`<div class="mrow"><span class="nm">GitHub<span class="mnote">${g.connected?'connected as @'+esc(g.user||'?'):'not connected'}</span></span>${g.connected?'<button class="link" data-dis="github">Disconnect</button>':''}</div>
-  <div class="mrow"><span class="nm">Google<span class="mnote">${o.connected?'connected'+(o.email?' as '+esc(o.email):''):o.configured?'set up; press Connect below':'not connected'}</span></span>${o.connected?'<button class="link" data-dis="google">Disconnect</button>':''}</div>`;
- box.querySelectorAll('[data-dis]').forEach(b=>b.onclick=async()=>{await jpost(`/api/connections/${b.dataset.dis}/disconnect`);toast('Disconnected');loadConn()})}
+  <div class="mrow"><span class="nm">Google<span class="mnote">${o.connected?'connected'+(o.email?' as '+esc(o.email):'')+(o.gmail_read||o.drive_read?' · can read '+[o.gmail_read&&'Gmail',o.drive_read&&'Drive'].filter(Boolean).join(' and '):''):o.configured?'set up; press Connect below':'not connected'}</span></span>${o.connected?'<button class="link" data-dis="google">Disconnect</button>':''}</div>`;
+ box.querySelectorAll('[data-dis]').forEach(b=>b.onclick=async()=>{await jpost(`/api/connections/${b.dataset.dis}/disconnect`);toast('Disconnected');loadConn()});
+ const gr=$('#gread');if(gr&&o.connected)gr.checked=!!(o.gmail_read||o.drive_read);
+ const ga=$('#gattach');if(ga)ga.hidden=!(o.gmail_read||o.drive_read)}
+/* pick emails and files from Google; resolves to attachment descriptions ({id,name,kind,...}) */
+function googlePick(){return new Promise(done=>{const o=CONN.google||{};let src=o.gmail_read?'gmail':'drive',items=[],chosen=new Map();
+ const d=document.createElement('div');d.className='sharedlg gpick';d.setAttribute('role','dialog');d.setAttribute('aria-label','Add from Google');
+ d.innerHTML=`<div><h3 style="margin:0">Add from Google</h3>
+  <div class="tabs">${o.gmail_read?'<button class="btn" data-src="gmail">Gmail</button>':''}${o.drive_read?'<button class="btn" data-src="drive">Drive</button>':''}</div>
+  <div class="addrow" style="display:flex;gap:.4rem"><input type="search" class="gq" placeholder=""><button class="btn gs">Search</button></div>
+  <label class="hint gatt"><input type="checkbox" class="gwa" checked> Include email attachments</label>
+  <div class="gres" style="display:grid;gap:.35rem"></div>
+  <div class="addrow" style="display:flex;gap:.4rem"><button class="btn go">Add</button><button class="btn cancel">Cancel</button></div></div>`;
+ document.body.append(d);const $d=x=>d.querySelector(x),close=r=>{d.remove();done(r)};
+ $d('.cancel').onclick=()=>close([]);d.onclick=e=>{if(e.target===d)close([])};
+ const setSrc=s=>{src=s;d.querySelectorAll('[data-src]').forEach(b=>b.setAttribute('aria-pressed',b.dataset.src===s));
+  $d('.gq').placeholder=s==='gmail'?'Gmail search, e.g. from:dana after:2026/01/01 has:attachment':'Search file names and contents';
+  $d('.gatt').hidden=s!=='gmail';items=[];$d('.gres').innerHTML='';search()};
+ d.querySelectorAll('[data-src]').forEach(b=>b.onclick=()=>setSrc(b.dataset.src));
+ async function search(){const box=$d('.gres');box.innerHTML='<p class="hint">Searching…</p>';
+  try{items=(await jpost('/api/connections/google/search',{source:src,q:$d('.gq').value})).items}catch(e){box.innerHTML=`<p class="hint">${esc(e.message)}</p>`;return}
+  box.innerHTML=items.map((it,i)=>`<label class="it"><input type="checkbox" data-i="${i}" ${chosen.has(src+it.id)?'checked':''}><span>${src==='gmail'
+   ?`<b>${esc(it.subject)}</b>${it.count>1?' ('+it.count+')':''}<small>${esc(it.from)} · ${esc(it.date)}</small><small>${esc(it.snippet)}</small>`
+   :`<b>${esc(it.name)}</b><small>${esc(it.owner||'')} · ${esc((it.modified||'').slice(0,10))}</small>`}</span></label>`).join('')||'<p class="hint">Nothing found.</p>';
+  box.querySelectorAll('[data-i]').forEach(c=>c.onchange=()=>{const it=items[+c.dataset.i],k=src+it.id;c.checked?chosen.set(k,{source:src,id:it.id}):chosen.delete(k)})}
+ $d('.gs').onclick=search;$d('.gq').onkeydown=e=>{if(e.key==='Enter')search()};
+ $d('.go').onclick=async e=>{if(!chosen.size)return toast('Tick what you want to add');e.target.disabled=true;e.target.textContent='Bringing it in…';
+  try{const r=await jpost('/api/connections/google/import',{items:[...chosen.values()],attachments:$d('.gwa').checked});close(r.uploads)}
+  catch(err){e.target.disabled=false;e.target.textContent='Add';toast(err.message)}};
+ setSrc(src)})}
+$('#gattach').onclick=async()=>{const ups=await googlePick();for(const u of ups)atts.push(Object.assign({},u,{state:'ready'}));renderChips();q.focus()};
 function linkToast(msg,url,extra){const t=document.createElement('div');t.className='toast';t.textContent=msg;
  if(url){const a=document.createElement('a');a.href=url;a.target='_blank';a.rel='noopener';a.textContent='open';t.append(a)}
  if(extra){const p=document.createElement('div');p.textContent=extra;p.style.fontSize='.8em';t.append(p)}
@@ -2346,8 +2382,8 @@ function toGitHub(body,{name,site}){
 $('#openSettings').addEventListener('click',loadConn);
 $('#ghconnect').onclick=async()=>{try{const o=await jpost('/api/connections/github',{token:$('#ghconn').value.trim()});$('#ghconn').value='';toast('Connected to GitHub as @'+o.user);loadConn()}catch(e){toast(e.message)}};
 $('#gconnect').onclick=async()=>{try{if($('#gcid').value.trim())await jpost('/api/connections/google/setup',{client_id:$('#gcid').value,client_secret:$('#gcsec').value});
- $('#gcsec').value='';await jpost('/api/connections/google/connect');toast('Finish signing in to Google in your browser');
- let n=0;const t=setInterval(async()=>{await loadConn();if(CONN.google.connected||++n>90){clearInterval(t);if(CONN.google.connected)toast('Connected to Google')}},2000)}catch(e){toast(e.message)}};
+ $('#gcsec').value='';await jpost('/api/connections/google/connect',{read:$('#gread').checked});toast('Finish signing in to Google in your browser');
+ let n=0;const t=setInterval(async()=>{await loadConn();if(CONN.google.connected&&(!$('#gread').checked||CONN.google.gmail_read||CONN.google.drive_read)||++n>90){clearInterval(t);if(CONN.google.connected)toast('Connected to Google')}},2000)}catch(e){toast(e.message)}};
 loadConn();
 
 /* =========================================================== fonts */
@@ -3084,7 +3120,7 @@ function renderCase(){const c=CASE;$('#caseTitle').textContent=c.name;
  $$('#casebox [data-ctab]').forEach(b=>b.onclick=()=>{CASETAB=b.dataset.ctab;renderCase()});
  const t=$('#ctab'),fu=n=>'/api/cases/file/'+encodeURIComponent(c.id)+'/'+encodeURIComponent(n);let x='';
  if(CASETAB==='files'){
-  x=`<div class="row"><label class="btn" style="cursor:pointer">Add evidence<input type="file" id="caseup" multiple hidden></label><span class="hint">Documents, PDFs, text and chat exports, screenshots, photos, short videos. Audio: add a transcript.</span></div>`+
+  x=`<div class="row"><label class="btn" style="cursor:pointer">Add evidence<input type="file" id="caseup" multiple hidden></label>${CONN.google&&(CONN.google.gmail_read||CONN.google.drive_read)?'<button class="btn" id="casegoogle">Add from Gmail/Drive</button>':''}<span class="hint">Documents, PDFs, text and chat exports, screenshots, photos, short videos. Audio: add a transcript.</span></div>`+
   (c.files.map(f=>{const p=f.photo;return `<div class="card"><b>${esc(f.name)}</b> <small>· ${esc(f.kind)} · ${f.read?(f.facts||0)+' facts':'not read yet'}</small>
    <button class="btn" style="float:right;padding:.2rem .5rem" data-unfile="${esc(f.name)}" ${c.busy?'disabled':''}>Remove</button>
    ${f.error?`<div class="unv">${esc(f.error)}</div>`:''}
@@ -3116,6 +3152,7 @@ function renderCase(){const c=CASE;$('#caseTitle').textContent=c.name;
   c.qa.slice().reverse().map(a=>`<div class="card"><b>${esc(a.q)}</b><pre>${esc(a.a).replace(/\[(F\d+)\]/g,'<span class="fid" data-fid="$1">$1</span>')}</pre></div>`).join('');}
  t.innerHTML=x;
  const up=$('#caseup');if(up)up.onchange=async()=>{const ids=[];toast('uploading…');for(const f of up.files){try{ids.push(await uploadOne(f))}catch(e){toast(e.message)}}if(ids.length)caseDo({action:'add',uploads:ids})};
+ const cg=$('#casegoogle');if(cg)cg.onclick=async()=>{const ups=await googlePick();if(ups.length)caseDo({action:'add',uploads:ups.map(u=>u.id)})};
  $$('#ctab [data-unfile]').forEach(b=>b.onclick=()=>caseDo({action:'unfile',file:b.dataset.unfile}));
  const tt=$('#testth');if(tt)tt.onclick=()=>{const v=$('#theory').value.trim();if(v)caseDo({action:'theory',theory:v})};
  const sg=$('#suggth');if(sg)sg.onclick=async()=>{sg.disabled=true;sg.textContent='Thinking…';try{const o=await jpost('/api/cases',{action:'suggest',id:c.id});

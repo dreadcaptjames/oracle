@@ -1144,9 +1144,22 @@ def make_handler(oracle, remote=False, lock=None):
                     cn.google_setup(str(body.get("client_id", "")), str(body.get("client_secret", ""))); out = {"ok": True}
                 elif p == "/api/connections/google/connect":
                     host = self.headers.get("Host", "127.0.0.1")
-                    url = cn.google_auth_url(f"http://{host}/api/google/callback")
+                    url = cn.google_auth_url(f"http://{host}/api/google/callback", read=bool(body.get("read")))
                     webbrowser.open(url)
                     out = {"url": url}
+                elif p == "/api/connections/google/search":
+                    q, n = str(body.get("q", ""))[:300], int(body.get("n") or 25)
+                    out = {"items": cn.gmail_search(q, n) if body.get("source") == "gmail" else cn.drive_search(q, n)}
+                elif p == "/api/connections/google/import":
+                    import io
+                    from . import attachments
+                    got = []
+                    for it in (body.get("items") or [])[:40]:
+                        src, iid = str(it.get("source", "")), str(it.get("id", ""))
+                        files = cn.gmail_fetch(iid, bool(body.get("attachments", True))) if src == "gmail" else [cn.drive_fetch(iid)]
+                        for name, data in files:
+                            got.append(attachments.save(name, io.BytesIO(data), len(data)))
+                    out = {"uploads": got}
                 elif p == "/api/connections/google/disconnect":
                     cn.google_disconnect(); out = {"ok": True}
                 elif p == "/api/share/github":
