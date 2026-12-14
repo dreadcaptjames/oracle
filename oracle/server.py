@@ -178,6 +178,26 @@ def make_handler(oracle, remote=False, lock=None):
                     return self._send(404, b"not found", "text/plain")
                 ct = {".png": "image/png", ".webp": "image/webp"}.get(f.suffix.lower(), "image/jpeg")
                 return self._send(200, f.read_bytes(), ct)
+            if self.path.startswith("/api/cases/file/"):  # /api/cases/file/<id>/<name>
+                from . import cases
+                from urllib.parse import unquote
+                parts = self.path.split("?")[0].split("/")
+                f = cases.file_path(parts[4], unquote(parts[5])) if len(parts) == 6 else None
+                if not f:
+                    return self._send(404, b"not found", "text/plain")
+                import mimetypes
+                return self._send(200, f.read_bytes(), mimetypes.guess_type(f.name)[0] or "application/octet-stream")
+            if self.path.split("?")[0] == "/api/cases":
+                from . import cases
+                from urllib.parse import urlparse, parse_qs
+                cid = (parse_qs(urlparse(self.path).query).get("id") or [""])[0]
+                if cid:
+                    c = cases.full(cid)
+                    if not c:
+                        return self._send(404, b'{"error":"no such case"}', "application/json")
+                    c["busy"] = cases.busy(cid)
+                    return self._send(200, json.dumps(c).encode(), "application/json")
+                return self._send(200, json.dumps({"cases": cases.listing()}).encode(), "application/json")
             if self.path == "/api/subjects":
                 from . import subjects
                 return self._send(200, json.dumps({"subjects": subjects.listing()}).encode(), "application/json")
@@ -387,6 +407,37 @@ def make_handler(oracle, remote=False, lock=None):
                 return self._library_api()
             if self.path == "/api/taste":
                 return self._taste_api()
+            if self.path == "/api/cases":
+                from . import cases
+                if not self._same_origin():
+                    return self._send(403, b'{"error":"refused"}', "application/json")
+                out = {}
+                try:
+                    body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 100_000)) or b"{}")
+                    act, cid = body.get("action"), str(body.get("id") or "")[:60]
+                    if act == "create":
+                        out = cases.create(str(body.get("name") or ""))
+                    elif act == "add":
+                        from . import attachments
+                        files = [attachments.find(str(a)) for a in (body.get("uploads") or [])[:200]]
+                        out = cases.add_files(cid, [f for f in files if f])
+                    elif act == "unfile":
+                        out = cases.remove_file(cid, str(body.get("file", "")))
+                    elif act == "analyse":
+                        cases.analyse(cid, oracle.llm)
+                    elif act == "theory":
+                        cases.test_theory(cid, str(body.get("theory") or ""), oracle.llm)
+                    elif act == "suggest":
+                        out = {"theories": cases.suggest(cid, oracle.llm)}
+                    elif act == "ask":
+                        cases.ask(cid, str(body.get("question") or ""), oracle.llm)
+                    elif act == "delete":
+                        cases.delete(cid)
+                    else:
+                        raise ValueError("unknown action")
+                except ValueError as e:
+                    return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                return self._send(200, json.dumps(out).encode(), "application/json")
             if self.path == "/api/subjects":
                 from . import subjects
                 if not self._same_origin():

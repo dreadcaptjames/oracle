@@ -546,6 +546,27 @@ aside.on{transform:none}
 #settings{position:fixed;top:0;bottom:0;right:0;z-index:20;width:min(34rem,100vw);overflow-x:hidden;overscroll-behavior:contain;background:var(--bg2);border-left:1px solid var(--line);
  padding:1.1rem 1.2rem 2rem;overflow-y:auto;transform:translateX(102%);transition:transform .3s ease;box-shadow:0 0 3rem rgba(0,0,0,.35);font-family:var(--sans)}
 #settings.on{transform:none}
+#cases{position:fixed;top:0;bottom:0;right:0;z-index:20;width:min(46rem,100vw);overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;background:var(--bg2);border-left:1px solid var(--line);
+ padding:1.1rem 1.2rem 2rem;transform:translateX(102%);transition:transform .3s ease;box-shadow:0 0 3rem rgba(0,0,0,.35);font-family:var(--sans);overflow-wrap:anywhere}
+#cases.on{transform:none}
+#cases h2{margin:0 0 .6rem;font:600 1.1rem var(--sans);display:flex;align-items:center;gap:.5rem}
+#cases .row{display:flex;gap:.4rem;flex-wrap:wrap;align-items:center;margin:.4rem 0}
+#cases input,#cases textarea{flex:1 1 12rem;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:.5rem;padding:.5rem .6rem;font:.88rem var(--sans)}
+#cases textarea{width:100%;min-height:4rem;resize:vertical}
+#cases .clist button{display:block;width:100%;text-align:left;margin:.25rem 0}
+#cases .stabs{display:flex;gap:.25rem;flex-wrap:wrap;margin:.6rem 0;position:sticky;top:-1px;background:var(--bg2);padding:.4rem 0;border-bottom:1px solid var(--line);z-index:2}
+#cases .stabs button{flex:1 1 auto;padding:.45rem .5rem;border-radius:8px;border:1px solid transparent;background:none;color:var(--dim);font:600 .8rem var(--sans);cursor:pointer}
+#cases .stabs button[aria-selected=true]{color:var(--ink);border-color:var(--line);background:var(--bg)}
+#cases .card{border:1px solid var(--line);border-radius:.6rem;padding:.6rem .7rem;margin:.45rem 0;background:var(--bg);font-size:.88rem}
+#cases .card small,#cases .hint{color:var(--dim)}
+#cases .sev-high{border-left:3px solid #ff6b6b}#cases .sev-medium{border-left:3px solid #f5b94a}#cases .sev-low{border-left:3px solid var(--line)}
+#cases .v{font-weight:700;text-transform:uppercase;font-size:.75rem;letter-spacing:.05em;padding:.1rem .4rem;border-radius:.3rem;border:1px solid currentColor}
+#cases .v-supported{color:#5fd38d}#cases .v-weak{color:#f5b94a}#cases .v-ruled{color:#ff6b6b}#cases .v-undetermined{color:var(--dim)}
+#cases .fid{font:600 .75rem var(--mono,monospace);color:var(--accent);cursor:pointer;margin-right:.25rem}
+#cases .unv{color:#f5b94a}
+#cases .status{padding:.5rem .7rem;border-radius:.5rem;background:var(--bg);border:1px solid var(--line);font-size:.85rem;margin:.4rem 0}
+#cases img.thumb{max-width:100%;max-height:14rem;border-radius:.4rem;display:block;margin:.3rem 0}
+#cases pre{white-space:pre-wrap;font:.85rem var(--sans);margin:.3rem 0}
 /* nothing inside Settings may be wider than the panel: wrap rows, shrink inputs, break long paths */
 #settings *{max-width:100%;min-width:0}
 #settings .group{overflow-wrap:anywhere}
@@ -729,6 +750,7 @@ body.code #q::placeholder{color:var(--accent2)}
  <symbol id="ui-image" viewBox="0 0 24 24"><path d="M3 4h18v16H3zm1 13 5-5 4 4 3-3 4 4m-4-8h.1"/></symbol>
  <symbol id="ui-video" viewBox="0 0 24 24"><path d="M3 5h18v14H3zM7 5v14M17 5v14m-7-11 5 4-5 4z"/></symbol>
  <symbol id="ui-audio" viewBox="0 0 24 24"><path d="M9 17V5l11-2v12M9 17a3 2 0 1 1-6 0 3 2 0 1 1 6 0Zm11-2a3 2 0 1 1-6 0 3 2 0 1 1 6 0Z"/></symbol>
+ <symbol id="ui-case" viewBox="0 0 24 24"><path d="M14 14a5 5 0 1 1-10 0 5 5 0 1 1 10 0zm-1.5 3.5L18 23M9 4h11v14h-3M9 4v5m4-1h4m-4 4h4"/></symbol>
  <symbol id="ui-search" viewBox="0 0 24 24"><path d="M16 10a6 6 0 1 1-12 0 6 6 0 1 1 12 0zm-2 4 6 6"/></symbol>
  <symbol id="ui-expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5"/></symbol>
  <symbol id="ui-help" viewBox="0 0 24 24"><path d="M9 8a3 3 0 1 1 4 3c-1 .5-1 1.4-1 2m0 4h.1"/></symbol>
@@ -749,6 +771,11 @@ body.code #q::placeholder{color:var(--accent2)}
   <button class="btn" id="clear">Delete all conversations</button>
 </aside>
 
+<section id="cases" role="dialog" aria-label="Investigate">
+ <h2><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true"><use href="#ui-case"></use></svg><span id="caseTitle">Investigate</span>
+  <span style="flex:1"></span><button class="iconbtn" data-close aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24"><use href="#ui-close"></use></svg></button></h2>
+ <div id="casebox"></div>
+</section>
 <section id="settings" role="dialog" aria-label="Appearance">
   <div class="panel-head"><h2>Settings</h2><button class="iconbtn" data-close aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button></div>
   <div class="group"><div class="lbl">Theme</div><div class="themes" id="themes"></div></div>
@@ -899,6 +926,7 @@ body.code #q::placeholder{color:var(--accent2)}
      <div id="convMenu" role="menu" hidden><div class="cm-title" id="cmTitle"></div><button type="button" role="menuitem" id="cmRename"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg> Rename</button><button type="button" role="menuitem" id="cmDelete" class="danger"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg> Delete</button></div></span>
     <button class="iconbtn" id="tempBtn" aria-pressed="false" aria-label="Temporary conversation" title="Temporary conversation: not saved, not remembered"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-temporary"></use></svg></button>
     <button class="iconbtn newconv" id="newTop" aria-label="New conversation" title="New conversation (Ctrl+Shift+O)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-new"></use></svg></button>
+    <button class="iconbtn" id="openCases" aria-label="Investigate" title="Investigate"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-case"></use></svg></button>
     <button class="iconbtn" id="openSettings" aria-label="Appearance" title="Appearance"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-settings"></use></svg></button>
   </header>
 
@@ -1026,12 +1054,12 @@ addEventListener('keydown',e=>{
  if((e.ctrlKey||e.metaKey)&&['=','+','-','_','0'].includes(e.key)){e.preventDefault();
   set('scale',e.key==='0'?1:clampScale(S.scale+(e.key==='-'||e.key==='_'?-.1:.1)))}
  if((e.ctrlKey||e.metaKey)&&e.key.toLowerCase()==='k'){e.preventDefault();q.focus()}
- if(e.key==='Escape'){if(document.querySelector('aside.on,#settings.on'))closePanels();else if(busy)stop()}});
+ if(e.key==='Escape'){if(document.querySelector('aside.on,#settings.on,#cases.on'))closePanels();else if(busy)stop()}});
 addEventListener('wheel',e=>{if(e.ctrlKey){e.preventDefault();set('scale',clampScale(S.scale+(e.deltaY<0?.05:-.05)))}},{passive:false});
 
 /* panels */
 function openPanel(id){closePanels();$(id).classList.add('on');$('#scrim').classList.add('on')}
-function closePanels(){$$('aside,#settings').forEach(p=>p.classList.remove('on'));$('#scrim').classList.remove('on')}
+function closePanels(){$$('aside,#settings,#cases').forEach(p=>p.classList.remove('on'));$('#scrim').classList.remove('on')}
 $('#openSide').onclick=()=>openPanel('#side');$('#openSettings').onclick=()=>openPanel('#settings');
 $('#scrim').onclick=closePanels;$$('[data-close]').forEach(b=>b.onclick=closePanels);
 
@@ -3023,6 +3051,79 @@ apply();renderConvs();refreshStatus();pollSetup();
   const c=e.target.closest('.card,.studio,.editor');if(c&&c.scrollIntoView)e.target.scrollIntoView({block:'center'});
   if(e.target.closest('#codepane'))e.target.scrollIntoView({block:'nearest'})},350)});
  document.addEventListener('focusout',()=>setTimeout(fit,350));fit()})();
+</script>
+<script>
+/* =========================================================== Investigate */
+let CASE=null,CASETAB='files',casePoll=0;
+const fids=ids=>(ids||[]).map(i=>`<span class="fid" data-fid="${esc(i)}">${esc(i)}</span>`).join('');
+const cfact=id=>CASE&&CASE.facts.find(f=>f.id===id);
+async function casesHome(){CASE=null;$('#caseTitle').textContent='Investigate';clearTimeout(casePoll);
+ let L=[];try{L=(await fetch('/api/cases').then(r=>r.json())).cases}catch(e){}
+ $('#casebox').innerHTML=`<p class="hint">Put the evidence for a situation into a case: documents, message exports, screenshots, photos. ORACLE reads all of it, keeps a sourced record of every fact, builds a timeline, finds contradictions and easily missed details, and tests your theories against the evidence. Everything stays on this computer. Its conclusions are a second opinion, not proof.</p>
+ <div class="row"><input id="newcase" placeholder="Name a new case" maxlength="80"><button class="btn" id="mkcase">Create</button></div>
+ <div class="clist">${L.map(c=>`<button class="btn" data-case="${esc(c.id)}"><b>${esc(c.name)}</b> <small class="hint">· ${c.files} item(s) · ${c.facts} facts · ${esc(c.status||'')}</small></button>`).join('')||'<p class="hint">No cases yet.</p>'}</div>`;
+ $('#mkcase').onclick=async()=>{try{const c=await jpost('/api/cases',{action:'create',name:$('#newcase').value});openCase(c.id)}catch(e){toast(e.message)}};
+ $('#newcase').onkeydown=e=>{if(e.key==='Enter')$('#mkcase').click()};
+ $$('#casebox [data-case]').forEach(b=>b.onclick=()=>openCase(b.dataset.case))}
+async function openCase(id){clearTimeout(casePoll);try{CASE=await fetch('/api/cases?id='+encodeURIComponent(id)).then(r=>r.json())}catch(e){return toast('could not open the case')}
+ if(CASE.error){toast(CASE.error);return casesHome()}renderCase();
+ if(CASE.busy)casePoll=setTimeout(()=>{if($('#cases').classList.contains('on')&&CASE&&CASE.id===id&&!(document.activeElement&&document.activeElement.closest&&document.activeElement.closest('#cases textarea,#cases input')&&document.activeElement.value))openCase(id);else if(CASE&&CASE.id===id)casePoll=setTimeout(()=>openCase(id),3000)},2500)}
+async function caseDo(body){try{const o=await jpost('/api/cases',Object.assign({id:CASE.id},body));await openCase(CASE.id);return o}catch(e){toast(e.message)}}
+function renderCase(){const c=CASE;$('#caseTitle').textContent=c.name;
+ const tabs=[['files','Evidence'],['facts','Record'],['timeline','Timeline'],['contra','Contradictions'],['details','Details'],['theories','Theories'],['ask','Ask']];
+ const prog=c.busy&&c.total?` (${c.step} of ${c.total})`:'';
+ let h=`<div class="row"><button class="btn" id="caseback">← All cases</button><span style="flex:1"></span>
+  <button class="btn" id="caseanalyse" ${c.busy?'disabled':''}>${c.facts.length?'Analyse again':'Analyse'}</button>
+  <button class="btn" id="casedel" ${c.busy?'disabled':''}>Delete case</button></div>
+  <div class="status">${c.busy?'<b>Working:</b> ':''}${esc(c.message||'')}${prog}${c.model?` <small class="hint">· ${esc(c.model)}</small>`:''}</div>
+  <div class="stabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" data-ctab="${k}" aria-selected="${CASETAB===k}">${l}</button>`).join('')}</div><div id="ctab"></div>`;
+ $('#casebox').innerHTML=h;
+ $('#caseback').onclick=casesHome;
+ $('#caseanalyse').onclick=()=>caseDo({action:'analyse'});
+ $('#casedel').onclick=async()=>{if(!confirm('Delete this case and its copies of the evidence?'))return;try{await jpost('/api/cases',{action:'delete',id:c.id});casesHome()}catch(e){toast(e.message)}};
+ $$('#casebox [data-ctab]').forEach(b=>b.onclick=()=>{CASETAB=b.dataset.ctab;renderCase()});
+ const t=$('#ctab'),fu=n=>'/api/cases/file/'+encodeURIComponent(c.id)+'/'+encodeURIComponent(n);let x='';
+ if(CASETAB==='files'){
+  x=`<div class="row"><label class="btn" style="cursor:pointer">Add evidence<input type="file" id="caseup" multiple hidden></label><span class="hint">Documents, PDFs, text and chat exports, screenshots, photos, short videos. Audio: add a transcript.</span></div>`+
+  (c.files.map(f=>{const p=f.photo;return `<div class="card"><b>${esc(f.name)}</b> <small>· ${esc(f.kind)} · ${f.read?(f.facts||0)+' facts':'not read yet'}</small>
+   <button class="btn" style="float:right;padding:.2rem .5rem" data-unfile="${esc(f.name)}" ${c.busy?'disabled':''}>Remove</button>
+   ${f.error?`<div class="unv">${esc(f.error)}</div>`:''}
+   ${f.kind==='image'?`<a href="${fu(f.name)}" target="_blank"><img class="thumb" loading="lazy" src="${fu(f.name)}" alt=""></a>`:''}
+   ${p?`<div><small>${Object.entries(p.meta||{}).map(([k,v])=>esc(k)+': '+esc(v)).join(' · ')||'no file information'}</small></div>${(p.flags||[]).map(fl=>`<div class="unv">⚑ ${esc(fl)}</div>`).join('')}<details><summary class="hint">What it shows</summary><pre>${esc(p.description||'')}</pre></details>`:''}</div>`}).join('')||'<p class="hint">No evidence yet.</p>');
+ }else if(CASETAB==='facts'){
+  x=`<p class="hint">Every fact keeps its source. <span class="unv">Amber</span> means its quote couldn't be found word for word in the file; things seen in pictures are observations, not quotes.</p>`+
+  c.facts.map(f=>`<div class="card" id="cf-${esc(f.id)}"><span class="fid">${esc(f.id)}</span>${esc(f.fact)}<br><small>${esc(f.source)}${f.part?' · '+esc(f.part):''}${f.when?' · when: '+esc(f.when):''}${f.where?' · where: '+esc(f.where):''}${f.who&&f.who.length?' · '+esc(f.who.join(', ')):''}</small>
+   ${f.quote?`<div class="${f.verified?'hint':'unv'}">“${esc(f.quote)}”${f.verified?'':' (not found in the file)'}</div>`:''}</div>`).join('')
+  +(c.people&&c.people.length?`<h3>People</h3>`+c.people.map(p=>`<div class="card"><b>${esc(p.name)}</b> <small>· ${p.facts.length} mention(s)</small><br>${fids(p.facts.slice(0,30))}</div>`).join(''):'');
+ }else if(CASETAB==='timeline'){
+  x=c.timeline.map(e=>`<div class="card"><b>${esc(e.when||'undated')}</b> — ${esc(e.what)}<br>${fids(e.facts)}</div>`).join('')||'<p class="hint">Analyse the evidence to build a timeline.</p>';
+ }else if(CASETAB==='contra'){
+  x=c.contradictions.map(e=>`<div class="card sev-${esc(e.severity)}"><small>${esc(e.severity)}</small> ${esc(e.issue)}<br>${fids(e.facts)}</div>`).join('')||'<p class="hint">No contradictions found (yet).</p>';
+ }else if(CASETAB==='details'){
+  x=c.details.map(e=>`<div class="card"><b>${esc(e.detail)}</b><br>${esc(e.why)}<br>${fids(e.facts)}</div>`).join('')+
+   (c.questions.length?'<h3>What\'s missing</h3>'+c.questions.map(q=>`<div class="card">${esc(q.question)}${q.where?`<br><small>${esc(q.where)}</small>`:''}</div>`).join(''):'')||'<p class="hint">Analyse the evidence first.</p>';
+ }else if(CASETAB==='theories'){
+  x=`<textarea id="theory" placeholder="State a theory to test, e.g. “Sam was not at home when the message was sent.”"></textarea>
+  <div class="row"><button class="btn" id="testth" ${c.busy?'disabled':''}>Test it</button><button class="btn" id="suggth" ${c.busy?'disabled':''}>Suggest theories</button></div><div id="sugg"></div>`+
+  c.theories.slice().reverse().map(th=>`<div class="card"><span class="v v-${esc(th.verdict.split(' ')[0])}">${esc(th.verdict)}</span> <b>${esc(th.theory)}</b><p>${esc(th.summary)}</p>
+   ${th.requires.length?`<small>Requires:</small><ul>${th.requires.map(r=>`<li>${esc(r)}</li>`).join('')}</ul>`:''}
+   ${th.for.length?`<small>For:</small><ul>${th.for.map(r=>`<li>${fids(r.facts)}${esc(r.why)}</li>`).join('')}</ul>`:''}
+   ${th.against.length?`<small>Against:</small><ul>${th.against.map(r=>`<li>${fids(r.facts)}${esc(r.why)}</li>`).join('')}</ul>`:''}
+   ${th.missing.length?`<small>Missing evidence:</small><ul>${th.missing.map(r=>`<li>${esc(r)}</li>`).join('')}</ul>`:''}
+   ${th.alternatives.length?`<small>Other explanations:</small><ul>${th.alternatives.map(r=>`<li>${esc(r)}</li>`).join('')}</ul>`:''}</div>`).join('');
+ }else if(CASETAB==='ask'){
+  x=`<textarea id="caseq" placeholder="Ask about the case"></textarea><div class="row"><button class="btn" id="caseask" ${c.busy?'disabled':''}>Ask</button></div>`+
+  c.qa.slice().reverse().map(a=>`<div class="card"><b>${esc(a.q)}</b><pre>${esc(a.a).replace(/\[(F\d+)\]/g,'<span class="fid" data-fid="$1">$1</span>')}</pre></div>`).join('');}
+ t.innerHTML=x;
+ const up=$('#caseup');if(up)up.onchange=async()=>{const ids=[];toast('uploading…');for(const f of up.files){try{ids.push(await uploadOne(f))}catch(e){toast(e.message)}}if(ids.length)caseDo({action:'add',uploads:ids})};
+ $$('#ctab [data-unfile]').forEach(b=>b.onclick=()=>caseDo({action:'unfile',file:b.dataset.unfile}));
+ const tt=$('#testth');if(tt)tt.onclick=()=>{const v=$('#theory').value.trim();if(v)caseDo({action:'theory',theory:v})};
+ const sg=$('#suggth');if(sg)sg.onclick=async()=>{sg.disabled=true;sg.textContent='Thinking…';try{const o=await jpost('/api/cases',{action:'suggest',id:c.id});
+  $('#sugg').innerHTML=o.theories.map(s=>`<button class="btn" style="display:block;text-align:left;margin:.25rem 0" data-sug>${esc(s)}</button>`).join('');
+  $$('#sugg [data-sug]').forEach(b=>b.onclick=()=>{$('#theory').value=b.textContent})}catch(e){toast(e.message)}sg.disabled=false;sg.textContent='Suggest theories'};
+ const ak=$('#caseask');if(ak)ak.onclick=()=>{const v=$('#caseq').value.trim();if(v)caseDo({action:'ask',question:v})};
+ $$('#ctab .fid[data-fid]').forEach(s=>{const f=cfact(s.dataset.fid);if(f)s.title=f.fact+' — '+f.source+(f.quote?'\n“'+f.quote+'”':'');s.onclick=()=>{CASETAB='facts';renderCase();const el=document.getElementById('cf-'+s.dataset.fid);if(el){el.scrollIntoView({block:'center'});el.style.outline='2px solid var(--accent)'}}})}
+$('#openCases').onclick=()=>{openPanel('#cases');CASE?openCase(CASE.id):casesHome()};
 </script>
 </body>
 </html>
