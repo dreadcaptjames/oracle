@@ -318,6 +318,11 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .md .mdh{margin:1.1em 0 .45em;font:600 1.05em var(--sans);color:var(--fg)}.md h2.mdh{font-size:1.18em}
 .md .code .cp{min-height:32px;padding:0 .8rem}
 .composer .col{position:relative}
+#jumpEnd{position:absolute;left:50%;top:-3.1rem;transform:translate(-50%,.6rem);opacity:0;pointer-events:none;z-index:5;
+ width:2.4rem;height:2.4rem;border-radius:50%;display:grid;place-items:center;background:var(--bg2);color:var(--ink);
+ border:1px solid var(--line);box-shadow:0 .3rem 1.2rem rgba(0,0,0,.35);cursor:pointer;transition:opacity .2s,transform .2s}
+#jumpEnd.on{opacity:1;pointer-events:auto;transform:translate(-50%,0)}
+#jumpEnd:hover{border-color:var(--accent);color:var(--accent)}
 #f.box{position:relative}
 #slash{position:absolute;left:0;right:0;bottom:calc(100% + .5rem);z-index:30;max-height:min(22rem,50vh);overflow:auto;
  background:var(--bg2);border:1px solid var(--line);border-radius:.9rem;padding:.35rem;box-shadow:0 -8px 30px rgba(0,0,0,.45);
@@ -953,6 +958,7 @@ body.code #q::placeholder{color:var(--accent2)}
   </div></div>
 
   <footer class="composer"><div class="col">
+    <button type="button" id="jumpEnd" aria-label="Jump to the latest reply" title="Jump to the latest reply"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 4v15m-6-6 6 6 6-6"/></svg></button>
     <div id="awaken" role="status" aria-live="polite"><span id="awtext"></span><div class="track indef" id="awtrack"><i id="awbar"></i></div></div>
     <div id="tempbar" role="status" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-temporary"></use></svg> <b>Temporary conversation</b>: it isn't saved to your history and isn't remembered in other conversations. It's gone when you start a new one or close ORACLE.</div>
     <div id="fullbar" role="status" hidden><span id="fulltext"></span><button type="button" class="btn" id="carryover">Continue in a new conversation <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-forward"></use></svg></button></div>
@@ -1273,6 +1279,9 @@ function parseSlash(text){const m=String(text||'').match(/^\/([\w-]+)(?:\s+([\s\
 /* =========================================================== cards */
 const nearBottom=()=>scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight<120;
 const toBottom=(force)=>{if(force||nearBottom())scroller.scrollTop=scroller.scrollHeight};
+const jumpEnd=$('#jumpEnd'),showJump=()=>jumpEnd.classList.toggle('on',scroller.scrollHeight-scroller.scrollTop-scroller.clientHeight>400);
+scroller.addEventListener('scroll',showJump,{passive:true});new ResizeObserver(showJump).observe(feed);
+jumpEnd.onclick=()=>scroller.scrollTo({top:scroller.scrollHeight,behavior:'smooth'});
 function attRow(list){if(!list||!list.length)return'';
  return `<div class="q-att">${list.map(a=>`<a class="th-link" href="${esc(a.url)}" target="_blank" rel="noopener">${chipHTML(Object.assign({state:'ready',supported:true},a),false)}</a>`+
   (a.kind==='image'?`<button class="link" onclick="openEditor('${esc(a.id)}','${esc(a.url)}')" title="Change part of this photo"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg> edit</button>`:'')).join('')}</div>`}
