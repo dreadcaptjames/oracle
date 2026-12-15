@@ -3193,7 +3193,7 @@ function renderCase(){const c=CASE;$('#caseTitle').textContent=c.name;
  let h=`<div class="row"><button class="btn" id="caseback">← All cases</button><span style="flex:1"></span>
   <button class="btn" id="caseanalyse" ${c.busy?'disabled':''}>${c.facts.length?'Analyse again':'Analyse'}</button>
   <button class="btn" id="casedel" ${c.busy?'disabled':''}>Delete case</button></div>
-  <div class="status">${c.busy?'<b>Working:</b> ':''}${esc(c.message||'')}${prog}${c.model?` <small class="hint">· ${esc(c.model)}</small>`:''}</div>
+  <div class="status">${c.busy?'<b>Working:</b> ':''}${esc(c.message||'')}${prog}${c.model?` <small class="hint">· analysed with ${esc(c.model)}</small>`:''}</div>
   <div class="stabs" role="tablist">${tabs.map(([k,l])=>`<button role="tab" data-ctab="${k}" aria-selected="${CASETAB===k}">${l}</button>`).join('')}</div><div id="ctab"></div>`;
  $('#casebox').innerHTML=h;
  $('#caseback').onclick=casesHome;
@@ -3216,7 +3216,7 @@ function renderCase(){const c=CASE;$('#caseTitle').textContent=c.name;
  }else if(CASETAB==='timeline'){
   x=c.timeline.map(e=>`<div class="card"><b>${esc(e.when||'undated')}</b> — ${esc(e.what)}<br>${fids(e.facts)}</div>`).join('')||'<p class="hint">Analyse the evidence to build a timeline.</p>';
  }else if(CASETAB==='contra'){
-  x=c.contradictions.map(e=>`<div class="card sev-${esc(e.severity)}"><small>${esc(e.severity)}</small> ${esc(e.issue)}<br>${fids(e.facts)}</div>`).join('')||'<p class="hint">No contradictions found (yet).</p>';
+  x=c.contradictions.map(e=>`<div class="card sev-${esc(e.severity)}"><small>${esc(e.severity)}${e.source==='rule'?' · found by checking times and places':''}${e.checked?' · double-checked':''}</small> ${esc(e.issue)}<br>${fids(e.facts)}</div>`).join('')||'<p class="hint">No contradictions found (yet).</p>';
  }else if(CASETAB==='details'){
   x=c.details.map(e=>`<div class="card"><b>${esc(e.detail)}</b><br>${esc(e.why)}<br>${fids(e.facts)}</div>`).join('')+
    (c.questions.length?'<h3>What\'s missing</h3>'+c.questions.map(q=>`<div class="card">${esc(q.question)}${q.where?`<br><small>${esc(q.where)}</small>`:''}</div>`).join(''):'')||'<p class="hint">Analyse the evidence first.</p>';

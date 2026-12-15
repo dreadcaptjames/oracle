@@ -18,9 +18,12 @@ import threading
 import time
 from pathlib import Path
 
+from . import casecheck as cc
+
 CHUNK = 6000          # characters of a document read per extraction call
 MAX_TEXT = 400_000    # characters read from any one document
 MAX_FACTS_IN_PROMPT = 400
+MAX_CRITIC = 25      # contradictions double-checked per analysis
 
 _lock = threading.Lock()
 _jobs: dict = {}
@@ -40,16 +43,28 @@ unusual, out of place, or suggesting the picture was edited or staged (mismatche
 edges, cloned areas, inconsistent resolution). Separate what you can see from what you infer."""
 
 ANALYSE_SYSTEM = """You are a sceptical forensic analyst. You are given a numbered evidence record (each fact has
-an id like F12, its source file, and whether its quote was verified in the file). Work ONLY from the record.
-Reply with JSON only:
-{"timeline": [{"when": "...", "what": "...", "facts": ["F1"]}],
- "contradictions": [{"facts": ["F3", "F9"], "issue": "what doesn't fit", "severity": "high|medium|low"}],
- "details": [{"detail": "something easy to miss", "why": "why it matters", "facts": ["F4"]}],
+an id like F12, its source file, and whether its quote was verified in the file), plus checks already made by
+code. Work ONLY from the record. Reply with JSON only:
+{"details": [{"detail": "something easy to miss", "why": "why it matters", "facts": ["F4"]}],
  "questions": [{"question": "what would settle something", "where": "which record or source would answer it"}]}
-Timeline: events in time order, with times as precise as the sources allow. Contradictions: two or more facts
-that cannot all be true, or accounts that disagree (times, places, amounts, who was there). Details: what a
-careful investigator would notice and a casual reader would not. Questions: gaps that matter. Never invent
-facts; cite ids for every item."""
+Details: what a careful investigator would notice and a casual reader would not (a changed story, an odd word, a
+time zone, a gap, something that should be there and isn't). Questions: gaps that matter. Never invent facts;
+cite ids for every detail."""
+
+CONTRA_SYSTEM = """You are a sceptical forensic analyst comparing a small group of related facts from an evidence
+record. Compare every fact with every other: times, places, amounts, who was there, what was said, and accounts
+of the same event that disagree. Report only real conflicts: facts that cannot all be true, or accounts that
+clearly differ. Different events at different times are not conflicts. Reply with JSON only:
+{"contradictions": [{"facts": ["F3", "F9"], "issue": "exactly what doesn't fit", "severity": "high|medium|low"}]}
+No conflicts → {"contradictions": []}."""
+
+CRITIC_SYSTEM = """You are checking another analyst's work. You are given a claimed contradiction and the facts it
+cites, with their quotes. Decide strictly whether the facts really conflict as claimed, or whether it is a
+misreading, a different event, a different person, or compatible once read carefully. Reply with JSON only:
+{"holds": true or false, "severity": "high|medium|low", "issue": "the conflict restated precisely, or why it doesn't hold"}"""
+
+THINK = ("\nFirst reason step by step inside <think> and </think>, checking each point against the facts. Then, after "
+         "</think>, give the reply.")
 
 THEORY_SYSTEM = """You are a sceptical forensic analyst whose job is to shoot holes in theories. You are given a
 numbered evidence record and a theory. Test the theory against the record ONLY. Work out what must be true if the
@@ -209,7 +224,20 @@ def file_path(cid: str, name: str) -> Path | None:
 
 # ------------------------------------------------------------------ helpers
 
+def _strip_think(raw: str) -> str:
+    raw = raw or ""
+    if "</think>" in raw:
+        raw = raw.rsplit("</think>", 1)[1]
+    return raw.strip()
+
+
+def _reason(llm, prompt: str, system: str, model, temperature: float = 0.2) -> str:
+    """A request with step-by-step reasoning first; only the reply after the reasoning is returned."""
+    return _strip_think(llm.generate(prompt, system=system + THINK, model=model, temperature=temperature))
+
+
 def _json(raw: str) -> dict:
+    raw = _strip_think(raw)
     m = re.search(r"\{.*\}", raw or "", re.S)
     if not m:
         return {}
@@ -289,8 +317,9 @@ def photo_flags(meta: dict) -> list:
     return flags
 
 
-def record_block(c: dict, limit: int = MAX_FACTS_IN_PROMPT) -> str:
-    facts = c.get("facts", [])[:limit]
+def record_block(c: dict, limit: int = MAX_FACTS_IN_PROMPT, facts: list | None = None) -> str:
+    total = len(c.get("facts", [])) if facts is None else len(facts)
+    facts = (c.get("facts", []) if facts is None else facts)[:limit]
     lines = []
     for f in facts:
         bits = [f.get("fact", "")]
@@ -303,7 +332,7 @@ def record_block(c: dict, limit: int = MAX_FACTS_IN_PROMPT) -> str:
         v = "quote verified" if f.get("verified") else ("observed in picture" if f.get("kind") == "observation"
                                                        else "quote NOT found in file")
         lines.append(f"{f['id']} [{f.get('source', '?')}; {v}] " + " | ".join(bits))
-    more = len(c.get("facts", [])) - len(facts)
+    more = total - len(facts)
     return "\n".join(lines) + (f"\n(+{more} more facts not shown)" if more > 0 else "")
 
 
@@ -462,28 +491,75 @@ def _analyse(cid: str, llm):
                     g.update(read=True, facts=len(got), **{k: f[k] for k in ("photo", "error") if k in f})
             _save(cur)
         c = load(cid)
-    _update(cid, status="analysing", message="looking for contradictions and missed details", step=0, total=0)
     c = load(cid)
     if not c["facts"]:
         _update(cid, status="done", message="Nothing readable was found in the evidence.")
         return
-    raw = llm.generate(f"Case: {c['name']}\n\nEvidence record:\n{record_block(c)}", system=ANALYSE_SYSTEM,
-                       model=model, temperature=0.2)
-    d = _json(raw)
-    tl = [{"when": str(t.get("when", ""))[:80], "what": str(t.get("what", ""))[:300], "facts": _valid_ids(c, t.get("facts"))}
-          for t in (d.get("timeline") or []) if isinstance(t, dict) and t.get("what")]
-    co = [{"facts": _valid_ids(c, x.get("facts")), "issue": str(x.get("issue", ""))[:400],
-           "severity": x.get("severity") if x.get("severity") in ("high", "medium", "low") else "medium"}
-          for x in (d.get("contradictions") or []) if isinstance(x, dict) and x.get("issue")]
-    co = [x for x in co if len(x["facts"]) >= 1]
-    de = [{"detail": str(x.get("detail", ""))[:300], "why": str(x.get("why", ""))[:300], "facts": _valid_ids(c, x.get("facts"))}
-          for x in (d.get("details") or []) if isinstance(x, dict) and x.get("detail")]
+    facts = c["facts"]
+    byid = {f["id"]: f for f in facts}
+    # 1. what code can do reliably: a properly sorted timeline, links between files, rule-based conflicts
+    _update(cid, status="analysing", message="sorting the timeline and checking times and places", step=0, total=0)
+    tl = cc.timeline(facts)
+    links = cc.shared_identifiers(facts)
+    candidates = cc.rule_conflicts(facts)
+    # 2. focused comparison: a few related facts at a time, reasoning first
+    grs = cc.groups(facts)
+    for i, (title, fs) in enumerate(grs, 1):
+        _update(cid, message=f"comparing {title}", step=i, total=len(grs))
+        try:
+            d = _json(_reason(llm, f"Case: {c['name']}\nGroup: {title}\n\nFacts:\n{record_block(c, facts=fs)}",
+                              CONTRA_SYSTEM, model))
+        except Exception:
+            continue
+        for x in d.get("contradictions") or []:
+            if isinstance(x, dict) and x.get("issue"):
+                ids = _valid_ids(c, x.get("facts"))
+                if ids:
+                    candidates.append({"facts": ids, "issue": str(x["issue"])[:400], "source": "model",
+                                       "severity": x.get("severity") if x.get("severity") in ("high", "medium", "low") else "medium"})
+    # 3. a critic re-checks every claimed contradiction against the quotes; the ones that don't hold are dropped
+    co, seen = [], set()
+    candidates = [x for x in candidates if not (frozenset(x["facts"]) in seen or seen.add(frozenset(x["facts"])))]
+    for i, x in enumerate(candidates[:MAX_CRITIC], 1):
+        _update(cid, message="double-checking each contradiction", step=i, total=min(len(candidates), MAX_CRITIC))
+        cited = "\n".join(f"{fid} [{byid[fid].get('source')}] {byid[fid].get('fact')} | when: {byid[fid].get('when') or '?'}"
+                          f" | where: {byid[fid].get('where') or '?'} | quote: “{byid[fid].get('quote') or ''}”"
+                          for fid in x["facts"] if fid in byid)
+        try:
+            v = _json(_reason(llm, f"Claimed contradiction: {x['issue']}\n\nCited facts:\n{cited}", CRITIC_SYSTEM, model, 0.1))
+        except Exception:
+            v = {}
+        if v.get("holds") is False:
+            continue
+        if v.get("holds") is True:
+            x["checked"] = True
+            if v.get("severity") in ("high", "medium", "low"):
+                x["severity"] = v["severity"]
+            if str(v.get("issue", "")).strip():
+                x["issue"] = str(v["issue"])[:400]
+        co.append(x)
+    co.sort(key=lambda x: {"high": 0, "medium": 1, "low": 2}[x["severity"]])
+    # 4. details and open questions over the whole record, with the code's findings in front of it
+    _update(cid, message="looking for details that are easy to miss", step=0, total=0)
+    known = "\n".join(f"- {e['kind']} {e['value']} appears in {', '.join(e['sources'])} ({', '.join(e['facts'][:6])})"
+                      for e in links) or "- none"
+    d = _json(_reason(llm, f"Case: {c['name']}\n\nEvidence record:\n{record_block(c)}\n\nFound by code — identifiers "
+                           f"shared between files:\n{known}\nContradictions already found: {len(co)}", ANALYSE_SYSTEM, model))
+    de = [{"detail": f"The same {e['kind']} ({e['value']}) appears in {len(e['sources'])} files: {', '.join(e['sources'])}.",
+           "why": "A link between sources: check that it means what it seems to.", "facts": e["facts"][:12]} for e in links]
+    de += [{"detail": str(x.get("detail", ""))[:300], "why": str(x.get("why", ""))[:300], "facts": _valid_ids(c, x.get("facts"))}
+           for x in (d.get("details") or []) if isinstance(x, dict) and x.get("detail")]
     qs = [{"question": str(x.get("question", ""))[:300], "where": str(x.get("where", ""))[:200]}
           for x in (d.get("questions") or []) if isinstance(x, dict) and x.get("question")]
-    unverified = sum(1 for f in c["facts"] if not f.get("verified") and f.get("kind") != "observation")
+    undated = sum(1 for f in facts if f.get("when") and cc.parse_when(f["when"]) == (None, None))
+    if undated:
+        qs.append({"question": f"{undated} fact(s) have times ORACLE couldn't place on the timeline (e.g. 'that evening').",
+                   "where": "Facts tab: look for the 'when' that isn't a date or clock time"})
+    unverified = sum(1 for f in facts if not f.get("verified") and f.get("kind") != "observation")
     _update(cid, status="done", timeline=tl, contradictions=co, details=de, questions=qs, people=people(c),
-            model=model, analysed=time.time(),
-            message=f"Read {len(c['files'])} item(s): {len(c['facts'])} facts, {len(co)} contradiction(s)."
+            model=model, analysed=time.time(), step=0, total=0,
+            message=f"Read {len(c['files'])} item(s): {len(facts)} facts, {len(co)} contradiction(s) after double-checking"
+                    f" ({len(candidates) - len(co)} rejected)."
                     + (f" {unverified} fact(s) had quotes that couldn't be found in the file; treat those with care."
                        if unverified else ""))
 
@@ -506,8 +582,9 @@ def _test(cid: str, theory: str, llm):
     _update(cid, status="testing", message=f"testing: {theory[:80]}")
     model = model_for(llm)
     c = load(cid)
-    raw = llm.generate(f"Evidence record:\n{record_block(c)}\n\nTheory to test: {theory}", system=THEORY_SYSTEM,
-                       model=model, temperature=0.2)
+    rel = cc.relevant(c["facts"], theory, limit=120)
+    raw = _reason(llm, f"Evidence record (the facts that bear on the theory, {len(rel)} of {len(c['facts'])}):\n"
+                       f"{record_block(c, facts=rel)}\n\nTheory to test: {theory}", THEORY_SYSTEM, model)
     d = _json(raw)
     pts = lambda k: [{"facts": _valid_ids(c, x.get("facts")), "why": str(x.get("why", ""))[:400]}  # noqa: E731
                      for x in (d.get(k) or []) if isinstance(x, dict) and x.get("why")]
@@ -527,7 +604,7 @@ def suggest(cid: str, llm) -> list:
     c = load(cid)
     if not c or not c.get("facts"):
         raise ValueError("analyse the evidence first")
-    raw = llm.generate(f"Evidence record:\n{record_block(c)}", system=SUGGEST_SYSTEM, model=model_for(llm), temperature=0.5)
+    raw = _reason(llm, f"Evidence record:\n{record_block(c)}", SUGGEST_SYSTEM, model_for(llm), 0.5)
     return [str(t)[:300] for t in (_json(raw).get("theories") or []) if str(t).strip()][:4]
 
 
@@ -544,8 +621,9 @@ def ask(cid: str, question: str, llm):
     def run():
         _update(cid, status="testing", message="thinking about your question")
         cur = load(cid)
-        ans = llm.generate(f"Evidence record:\n{record_block(cur)}\n\nQuestion: {question}", system=ASK_SYSTEM,
-                           model=model_for(llm), temperature=0.2)
+        rel = cc.relevant(cur["facts"], question, limit=120)
+        ans = _reason(llm, f"Evidence record (the facts that bear on the question, {len(rel)} of {len(cur['facts'])}):\n"
+                           f"{record_block(cur, facts=rel)}\n\nQuestion: {question}", ASK_SYSTEM, model_for(llm))
         with _lock:
             cur = load(cid)
             cur["qa"] = (cur.get("qa", []) + [{"q": question, "a": ans.strip()[:6000], "when": time.time()}])[-30:]

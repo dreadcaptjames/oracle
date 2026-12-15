@@ -15,17 +15,20 @@ class FakeLLM:
 
     def generate(self, prompt, system="", model=None, temperature=0.2, **kw):
         self.calls.append((system, model))
-        if system == cases.EXTRACT_SYSTEM:
+        if system.startswith(cases.EXTRACT_SYSTEM):
             return json.dumps({"facts": [
                 {"fact": "Sam says he left at 9pm", "who": ["Sam"], "when": "9pm", "where": "home",
                  "kind": "statement", "quote": "I left at 9pm"},
-                {"fact": "Invented fact", "who": [], "quote": "words that are not there"}]})
-        if system == cases.ANALYSE_SYSTEM:
-            return json.dumps({"timeline": [{"when": "9pm", "what": "Sam leaves", "facts": ["F1", "F99"]}],
-                               "contradictions": [{"facts": ["F1", "F2"], "issue": "times differ", "severity": "high"},
-                                                  {"facts": ["F77"], "issue": "made up"}],
-                               "details": [], "questions": [{"question": "Phone records?"}]})
-        if system == cases.THEORY_SYSTEM:
+                {"fact": "Invented fact", "who": ["Sam"], "quote": "words that are not there"}]})
+        if system.startswith(cases.CONTRA_SYSTEM):
+            return "<think>{compare}</think>" + json.dumps({"contradictions": [
+                {"facts": ["F1", "F2"], "issue": "times differ", "severity": "high"},
+                {"facts": ["F1", "F2", "F3"], "issue": "dupe-ish"}, {"facts": ["F77"], "issue": "made up"}]})
+        if system.startswith(cases.CRITIC_SYSTEM):
+            return json.dumps({"holds": "dupe" not in prompt, "severity": "low"})
+        if system.startswith(cases.ANALYSE_SYSTEM):
+            return json.dumps({"details": [], "questions": [{"question": "Phone records?"}]})
+        if system.startswith(cases.THEORY_SYSTEM):
             return '```json\n{"verdict": "weak", "summary": "s", "for": [{"facts": ["F1"], "why": "w"}], "against": []}\n```'
         return "Sam left at 9pm [F1]."
 
@@ -54,8 +57,10 @@ def test_case_reads_evidence_and_keeps_sources(tmp_path, monkeypatch):
     f1, f2 = c["facts"]
     assert (f1["id"], f1["verified"], f1["source"]) == ("F1", True, "statement.txt")
     assert f2["verified"] is False and "couldn't be found" in c["message"]
-    assert c["timeline"][0]["facts"] == ["F1"]          # unknown ids dropped
-    assert len(c["contradictions"]) == 1                # contradiction citing nothing real dropped
+    assert c["timeline"][0]["facts"] == ["F1"]          # sorted by code from the facts' times
+    assert len(c["contradictions"]) == 1                # made-up ids dropped; the critic rejected the other
+    assert c["contradictions"][0]["checked"] and c["contradictions"][0]["severity"] == "low"
+    assert c["questions"][0]["question"] == "Phone records?"
     assert c["people"][0]["name"] == "Sam"
     assert all(m == "big" for _, m in llm.calls)
     cases.test_theory(c["id"], "Sam lied", llm)
@@ -128,3 +133,28 @@ def test_drive_exports_google_docs(monkeypatch):
     monkeypatch.setattr(cn, "_drive", fake)
     assert cn.drive_fetch("1234567890abc") == ("Notes.txt", b"doc text")
     assert "text%2Fplain" in urls[-1]
+
+
+def test_code_checks():
+    from oracle import casecheck as cc
+    import datetime as dt
+    assert cc.parse_when("12 March 2024, 9:15pm") == (dt.date(2024, 3, 12), 21 * 60 + 15)
+    assert cc.parse_when("2024-03-12T08:05") == (dt.date(2024, 3, 12), 485)
+    assert cc.parse_when("March 3, 2024") == (dt.date(2024, 3, 3), None)
+    assert cc.parse_when("around 9pm") == (None, 21 * 60) and cc.parse_when("that evening") == (None, None)
+    f = lambda i, **k: dict({"id": i, "fact": "", "quote": "", "who": [], "when": "", "where": "", "source": "a"}, **k)
+    facts = [f("F1", fact="Sam left the bar", who=["Sam"], when="12 March 2024 9:40pm", where="The Anchor bar", source="a.txt"),
+             f("F2", fact="Sam was at home", who=["Sam"], when="12 March 2024 9:30pm", where="home", source="b.txt"),
+             f("F3", fact="Sam left work", who=["Sam"], when="12 March 2024 6pm", where="", source="c.txt"),
+             f("F4", fact="Sam left work", who=["Sam"], when="12 March 2024 8pm", where="", source="d.txt"),
+             f("F5", fact="Call from +1 (555) 201-3344 paid $1,200.00", source="a.txt"),
+             f("F6", fact="Number 555-201-3344 belongs to Jo, owed $1200", source="b.txt")]
+    assert [t["facts"][0] for t in cc.timeline(facts)] == ["F3", "F4", "F2", "F1"]
+    co = cc.rule_conflicts(facts)
+    assert any(set(x["facts"]) == {"F1", "F2"} and x["severity"] == "high" for x in co)
+    assert any(set(x["facts"]) == {"F3", "F4"} for x in co)
+    kinds = {e["kind"] for e in cc.shared_identifiers(facts)}
+    assert {"phone", "amount"} <= kinds
+    assert cc.groups(facts)[0][0] == "everything about Sam"
+    assert [x["id"] for x in cc.relevant(facts, "Where was Sam at home?", limit=2)] == ["F1", "F2"] or \
+        "F2" in [x["id"] for x in cc.relevant(facts, "Where was Sam at home?", limit=2)]
