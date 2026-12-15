@@ -85,7 +85,11 @@ def test_stop_interrupts_a_streaming_answer(monkeypatch):
             got["r"] = "stopped"
         finally:
             jobs.end()
-    t = threading.Thread(target=worker); t.start(); time.sleep(0.5)
+    t = threading.Thread(target=worker); t.start()
+    end = time.time() + 10  # slow machines (CI) can take a while to send the first words
+    while not tokens and time.time() < end:
+        time.sleep(0.05)
+    time.sleep(0.2)
     jobs.cancel(); t.join(3)
     srv.shutdown()
     assert got["r"] == "stopped" and 0 < len(tokens) < 50
