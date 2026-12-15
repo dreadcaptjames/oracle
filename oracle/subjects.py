@@ -230,8 +230,10 @@ def start(name: str, llm=None, web: bool = True, arch: str | None = None) -> dic
     if arch is None:
         from . import imagemodels
         arch = train_arch(imagemodels.get(None))
-    if taste.hardware()["max"] != "full":
-        raise ValueError("this computer's graphics card can't train add-ons")
+    from . import taste_train
+    cap = taste_train.capacity(arch)
+    if not cap["ok"]:
+        raise ValueError(cap["reason"])
     with _lock:
         if busy(sid):
             raise ValueError(f"already learning {name}")
@@ -294,15 +296,16 @@ def _run(sid: str, llm, web: bool = True, arch: str = "sdxl"):
         py = taste_train.ensure_trainer(say)
         base = taste_train.base_model(say, arch=arch)
         g = imagegen.gpu()
-        cfg = taste_train.plan({}, len(keep), int(g.get("vram_mb") or 0))
-        cfg["steps"] = max(500, min(2000, 80 * len(keep)))
-        if arch == "sd15":
-            cfg["resolution"] = 512
+        cfg = taste_train.plan({}, len(keep), int(g.get("vram_mb") or 0), arch)
+        cfg["steps"] = max(500, min(2000, 80 * len(keep))) if cfg["mode"] != "cpu" else min(cfg["steps"], 400)
+        if cfg["mode"] != "normal":
+            say({"low": "smaller graphics card: learning at a lower resolution",
+                 "cpu": "no usable graphics card: learning on the processor (this takes hours)"}[cfg["mode"]])
         work = root() / sid / "train"
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir(parents=True, exist_ok=True)
         vae = imagegen.root() / "models" / imagegen.MODEL["vae_file"]
-        job = dict(cfg, arch=arch, base=base["path"], vae=str(vae) if vae.exists() and arch == "sdxl" else "", images=[str(f) for f in keep],
+        job = dict(cfg, base=base["path"], vae=str(vae) if vae.exists() and arch == "sdxl" else "", images=[str(f) for f in keep],
                    captions=captions, out=str(work), resume=False, name=name, trigger=trig,
                    seed=random.randint(1, 2**31 - 1))
         (work / "job.json").write_text(json.dumps(job))

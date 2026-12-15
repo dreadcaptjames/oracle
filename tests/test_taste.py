@@ -33,7 +33,8 @@ def test_tiers_follow_the_hardware():
     assert L({"vendor": None}, 8, "linux") == {"max": "lite", "recommended": "lite", "notes": L({"vendor": None}, 8, "linux")["notes"]}
     assert L({"vendor": None}, 32, "win32")["max"] == "standard"
     assert L({"vendor": "nvidia", "vram_mb": 4000}, 16, "win32")["max"] == "lite"
-    assert L({"vendor": "nvidia", "vram_mb": 8000}, 16, "win32")["max"] == "standard"
+    assert L({"vendor": "nvidia", "vram_mb": 6000}, 16, "win32")["max"] == "standard"
+    assert L({"vendor": "nvidia", "vram_mb": 8000}, 16, "win32")["max"] == "full"
     big = L({"vendor": "nvidia", "vram_mb": 24000}, 64, "win32")
     assert big["max"] == "full" and big["recommended"] == "standard"
     assert L({"vendor": "amd", "vram_mb": 16000}, 32, "linux")["max"] == "full"

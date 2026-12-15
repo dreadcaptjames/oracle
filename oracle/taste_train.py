@@ -77,8 +77,9 @@ def check(pid: str) -> dict:
         return {"ok": False, "reason": "no such style", "images": []}
     if taste.settings()["tier"] != "full":
         return {"ok": False, "reason": "Training needs the Full level (Settings → Taste engine).", "images": []}
-    if taste.hardware()["max"] != "full":
-        return {"ok": False, "reason": "This computer's graphics card can't train.", "images": []}
+    cap = capacity("sdxl")
+    if not cap["ok"]:
+        return {"ok": False, "reason": cap["reason"][:1].upper() + cap["reason"][1:] + ".", "images": []}
     if p.get("use") == "web":
         return {"ok": False, "reason": "Web design styles don't need training: they're a design system.", "images": []}
     images = [e for e in p["examples"] if e.get("file") and e.get("status") == "done"]
@@ -102,10 +103,54 @@ def caption(e: dict, trigger: str) -> str:
     return ", ".join(b for b in bits if b)
 
 
-def plan(p: dict, n: int, vram_mb: int) -> dict:
-    """Steps, resolution and rank for the number of examples and the card's memory."""
-    return {"steps": max(400, min(2000, 100 * n)), "resolution": 1024 if vram_mb >= 16000 else 768,
-            "rank": 16, "lr": 1e-4}
+def plan(p: dict, n: int, vram_mb: int, arch: str = "sdxl") -> dict:
+    """Steps, resolution and rank for the number of examples and the card's memory (smaller cards train at a lower
+    resolution with a smaller add-on, which fits in less memory)."""
+    cap = capacity(arch)
+    cfg = {"steps": max(400, min(2000, 100 * n)), "resolution": 1024 if vram_mb >= 16000 else 768,
+           "rank": 16, "lr": 1e-4, "mode": cap["mode"] or "normal", "arch": arch}
+    if arch == "sd15":
+        cfg["resolution"] = 512
+    if cap["mode"] == "low":
+        cfg.update(rank=8, resolution=640 if arch == "sdxl" else 512)
+    elif cap["mode"] == "cpu":
+        cfg.update(rank=8, resolution=448, steps=min(cfg["steps"], 400), lr=2e-4)
+    return cfg
+
+
+def capacity(arch: str = "sdxl", hw: dict | None = None) -> dict:
+    """Whether this computer can train an add-on for the model family: {'ok', 'mode', 'reason'}.
+    mode: 'normal'; 'low' (a smaller graphics card: lower resolution and a smaller add-on); 'cpu' (no usable
+    graphics card: SD 1.5 only, on the processor, which takes hours)."""
+    hw = hw or taste.hardware()
+    g = hw.get("gpu") or {}
+    vendor, vram, ram = g.get("vendor"), int(g.get("vram_mb") or 0), float(hw.get("ram_gb") or 0)
+    plat = hw.get("platform") or ""
+    xl = arch != "sd15"
+    no = lambda r: {"ok": False, "mode": None, "reason": r}
+    if vendor == "nvidia" or (vendor == "amd" and plat.startswith("linux")):
+        normal, low = (11000, 7500) if xl else (6000, 3500)
+        if vram >= normal:
+            return {"ok": True, "mode": "normal", "reason": ""}
+        if vram >= low:
+            return {"ok": True, "mode": "low", "reason": "smaller graphics card: training at a lower resolution"}
+        if xl:
+            return no("this graphics card needs about 8 GB to learn for SDXL models; it can learn for SD 1.5 "
+                      "models (pick one in Settings → Image models)" if vram >= 3500 else
+                      "this graphics card has too little memory to train")
+        return no("this graphics card has too little memory to train (about 4 GB needed)")
+    if vendor == "apple":
+        normal, low = (32, 24) if xl else (16, 12)
+        if ram >= normal:
+            return {"ok": True, "mode": "normal", "reason": ""}
+        if ram >= low:
+            return {"ok": True, "mode": "low", "reason": "less memory: training at a lower resolution"}
+        return no("this Mac needs more memory to learn for SDXL models; it can learn for SD 1.5 models"
+                  if xl and ram >= 12 else "this Mac has too little memory to train")
+    if not xl and ram >= 16:
+        return {"ok": True, "mode": "cpu", "reason": "no usable graphics card: training on the processor (takes hours)"}
+    return no("training for SDXL models needs a graphics card; without one, ORACLE can learn for SD 1.5 models "
+              "(needs 16 GB of memory)" if xl else "training on the processor needs 16 GB of memory")
 
 
 def base_model(progress=None, arch: str = "sdxl") -> dict:
@@ -194,7 +239,7 @@ def _run(pid: str, resume: bool):
         base = base_model(say)
         g = imagegen.gpu()
         trig = trigger_for(p)
-        cfg = plan(p, len(c["images"]), int(g.get("vram_mb") or 0))
+        cfg = plan(p, len(c["images"]), int(g.get("vram_mb") or 0), "sdxl")
         vae = imagegen.root() / "models" / imagegen.MODEL["vae_file"]
         job = dict(cfg, base=base["path"], vae=str(vae) if vae.exists() else "",
                    images=[str(taste._dir(pid) / "examples" / e["file"]) for e in c["images"]],
@@ -365,6 +410,12 @@ with torch.no_grad():
             data.append((lat.to("cpu", dtype), pe.to("cpu", dtype), pooled.to("cpu", dtype)))
 pipe.vae.to("cpu")
 for e in encoders: e.to("cpu")
+if job.get("mode") in ("low", "cpu"):
+    _unet = pipe.unet
+    del encoders, pipe
+    import gc; gc.collect()
+    class _P: pass
+    pipe = _P(); pipe.unet = _unet
 if dev == "cuda":
     torch.cuda.empty_cache()
 

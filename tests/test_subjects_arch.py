@@ -37,3 +37,19 @@ def test_base_model_sd15(tmp_path, monkeypatch):
         taste_train.base_model(arch="sd15")
     (tmp_path / "r.safetensors").write_bytes(b"x")
     assert taste_train.base_model(arch="sd15")["id"] == "r"
+
+
+def test_capacity_small_cards():
+    from oracle.taste_train import capacity
+    hw = lambda v, vram=0, ram=16, plat="win32": {"gpu": {"vendor": v, "vram_mb": vram}, "ram_gb": ram, "platform": plat}
+    assert capacity("sdxl", hw("nvidia", 12000))["mode"] == "normal"
+    assert capacity("sdxl", hw("nvidia", 8000))["mode"] == "low"
+    c = capacity("sdxl", hw("nvidia", 6000))
+    assert not c["ok"] and "SD 1.5" in c["reason"]
+    assert capacity("sd15", hw("nvidia", 6000))["mode"] == "normal"
+    assert capacity("sd15", hw("nvidia", 4000))["mode"] == "low"
+    assert not capacity("sd15", hw("nvidia", 2000))["ok"]
+    assert capacity("sd15", hw(None))["mode"] == "cpu"
+    assert not capacity("sdxl", hw(None))["ok"]
+    assert capacity("sd15", hw("amd", 8000))["mode"] == "cpu"
+    assert capacity("sdxl", hw("amd", 8000, plat="linux"))["mode"] == "low"

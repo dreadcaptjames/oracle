@@ -70,17 +70,17 @@ def limits(g: dict, ram: float, platform: str) -> dict:
     vendor, vram = g.get("vendor"), int(g.get("vram_mb") or 0)
     notes = []
     if vendor == "nvidia":
-        best = "full" if vram >= 10000 else "standard" if vram >= 5500 else "lite"
+        best = "full" if vram >= 7500 else "standard" if vram >= 5500 else "lite"
     elif vendor == "amd":
         if platform.startswith("linux"):
-            best = "full" if vram >= 10000 else "standard" if vram >= 5500 else "lite"
+            best = "full" if vram >= 7500 else "standard" if vram >= 5500 else "lite"
             if best == "full":
                 notes.append("Training on AMD cards uses ROCm on Linux; it works on most recent cards.")
         else:
             best = "standard" if vram >= 5500 else "lite"
             notes.append("Training isn't available for AMD cards on Windows.")
     elif vendor == "apple":
-        best = "full" if ram >= 32 else "standard" if ram >= 16 else "lite"
+        best = "full" if ram >= 24 else "standard" if ram >= 16 else "lite"
         if best == "full":
             notes.append("Training on Apple Silicon works but is slow.")
     else:
