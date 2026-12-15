@@ -396,8 +396,21 @@ def _read_file(c: dict, f: dict, llm, model, say) -> list:
             for g in got:
                 g.update(kind="observation", verified=False)
             facts += got
-    else:
-        f["error"] = "ORACLE can't read this kind of file yet" + (" (audio: add a transcript instead)" if f["kind"] == "audio" else "")
+    if f["kind"] in ("video", "audio"):  # what is said in a recording or video is evidence too
+        from . import transcribe as tr
+        try:
+            say(f"listening to {f['name']}")
+            t = tr.transcribe(path, say)
+            text = tr.to_text(t["segments"])
+            parts = [text[i:i + CHUNK] for i in range(0, len(text), CHUNK - 400)]
+            for i, chunk in enumerate(parts, 1):
+                say(f"reading what is said in {f['name']}" + (f" (part {i} of {len(parts)})" if len(parts) > 1 else ""))
+                facts += _extract(llm, model, chunk, f["name"], "transcript" + (f" part {i}" if len(parts) > 1 else ""), 0)
+        except Exception as e:
+            if f["kind"] == "audio":
+                f["error"] = f"couldn't transcribe it: {e}"[:200]
+    elif f["kind"] not in ("image", "document"):
+        f["error"] = "ORACLE can't read this kind of file yet"
     return facts
 
 

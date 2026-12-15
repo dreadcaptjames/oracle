@@ -186,7 +186,7 @@ def test_photo_goes_to_the_vision_model(oracle_with_files, monkeypatch):
     o, add, png = oracle_with_files
     a = o.ask("what is this?", attachments=[add("p.png", png), add("t.mp3", b"ID3")])
     assert a.meta["kind"] == "vision" and o.llm.calls[-1]["images"] == 1
-    assert any("audio" in r for r in a.reasoning) and [x["name"] for x in a.meta["attachments"]] == ["p.png", "t.mp3"]
+    assert any("t.mp3" in r for r in a.reasoning) and [x["name"] for x in a.meta["attachments"]] == ["p.png", "t.mp3"]
 
 
 def test_documents_are_read_and_cited(oracle_with_files):

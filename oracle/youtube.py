@@ -142,9 +142,13 @@ def fetch(url: str, on_status=None) -> dict:
             "transcript": lines, "thumbnail": info.get("thumbnail") or ""}
 
 
-def frames(url: str, on_status=None, n: int = 8) -> list:
-    """For videos without captions: a small copy of the video, and n frames from it for the vision model."""
-    from . import attachments
+_SMALL = {}
+
+
+def small_copy(url: str, on_status=None) -> Path:
+    """A small copy of the video (sound included), downloaded once per link."""
+    if url in _SMALL and _SMALL[url].exists():
+        return _SMALL[url]
     yt = _ytdlp()
     (on_status or (lambda m: None))("downloading a small copy to look at")
     d = Path(tempfile.mkdtemp(prefix="oracle-yt-"))
@@ -155,7 +159,21 @@ def frames(url: str, on_status=None, n: int = 8) -> list:
     vids = [p for p in d.iterdir() if p.is_file()]
     if not vids:
         raise YouTubeError("the video couldn't be downloaded")
-    return attachments.video_frames(vids[0], n)
+    _SMALL[url] = vids[0]
+    return vids[0]
+
+
+def frames(url: str, on_status=None, n: int = 8) -> list:
+    """For videos without captions: n frames from a small copy, for the vision model."""
+    from . import attachments
+    return attachments.video_frames(small_copy(url, on_status), n)
+
+
+def listen(url: str, on_status=None) -> list:
+    """For videos without captions: transcribe the sound on this computer. [(seconds, text)]"""
+    from . import transcribe
+    t = transcribe.transcribe(small_copy(url, on_status), on_status)
+    return [(a, txt) for a, _b, txt in t["segments"]]
 
 
 def header(v: dict) -> str:
@@ -223,11 +241,29 @@ class YouTubeSolver:
                           ["The video may be private, age-restricted, removed or region-locked, or YouTube changed its "
                            "page and the reader needs an update."], format="markdown")
         trace = [f"Video: {v['title']} — {v['channel']} ({clock(v['duration'])})"]
+        heard = False
+        if not v["transcript"] and (v.get("duration") or 0) <= 3 * 3600:
+            try:  # no captions: listen to it instead
+                v["transcript"] = listen(link, on_status)
+                heard = bool(v["transcript"])
+            except Exception as e:
+                if e.__class__.__name__ == "Cancelled":
+                    raise
         transcript = lines_to_text(v["transcript"])
+        from .transcribe import wants_transcript
+        if transcript and wants_transcript(ask):  # "transcribe this video": the words themselves, not a summary
+            base = f"https://www.youtube.com/watch?v={vid}"
+            top = f"**[{v['title']}]({base})** · {v['channel']}" + (f" · {clock(v['duration'])}" if v["duration"] else "")
+            how = ("transcribed on this computer" if heard else
+                   f"{'automatic ' if v['auto_captions'] else ''}captions ({v['language']})")
+            return Answer(f"{top}\n\n*Transcript: {how}*\n\n" + _times_to_links(transcript.replace("\n", "\n\n"), base),
+                          "youtube", 0.9, trace + [f"Transcript from {how}."], format="markdown",
+                          meta={"kind": "sourced", "sources": [{"n": 1, "title": v["title"], "url": base}]})
         material = header(v)
         if transcript:
-            trace.append(f"Read the {'automatic ' if v['auto_captions'] else ''}transcript ({v['language']}, "
-                         f"{len(transcript.split()):,} words).")
+            trace.append(f"No captions, so I transcribed the sound on this computer ({len(transcript.split()):,} words)."
+                         if heard else f"Read the {'automatic ' if v['auto_captions'] else ''}transcript "
+                         f"({v['language']}, {len(transcript.split()):,} words).")
             if len(transcript) > self.CHUNK:
                 parts = [transcript[i:i + self.CHUNK] for i in range(0, len(transcript), self.CHUNK)][:12]
                 notes = []

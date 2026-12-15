@@ -367,6 +367,11 @@ def make_handler(oracle, remote=False, lock=None):
             f = att.find(parts[3])
             if not f:
                 return self._send(404, b"not found", "text/plain")
+            if unquote(parts[4]) in ("transcript.srt", "transcript.vtt", "transcript.txt"):
+                t = f.parent / "transcripts" / unquote(parts[4])
+                if not t.is_file():
+                    return self._send(404, b"no transcript yet", "text/plain")
+                return self._send(200, t.read_bytes(), "text/plain; charset=utf-8")
             if unquote(parts[4]) == "thumb":
                 if att.kind_of(f.name) == "video":
                     frames = att.video_frames(f, n=1)

@@ -9,7 +9,7 @@ into a kind that decides how ORACLE uses it:
             PowerPoint (.pptx), OpenDocument, e-books (.epub), emails (.eml), zip archives, text,
             code and data: its text is given to the model. Long documents: the parts most relevant
             to the question are picked, so a 300-page PDF still works
-  audio     not understood yet (no speech/music recognition engine)
+  audio     transcribed on this computer (Whisper, see transcribe.py); video speech is transcribed too
 """
 from __future__ import annotations
 
@@ -105,7 +105,7 @@ def describe(aid: str) -> dict:
     if k == "other" and looks_like_text(p):
         k = "document"
     return {"id": aid, "name": p.name, "kind": k, "size": p.stat().st_size,
-            "url": f"/api/upload/{aid}/{p.name}", "supported": k in ("image", "video", "document")}
+            "url": f"/api/upload/{aid}/{p.name}", "supported": k in ("image", "video", "audio", "document")}
 
 
 def load(ids: list) -> list:

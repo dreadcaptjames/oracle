@@ -447,9 +447,28 @@ class Oracle:
         from .solvers.code import wants_code
         from .solvers.design import wants_design
         from .solvers.image import wants_image
-        notes = [f"{i['name']} is audio, which ORACLE can't listen to yet; it was not used."
-                 for i in items if i["kind"] == "audio"]
-        notes += [f"{i['name']} is a file type ORACLE can't read; it was not used." for i in items if i["kind"] == "other"]
+        notes = [f"{i['name']} is a file type ORACLE can't read; it was not used." for i in items if i["kind"] == "other"]
+        from . import transcribe as tr
+        av = [i for i in items if i["kind"] in ("video", "audio")]
+        if av and tr.wants_transcript(question):  # "transcribe this video": the words themselves, plus subtitle files
+            return self._transcript(question, av, on_status, notes)
+        heard = {}
+        for i in av:  # what's said in a video or recording is part of what it's about
+            if not (self.auto_setup or tr.installed()):
+                notes.append(f"Didn't listen to {i['name']}: the transcription engine isn't installed and automatic "
+                             "setup is off.")
+                continue
+            try:
+                t = tr.transcribe(i["path"], on_status)
+                if t["segments"]:
+                    heard[i["name"]] = tr.to_text(t["segments"])
+                    notes.append(f"Listened to {i['name']} ({t['language']}, {len(heard[i['name']].split()):,} words).")
+                else:
+                    notes.append(f"{i['name']} has no speech to transcribe.")
+            except Exception as e:
+                if e.__class__.__name__ == "Cancelled":
+                    raise
+                notes.append(f"Couldn't listen to {i['name']}: {e}")
         for i in [i for i in items if i["kind"] == "document" and i["path"].suffix.lower() == ".pdf"]:
             try:
                 att.text_of(i["path"], limit=200)
@@ -493,6 +512,10 @@ class Oracle:
             docs, doc_notes = att.documents_block(items, getattr(self, "_doc_query", None) or question, room, on_status)
             doc_notes = more + doc_notes
         notes += doc_notes
+        if heard:
+            spoken = "\n\n".join(f"=== What is said in {n} (transcript, [m:ss] times) ===\n{t[:60000]}"
+                                   for n, t in heard.items())
+            docs = (docs + "\n\n" + spoken) if docs else spoken
         if self.llm is None:
             return Answer("Attachments need the local model, which is turned off.", "none", 0.0, notes)
 
@@ -555,6 +578,41 @@ class Oracle:
                 and any(i["path"].suffix.lower() in att.TEXT - {".txt", ".md", ".csv", ".log"} for i in items):
             return done(self._code(full, on_token, on_status))
         return done(self._read(q, docs, on_token, on_status))
+
+    def _transcript(self, question, av, on_status, notes) -> Answer:
+        """The spoken words of attached videos/recordings, with times, and .srt/.vtt/.txt files to download."""
+        import re as _re
+        from . import transcribe as tr
+        m = _re.search(r"\b(?:in|into|to) (english|spanish|french|german|italian|portuguese|japanese|chinese|korean|"
+                       r"russian|dutch|arabic|hindi)\b", question, _re.I)
+        parts, trace = [], list(notes)
+        for i in av:
+            try:
+                t = tr.transcribe(i["path"], on_status)
+            except Exception as e:
+                if e.__class__.__name__ == "Cancelled":
+                    raise
+                parts.append(f"**{i['name']}**: I couldn't transcribe it: {e}")
+                continue
+            if not t["segments"]:
+                parts.append(f"**{i['name']}**: no speech found.")
+                continue
+            base = f"/api/upload/{i['id']}"
+            body = tr.to_text(t["segments"])
+            if m and self.llm is not None and m.group(1).lower()[:2] != (t["language"] or "")[:2]:
+                if on_status:
+                    on_status(f"translating into {m.group(1)}")
+                try:
+                    body = self.llm.generate(body[:40000], system=f"Translate this transcript into {m.group(1)}. "
+                                             "Keep every [m:ss] time mark where it is. Output only the translation.",
+                                             temperature=0.1).strip()
+                except Exception:
+                    pass
+            parts.append(f"### {i['name']}\n*{t['language']} · {tr.clock(t.get('duration') or 0)} · "
+                         f"Download: [subtitles (.srt)]({base}/transcript.srt) · [.vtt]({base}/transcript.vtt) · "
+                         f"[text]({base}/transcript.txt)*\n\n{body}")
+            trace.append(f"Transcribed {i['name']} on this computer with Whisper ({t.get('model')}).")
+        return Answer("\n\n".join(parts), "transcribe", 0.9, trace, format="markdown", meta={"kind": "sourced"})
 
     def _remix(self, question, paths, on_status, fmt):
         """Photos -> one repainted key-art picture (Qwen-Image-Edit, every photo as a reference). None if it

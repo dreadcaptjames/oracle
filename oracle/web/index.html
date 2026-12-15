@@ -2671,7 +2671,7 @@ function chipHTML(a,removable){
   a.kind==='video'&&a.id?`<img class="th" src="/api/upload/${a.id}/thumb" alt="" onerror="this.replaceWith(Object.assign(document.createElement('span'),{className:'th',textContent:'🎬'}))">`:
   `<span class="th">${uiIcon(ICON[a.kind]||'attach')}</span>`;
  const sub=a.state==='uploading'?`uploading ${Math.round((a.pct||0)*100)}%`:a.state==='error'?esc(a.error||'upload failed'):
-  a.kind==='audio'?'audio isn\'t understood yet':a.kind==='other'?'can\'t read this type':size(a.size||0);
+  a.kind==='other'?'can\'t read this type':size(a.size||0);
  return `<div class="chip-a ${a.state==='error'||!a.supported&&a.state==='ready'?'error':''}" title="${esc(a.name)}">${th}
   <span class="nm"><b>${esc(a.name)}</b><span>${sub}</span></span>${removable?`<button type="button" class="x" aria-label="Remove ${esc(a.name)}"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button>`:''}
   ${a.state==='uploading'?`<i class="bar" style="width:${Math.round((a.pct||0)*100)}%"></i>`:''}</div>`}
