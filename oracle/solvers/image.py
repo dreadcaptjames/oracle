@@ -250,6 +250,9 @@ class ImageSolver:
         same_model = base.get("model_id") == m["id"]
         from .. import subjects
         learned = subjects.matching(question, m)
+        for nm in subjects.ensure_for(question, m, getattr(self, "llm", None)):
+            say(f"{nm} was learned for another kind of picture model; learning it for this one in the background "
+                "(it'll be used in pictures once that finishes)")
         for sj in learned:
             say(f"using what I learned about {sj['subject']}")
             if prompt and sj["trigger"] not in prompt:

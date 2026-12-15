@@ -88,22 +88,67 @@ def trigger_for(sid: str) -> str:
     return "osj" + re.sub(r"[^a-z0-9]", "", sid)[:8]
 
 
+ARCHES = ("sdxl", "sd15")
+
+
+def train_arch(model: dict | None) -> str:
+    """The model family an add-on is trained for: SD 1.5 when that's the model in use, else SDXL."""
+    return "sd15" if (model or {}).get("arch") == "sd15" else "sdxl"
+
+
+def loras(s: dict) -> dict:
+    """{arch: add-on} of a subject (older subjects have one SDXL add-on in 'lora')."""
+    out = dict(s.get("loras") or {})
+    if s.get("lora") and "sdxl" not in out:
+        out["sdxl"] = s["lora"]
+    return out
+
+
+def _named(s: dict, q: str) -> bool:
+    names = {s["name"].lower(), re.split(r"\s+(?:from|in|of)\s+", s["name"].lower())[0]}
+    return any(re.search(r"\b" + re.escape(re.sub(r"s$", "", n)) + r"(?:e?s)?\b", q) for n in names if len(n) > 2)
+
+
 def matching(question: str, model: dict) -> list:
     """Learned subjects named in the request whose add-on fits the model: [{'id','name','weight','trigger','subject'}]."""
-    if model.get("arch") != "sdxl":
+    arch = model.get("arch")
+    if arch not in ARCHES:
         return []
     from . import imagemodels
     q = (question or "").lower()
     hits = []
     for s in listing():
-        lo = s.get("lora")
-        if s.get("status") != "done" or not lo or not (imagemodels.loras_dir() / lo["file"]).exists():
+        lo = loras(s).get(arch)
+        if not lo or not (imagemodels.loras_dir() / lo["file"]).exists() or not _named(s, q):
             continue
-        names = {s["name"].lower(), re.split(r"\s+(?:from|in|of)\s+", s["name"].lower())[0]}
-        if any(re.search(r"\b" + re.escape(re.sub(r"s$", "", n)) + r"(?:e?s)?\b", q) for n in names if len(n) > 2):
-            hits.append({"id": lo["id"], "name": f"Subject: {s['name']}", "weight": lo.get("weight", 0.9),
-                         "trigger": lo["trigger"], "subject": s["name"]})
+        hits.append({"id": lo["id"], "name": f"Subject: {s['name']}", "weight": lo.get("weight", 0.9),
+                     "trigger": lo["trigger"], "subject": s["name"]})
     return hits
+
+
+def missing(question: str, model: dict) -> list:
+    """Learned subjects named in the request that have pictures but no add-on for this model's family yet."""
+    arch = model.get("arch")
+    if arch not in ARCHES:
+        return []
+    q = (question or "").lower()
+    return [s for s in listing() if loras(s) and arch not in loras(s) and _named(s, q)]
+
+
+def ensure_for(question: str, model: dict, llm=None) -> list:
+    """Start learning named subjects for this model family when they only have an add-on for another one.
+    Returns the names now being learned."""
+    out = []
+    for s in missing(question, model):
+        if busy(s["id"]):
+            out.append(s["name"])
+            continue
+        try:
+            start(s["name"], llm, web=False, arch=train_arch(model))
+            out.append(s["name"])
+        except Exception:
+            pass
+    return out
 
 
 IMG_EXT = (".jpg", ".jpeg", ".png", ".webp")
@@ -171,7 +216,7 @@ def remove_picture(sid: str, name: str):
         _set(sid, captions=caps)
 
 
-def start(name: str, llm=None, web: bool = True) -> dict:
+def start(name: str, llm=None, web: bool = True, arch: str | None = None) -> dict:
     """Learn (or retrain) a subject in the background: optionally collect web pictures, then train on all of them
     (the user's own pictures included)."""
     from . import search, taste
@@ -182,20 +227,23 @@ def start(name: str, llm=None, web: bool = True) -> dict:
     if web and not search.enabled() and not pictures(sid):
         raise ValueError("learning from the web needs the built-in web search (Settings → Search); "
                          "you can add your own pictures instead")
+    if arch is None:
+        from . import imagemodels
+        arch = train_arch(imagemodels.get(None))
     if taste.hardware()["max"] != "full":
         raise ValueError("this computer's graphics card can't train add-ons")
     with _lock:
         if busy(sid):
             raise ValueError(f"already learning {name}")
         s = _set(sid, id=sid, name=name.strip(), status="collecting", message="getting ready", step=0,
-                 started=time.time(), error="")
-        t = threading.Thread(target=_run, args=(sid, llm, web), daemon=True, name=f"subject-{sid}")
+                 started=time.time(), error="", arch=arch)
+        t = threading.Thread(target=_run, args=(sid, llm, web, arch), daemon=True, name=f"subject-{sid}")
         _threads[sid] = t
         t.start()
     return s
 
 
-def _run(sid: str, llm, web: bool = True):
+def _run(sid: str, llm, web: bool = True, arch: str = "sdxl"):
     from . import imagemodels, refpaint, search, taste_train
     say = lambda m: _set(sid, message=str(m)[:200])
     try:
@@ -244,15 +292,17 @@ def _run(sid: str, llm, web: bool = True):
         if len(keep) < MIN:
             raise RuntimeError(f"only {len(keep)} usable pictures of {name} (need {MIN}); add some of your own")
         py = taste_train.ensure_trainer(say)
-        base = taste_train.base_model(say)
+        base = taste_train.base_model(say, arch=arch)
         g = imagegen.gpu()
         cfg = taste_train.plan({}, len(keep), int(g.get("vram_mb") or 0))
         cfg["steps"] = max(500, min(2000, 80 * len(keep)))
+        if arch == "sd15":
+            cfg["resolution"] = 512
         work = root() / sid / "train"
         shutil.rmtree(work, ignore_errors=True)
         work.mkdir(parents=True, exist_ok=True)
         vae = imagegen.root() / "models" / imagegen.MODEL["vae_file"]
-        job = dict(cfg, base=base["path"], vae=str(vae) if vae.exists() else "", images=[str(f) for f in keep],
+        job = dict(cfg, arch=arch, base=base["path"], vae=str(vae) if vae.exists() and arch == "sdxl" else "", images=[str(f) for f in keep],
                    captions=captions, out=str(work), resume=False, name=name, trigger=trig,
                    seed=random.randint(1, 2**31 - 1))
         (work / "job.json").write_text(json.dumps(job))
@@ -263,15 +313,19 @@ def _run(sid: str, llm, web: bool = True):
         out = work / "style.safetensors"
         if code != 0 or not out.exists():
             raise RuntimeError(taste_train.stop_reason(code, tail))
-        dest = imagemodels.loras_dir() / f"subject-{sid}.safetensors"
+        dest = imagemodels.loras_dir() / (f"subject-{sid}.safetensors" if arch == "sdxl" else f"subject-{sid}-{arch}.safetensors")
         dest.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(out, dest)
         info = imagemodels.register(dest, name=f"Subject: {name}", source="learned subject")
         shutil.rmtree(work, ignore_errors=True)
-        weight = ((load(sid) or {}).get("lora") or {}).get("weight", 0.9)
-        _set(sid, status="done", message=f"Learned from {len(keep)} pictures. Pictures that mention {name} use it.",
-             finished=time.time(), lora={"id": info["id"], "file": dest.name, "trigger": trig, "weight": weight,
-                                         "base": base["name"]})
+        have = loras(load(sid) or {})
+        weight = (have.get(arch) or next(iter(have.values()), None) or {}).get("weight", 0.9)
+        have[arch] = {"id": info["id"], "file": dest.name, "trigger": trig, "weight": weight, "base": base["name"],
+                      "arch": arch}
+        kw = {"lora": have["sdxl"]} if "sdxl" in have else {}
+        fam = " and ".join({"sdxl": "SDXL", "sd15": "SD 1.5"}[a] for a in ARCHES if a in have)
+        _set(sid, status="done", message=f"Learned from {len(keep)} pictures. Pictures that mention {name} use it "
+             f"({fam} models).", finished=time.time(), loras=have, **kw)
     except Exception as ex:
         _set(sid, status="failed", error=str(ex)[:500], message="Learning failed.")
 
@@ -302,9 +356,9 @@ def _spawn(py, work: Path, sid: str) -> tuple:
 def forget(sid: str):
     from . import imagemodels
     s = load(sid)
-    if s and s.get("lora"):
+    for lo in loras(s or {}).values():
         try:
-            imagemodels.remove(s["lora"]["id"], "lora")
+            imagemodels.remove(lo["id"], "lora")
         except Exception:
             pass
     shutil.rmtree(root() / sid, ignore_errors=True)
@@ -312,8 +366,13 @@ def forget(sid: str):
 
 def set_weight(sid: str, weight: float) -> dict:
     s = load(sid)
-    if not s or not s.get("lora"):
+    if not s or not loras(s):
         raise ValueError("that subject hasn't been learned")
-    s["lora"]["weight"] = max(0.1, min(float(weight), 1.5))
+    w = max(0.1, min(float(weight), 1.5))
+    s["loras"] = loras(s)
+    for lo in s["loras"].values():
+        lo["weight"] = w
+    if "sdxl" in s["loras"]:
+        s["lora"] = s["loras"]["sdxl"]
     _save(s)
     return s

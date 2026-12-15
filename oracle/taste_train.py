@@ -108,18 +108,27 @@ def plan(p: dict, n: int, vram_mb: int) -> dict:
             "rank": 16, "lr": 1e-4}
 
 
-def base_model(progress=None) -> dict:
-    """{'path', 'name', 'id'} of the SDXL checkpoint to train on (see the module notes)."""
+def base_model(progress=None, arch: str = "sdxl") -> dict:
+    """{'path', 'name', 'id', 'arch'} of the checkpoint to train on (see the module notes). arch 'sd15' trains on the
+    SD 1.5 model in use, else on another SD 1.5 model that has been added (there's no built-in one)."""
     from . import imagemodels
     m = imagemodels.get(None)
+    if arch == "sd15":
+        cands = ([m] if m.get("arch") == "sd15" else []) + [x for x in imagemodels._load()["models"].values()
+                                                             if x.get("arch") == "sd15"]
+        for x in cands:
+            f = imagemodels.models_dir() / x["file"]
+            if f.exists():
+                return {"path": str(f), "name": x["name"], "id": x["id"], "arch": "sd15"}
+        raise ValueError("add an SD 1.5 picture model first (Settings → Image models)")
     if m.get("arch") == "sdxl" and not m.get("builtin") and m.get("preset") != "lightning":
-        return {"path": str(imagemodels.models_dir() / m["file"]), "name": m["name"], "id": m["id"]}
+        return {"path": str(imagemodels.models_dir() / m["file"]), "name": m["name"], "id": m["id"], "arch": "sdxl"}
     f = imagegen.root() / "models" / SDXL_BASE["file"]
     if not f.exists():
         from . import storage
         storage.need_space(f.parent, 7 * 2**30, "the training base model")
         imagegen.download(SDXL_BASE["url"], f, progress, f"downloading {SDXL_BASE['name']} for training (one time, ~7 GB)")
-    return {"path": str(f), "name": SDXL_BASE["name"], "id": "sdxl-base"}
+    return {"path": str(f), "name": SDXL_BASE["name"], "id": "sdxl-base", "arch": "sdxl"}
 
 
 def ensure_trainer(progress=None) -> Path:
@@ -306,14 +315,14 @@ def lora_for(style: dict, model: dict) -> dict | None:
 
 
 WORKER = r'''
-"""ORACLE style trainer: an SDXL LoRA from a handful of examples (diffusers + peft)."""
+"""ORACLE style trainer: an SDXL or SD 1.5 LoRA from a handful of examples (diffusers + peft)."""
 import json, math, os, random, sys
 job = json.load(open(sys.argv[1], encoding="utf-8"))
 out = job["out"]
 def say(m): print("ORACLE " + m, flush=True)
 import torch
 from PIL import Image, ImageOps
-from diffusers import StableDiffusionXLPipeline, DDPMScheduler, AutoencoderKL
+from diffusers import StableDiffusionXLPipeline, StableDiffusionPipeline, DDPMScheduler, AutoencoderKL
 from peft import LoraConfig
 from peft.utils import get_peft_model_state_dict
 from diffusers.utils import convert_state_dict_to_kohya
@@ -326,28 +335,36 @@ elif getattr(torch.backends, "mps", None) and torch.backends.mps.is_available():
 else:
     dev, dtype = "cpu", torch.float32
 random.seed(job["seed"]); torch.manual_seed(job["seed"])
-R = int(job["resolution"])
+XL = job.get("arch", "sdxl") != "sd15"
+R = int(job["resolution"]) if XL else min(int(job["resolution"]), 512)
 say("loading the base model")
 kw = {}
-if job.get("vae"):
+if job.get("vae") and XL:
     kw["vae"] = AutoencoderKL.from_single_file(job["vae"], torch_dtype=torch.float32)
-pipe = StableDiffusionXLPipeline.from_single_file(job["base"], torch_dtype=dtype, **kw)
+pipe = (StableDiffusionXLPipeline if XL else StableDiffusionPipeline).from_single_file(job["base"], torch_dtype=dtype, **kw)
+encoders = [pipe.text_encoder] + ([pipe.text_encoder_2] if XL else [])
 sched = DDPMScheduler.from_config(pipe.scheduler.config)
 
 # 1) encode the examples once: latents (plus mirrored copies) and caption embeddings
 say("preparing the examples")
-pipe.vae.to(dev, dtype=torch.float32); pipe.text_encoder.to(dev); pipe.text_encoder_2.to(dev)
+pipe.vae.to(dev, dtype=torch.float32)
+for e in encoders: e.to(dev)
 data = []
 with torch.no_grad():
     for path, cap in zip(job["images"], job["captions"]):
         im = ImageOps.fit(ImageOps.exif_transpose(Image.open(path)).convert("RGB"), (R, R), Image.LANCZOS)
-        pe, _, pooled, _ = pipe.encode_prompt(cap, device=dev, num_images_per_prompt=1, do_classifier_free_guidance=False)
+        if XL:
+            pe, _, pooled, _ = pipe.encode_prompt(cap, device=dev, num_images_per_prompt=1, do_classifier_free_guidance=False)
+        else:
+            pe, _ = pipe.encode_prompt(cap, dev, 1, False)
+            pooled = torch.zeros(1)
         for flip in (False, True):
             x = ImageOps.mirror(im) if flip else im
             t = torch.from_numpy(__import__("numpy").array(x)).float().permute(2, 0, 1)[None] / 127.5 - 1
             lat = pipe.vae.encode(t.to(dev, torch.float32)).latent_dist.sample() * pipe.vae.config.scaling_factor
             data.append((lat.to("cpu", dtype), pe.to("cpu", dtype), pooled.to("cpu", dtype)))
-pipe.vae.to("cpu"); pipe.text_encoder.to("cpu"); pipe.text_encoder_2.to("cpu")
+pipe.vae.to("cpu")
+for e in encoders: e.to("cpu")
 if dev == "cuda":
     torch.cuda.empty_cache()
 
@@ -385,7 +402,10 @@ while step < total:
     t = torch.randint(0, sched.config.num_train_timesteps, (1,), device=dev).long()
     noisy = sched.add_noise(lat, noise, t)
     with torch.autocast(dev if dev != "mps" else "cpu", dtype=dtype, enabled=dev == "cuda"):
-        pred = unet(noisy, t, encoder_hidden_states=pe, added_cond_kwargs={"text_embeds": pooled, "time_ids": ids}).sample
+        if XL:
+            pred = unet(noisy, t, encoder_hidden_states=pe, added_cond_kwargs={"text_embeds": pooled, "time_ids": ids}).sample
+        else:
+            pred = unet(noisy, t, encoder_hidden_states=pe).sample
     target = sched.get_velocity(lat, noise, t) if sched.config.prediction_type == "v_prediction" else noise
     loss = torch.nn.functional.mse_loss(pred.float(), target.float())
     if not math.isfinite(loss.item()):
@@ -405,7 +425,7 @@ say("saving the style")
 sd = convert_state_dict_to_kohya({"unet." + k: v for k, v in get_peft_model_state_dict(unet).items()})
 sd = {k: v.detach().to("cpu", torch.float16).contiguous() for k, v in sd.items()}
 save_file(sd, os.path.join(out, "style.safetensors"), metadata={
-    "ss_base_model_version": "sdxl_base_v1-0", "ss_network_module": "networks.lora", "ss_network_dim": str(job["rank"]),
+    "ss_base_model_version": "sdxl_base_v1-0" if XL else "sd_v1", "ss_network_module": "networks.lora", "ss_network_dim": str(job["rank"]),
     "ss_network_alpha": str(job["rank"]), "ss_output_name": job["name"], "ss_tag_frequency": json.dumps({job["trigger"]: 1}),
     "oracle_trigger": job["trigger"], "ss_steps": str(total), "ss_resolution": f"({R}, {R})"})
 say("done")

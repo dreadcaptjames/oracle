@@ -118,7 +118,8 @@ def classify(path: Path, hint: str = "") -> dict:
     elif ("conditioner.embedders.1" in joined or "label_emb" in joined or "text_encoder_2" in joined
           or "lora_te2_" in joined or "add_embedding" in joined or "ss_base_model_version\": \"sdxl" in text):
         arch = "sdxl"
-    elif "cond_stage_model" in joined or "lora_te_text_model" in joined or "model.diffusion_model.input_blocks" in joined:
+    elif ("cond_stage_model" in joined or "lora_te_text_model" in joined or "model.diffusion_model.input_blocks" in joined
+          or "ss_base_model_version\": \"sd_v1" in text):
         arch = "sd15"
     else:
         arch = "sdxl" if "xl" in text else "unknown"
