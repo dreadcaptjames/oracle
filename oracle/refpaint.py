@@ -161,6 +161,49 @@ say("done")
 '''
 
 
+def open_images(subject: str, n: int = 12) -> list:
+    """[{title, url, img}] from Wikimedia Commons and Openverse: no local search engine needed."""
+    import json as _json
+    import urllib.error
+    import urllib.parse
+    import urllib.request
+    import time as _time
+    ua = {"User-Agent": "ORACLE/1.0 (local assistant)"}
+    out = []
+
+    def get(url):
+        for wait in (0, 2, 5):  # both services answer "too many requests" now and then: back off and retry
+            _time.sleep(wait)
+            try:
+                return _json.loads(urllib.request.urlopen(urllib.request.Request(url, headers=ua), timeout=12).read())
+            except urllib.error.HTTPError as ex:
+                if ex.code != 429:
+                    raise
+        return {}
+    try:
+        q = urllib.parse.urlencode({"action": "query", "format": "json", "generator": "search",
+                                    "gsrsearch": f"{subject} filetype:bitmap", "gsrnamespace": 6,
+                                    "gsrlimit": n, "prop": "imageinfo", "iiprop": "url|mime",
+                                    "iiurlwidth": 1024})
+        pages = (get(f"https://commons.wikimedia.org/w/api.php?{q}").get("query") or {}).get("pages") or {}
+        for pg in sorted(pages.values(), key=lambda p: p.get("index", 0)):
+            ii = (pg.get("imageinfo") or [{}])[0]
+            img = ii.get("thumburl") or ii.get("url") or ""
+            if img and "image/" in (ii.get("mime") or "image/"):
+                out.append({"title": pg.get("title", ""), "url": ii.get("descriptionurl") or img, "img": img})
+    except Exception:
+        pass
+    try:
+        q = urllib.parse.urlencode({"q": subject, "page_size": min(n, 20)})
+        for r in get(f"https://api.openverse.org/v1/images/?{q}").get("results") or []:
+            img = r.get("url") or ""
+            if img.startswith("http"):
+                out.append({"title": r.get("title") or "", "url": r.get("foreign_landing_url") or img, "img": img})
+    except Exception:
+        pass
+    return out
+
+
 def fetch_pictures(subject: str, want: int, dest: Path) -> list:
     """Download up to `want` image-search results for the subject into dest (thumbnails and non-images skipped)."""
     import urllib.request
@@ -169,7 +212,10 @@ def fetch_pictures(subject: str, want: int, dest: Path) -> list:
     try:
         hits = metasearch.images(subject, n=want * 3)
     except Exception:
-        return []
+        hits = []
+    if len(hits) < want * 2:  # SearXNG not running yet (or thin): fall back to open image libraries
+        seen = {h["img"] for h in hits}
+        hits += [h for h in open_images(subject, want * 3) if h["img"] not in seen]
     files = []
     for h in hits:
         if len(files) >= want:

@@ -35,6 +35,9 @@ from . import setup
 SOURCE = os.environ.get("ORACLE_SEARXNG_SOURCE", "https://codeload.github.com/searxng/searxng/zip/refs/heads/master")
 PORT = int(os.environ.get("ORACLE_SEARXNG_PORT", "47779"))
 ENGINES = ["google", "bing", "brave", "duckduckgo", "startpage", "qwant", "yahoo", "wikipedia"]
+# picture searches use SearXNG's separate image engines; without these, image searches return nothing
+IMAGE_ENGINES = ["bing images", "google images", "duckduckgo images", "brave.images", "qwant images",
+                 "startpage images", "wikicommons.images"]
 REFRESH_DAYS = 14
 _state = {"status": "off", "error": None, "proc": None}
 _lock = threading.Lock()
@@ -75,12 +78,12 @@ def set_settings(enabled=None, url=None) -> dict:
 
 def settings_yml(secret: str) -> str:
     """SearXNG's configuration: local only, JSON output on, no rate limiter (only ORACLE uses it), our engines."""
-    lines = ["use_default_settings:", "  engines:", f"    keep_only: [{', '.join(ENGINES + ['wikidata'])}]",
+    lines = ["use_default_settings:", "  engines:", f"    keep_only: [{', '.join(ENGINES + IMAGE_ENGINES + ['wikidata'])}]",
              "general:", '  instance_name: "ORACLE search"', "server:", f'  secret_key: "{secret}"',
              '  bind_address: "127.0.0.1"', f"  port: {PORT}", "  limiter: false", "  public_instance: false",
              "  image_proxy: false", "search:", "  formats: [html, json]", "  safe_search: 0", "valkey:",
              "  url: false", "engines:"]
-    lines += [f"  - {{name: {e}, disabled: false}}" for e in ENGINES]
+    lines += [f"  - {{name: {e}, disabled: false}}" for e in ENGINES + IMAGE_ENGINES]
     return "\n".join(lines) + "\n"
 
 
