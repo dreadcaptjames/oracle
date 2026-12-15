@@ -196,7 +196,7 @@ class Oracle:
             c = getattr(self, "_conv", None) or {}
             if c.get("temporary"):  # a temporary conversation starts from a clean slate
                 return "", [], None
-            return library.recall(question, exclude=c.get("id"), budget=budget, force=force)
+            return library.recall(question, exclude=c.get("id"), budget=budget, force=force, space=c.get("space"))
         except Exception:
             return "", [], None
 

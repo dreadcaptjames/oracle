@@ -94,7 +94,7 @@ DEVICES = ("phone", "tablet", "pc", "computer")
 
 
 def save_conversation(cid: str, title: str, turns: list, private: bool = False, updated: float | None = None,
-                      device: str | None = None, created: float | None = None):
+                      device: str | None = None, created: float | None = None, space: str | None = None):
     cid = _safe_id(cid)
     d = conv_dir()
     try:  # where a conversation was started never changes, whoever continues it
@@ -104,7 +104,8 @@ def save_conversation(cid: str, title: str, turns: list, private: bool = False, 
     dev = old.get("device") or (device if device in DEVICES else None) or "pc"
     (d / f"{cid}.json").write_text(json.dumps({"id": cid, "title": title, "private": bool(private),
                                                "updated": updated or time.time(), "turns": turns, "device": dev,
-                                               "created": old.get("created") or created or updated or time.time()}))
+                                               "created": old.get("created") or created or updated or time.time(),
+                                               "space": re.sub(r"[^\w-]", "", str(space or ""))[:40] or None}))
     txt = d / f"{cid}.txt"
     if private or not turns:
         txt.unlink(missing_ok=True)
@@ -125,7 +126,7 @@ def list_conversations() -> list:
         turns = c.get("turns") or []
         out.append({"id": c.get("id") or f.stem, "title": c.get("title") or "", "private": bool(c.get("private")),
                     "updated": c.get("updated") or 0, "created": c.get("created") or c.get("updated") or 0,
-                    "device": c.get("device") or "pc", "count": len(turns)})
+                    "device": c.get("device") or "pc", "count": len(turns), "space": c.get("space")})
     out.sort(key=lambda c: c["updated"], reverse=True)
     return out
 
@@ -204,14 +205,22 @@ def _library_files() -> list:
     return out
 
 
-def sources(exclude: str | None = None) -> list:
-    """[(path, label, kind)] that memory may search: library files and non-private conversations."""
+def _space_of(stem: str):
+    try:
+        return json.loads((conv_dir() / f"{stem}.json").read_text()).get("space") or None
+    except Exception:
+        return None
+
+
+def sources(exclude: str | None = None, space: str | None = None) -> list:
+    """[(path, label, kind)] that memory may search: library files and non-private conversations.
+    Projects keep apart: only conversations in the same project (or, outside projects, in none)."""
     if not settings()["memory"]:
         return []
     out = [(p, str(p.relative_to(lib_dir())), "library") for p in _library_files()]
     ex = _safe_id(exclude) if exclude else None
     for t in sorted(conv_dir().glob("*.txt")):
-        if t.stem == ex:
+        if t.stem == ex or _space_of(t.stem) != (space or None):
             continue
         title = t.read_text(encoding="utf-8", errors="replace").split("\n", 1)[0].replace("Conversation: ", "")
         out.append((t, f"conversation “{title}”", "conversation"))
@@ -264,13 +273,14 @@ def status() -> dict:
                 indexing=dict(_state))
 
 
-def recall(question: str, exclude: str | None = None, budget: int = 6000, force: bool = False) -> tuple:
+def recall(question: str, exclude: str | None = None, budget: int = 6000, force: bool = False,
+           space: str | None = None) -> tuple:
     """(context text with [L1]… labels, sources for the answer, trace note) from memory, or ("", [], None)."""
     from . import rag
     if not question.strip():
         return "", [], None
     indexes, kinds = [], []
-    for p, label, kind in sources(exclude):
+    for p, label, kind in sources(exclude, space):
         ix = rag.cached(p, label)
         if ix and ix["chunks"]:
             indexes.append(ix)

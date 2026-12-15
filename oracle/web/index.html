@@ -539,6 +539,31 @@ aside.on{transform:none}
 .tvote{display:inline-flex;gap:.15rem;align-items:center;margin-left:auto}
 .tvote button.on{background:color-mix(in srgb,var(--accent2) 30%,transparent);border-radius:.4rem}
 .tvote .tscore{font:600 .68rem var(--sans);color:var(--faint);border:1px solid var(--line);border-radius:999px;padding:0 .35rem}
+#spacebar{display:flex;flex-direction:column;gap:.3rem;margin:.2rem 0 .3rem}
+#spacebar .sphead{font:600 .7rem var(--sans);letter-spacing:.08em;text-transform:uppercase;color:var(--faint);display:flex;align-items:center;justify-content:space-between;padding:.2rem .1rem}
+#spacebar .sphead button{background:none;border:0;color:var(--accent2);cursor:pointer;font:600 .72rem var(--sans);letter-spacing:0;text-transform:none;display:inline-flex;align-items:center;gap:.2rem}
+#spacebar .splist{display:flex;flex-direction:column;gap:.15rem;max-height:12rem;overflow-y:auto}
+#spacebar .sp{display:flex;align-items:center;gap:.45rem;background:none;border:0;color:var(--dim);text-align:left;padding:.35rem .5rem;border-radius:.5rem;cursor:pointer;font:.85rem var(--sans)}
+#spacebar .sp:hover{background:color-mix(in srgb,var(--accent2) 10%,transparent);color:var(--ink)}
+#spacebar .sp span{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#spacebar .sp small{color:var(--faint);font-size:.72rem}
+#spacebar .spcur{border:1px solid var(--accent2);border-radius:.6rem;padding:.5rem .6rem;background:color-mix(in srgb,var(--accent2) 10%,transparent)}
+#spacebar .spcur b{display:flex;align-items:center;gap:.4rem;font:600 .95rem var(--sans);color:var(--ink)}
+#spacebar .spcur p{margin:.3rem 0 .45rem;font-size:.78rem;color:var(--dim);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden;white-space:pre-wrap}
+#spacebar .spcur .row{display:flex;gap:.4rem;flex-wrap:wrap}
+#spacebar .spcur .row button{background:none;border:1px solid var(--line);color:var(--dim);border-radius:999px;padding:.2rem .65rem;font:.76rem var(--sans);cursor:pointer}
+#spacebar .spcur .row button:hover{color:var(--ink);border-color:var(--accent2)}
+#spaceDlg{position:fixed;inset:0;z-index:60;display:flex;align-items:center;justify-content:center;background:rgba(0,0,0,.55);padding:1rem}
+#spaceDlg[hidden]{display:none}
+#spaceDlg .box{background:var(--bg2);border:1px solid var(--line);border-radius:1rem;padding:1.1rem 1.2rem;width:min(40rem,100%);max-height:92vh;overflow:auto;display:flex;flex-direction:column;gap:.6rem}
+#spaceDlg h3{margin:0;font:600 1.1rem var(--sans)}
+#spaceDlg label{font:600 .8rem var(--sans);color:var(--dim);display:flex;flex-direction:column;gap:.3rem}
+#spaceDlg input,#spaceDlg textarea{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:.55rem;padding:.55rem .65rem;font:.92rem var(--sans)}
+#spaceDlg textarea{min-height:14rem;resize:vertical;line-height:1.45}
+#spaceDlg .hint{font-size:.76rem;color:var(--faint);margin:0}
+#spaceDlg .row{display:flex;gap:.5rem;justify-content:flex-end;flex-wrap:wrap}
+#spaceDlg .row .primary{background:var(--accent2);color:#fff;border-color:var(--accent2)}
+#spaceDlg .row .danger{margin-right:auto;color:#e57373}
 .devtabs{display:flex;flex-wrap:wrap;gap:.3rem;margin:.1rem 0 .2rem}
 .devtabs button{background:none;border:1px solid var(--line);color:var(--dim);border-radius:999px;padding:.2rem .6rem;font:.78rem var(--sans);cursor:pointer}
 .devtabs button[aria-pressed=true]{background:color-mix(in srgb,var(--accent2) 18%,transparent);color:var(--ink);border-color:var(--accent2)}
@@ -773,9 +798,17 @@ body.code #q::placeholder{color:var(--accent2)}
 <div class="scrim" id="scrim"></div>
 <div id="drop" aria-hidden="true"><div>Drop to attach<small>photos · videos · PDF, Word, text and code files</small></div></div>
 
+<div id="spaceDlg" hidden role="dialog" aria-modal="true" aria-labelledby="spTitle"><div class="box">
+  <h3 id="spTitle">New project</h3>
+  <label>Name<input id="spName" maxlength="120" placeholder="e.g. Novel draft, Home renovation, Client X"></label>
+  <label>Instructions<textarea id="spText" maxlength="12000" placeholder="How ORACLE should work in this project: background it should know, tone, format, rules to follow…"></textarea></label>
+  <p class="hint">ORACLE follows these in every conversation in this project. Conversations in a project are kept apart: they only remember each other, not your other conversations, and your other conversations don't remember them.</p>
+  <div class="row"><button class="btn danger" id="spDelete" type="button">Delete project</button><button class="btn" id="spCancel" type="button">Cancel</button><button class="btn primary" id="spSave" type="button">Save</button></div>
+</div></div>
 <aside id="side" aria-label="Past questions">
   <div class="panel-head"><h2>Conversations</h2><button class="iconbtn" data-close aria-label="Close"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-close"></use></svg></button></div>
   <button class="btn" id="newchat"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-new"></use></svg> New conversation</button>
+  <div id="spacebar" aria-label="Projects"></div>
   <div class="devtabs" id="devtabs" role="group" aria-label="Show conversations started on"></div>
   <ul id="hist"></ul>
   <button class="btn" id="clear">Delete all conversations</button>
@@ -2704,7 +2737,7 @@ async function ask(text,opts){opts=opts||{};
     let i;while((i=buf.indexOf('\n\n'))>=0){const blk=buf.slice(0,i);buf=buf.slice(i+2);handle(blk)}}};
   try{await pump(await fetch('/api/stream',{method:'POST',headers:{'Content-Type':'application/json'},signal:ctrl.signal,
    body:JSON.stringify({question:sl?sl.rest:question,web:force==='noweb'?false:force==='search'?true:S.web!=='off',effort:opts.effort||S.effort,direction:opts.direction||null,force,attachments:attMeta.map(a=>a.id),
-    history:conv.turns.map(slim),reply_to:replying,conv_id:conv.id,style:S.style!=='off',private:!!conv.private||!!conv.temp,temporary:!!conv.temp,image_mode:S.imageStudio==='on'?'plan':null})}))}
+    history:conv.turns.map(slim),reply_to:replying,conv_id:conv.id,space:conv.space||null,style:S.style!=='off',private:!!conv.private||!!conv.temp,temporary:!!conv.temp,image_mode:S.imageStudio==='on'?'plan':null})}))}
   catch(e){if(e.name==='AbortError'||!jobId)throw e}
   /* the connection dropped (phone switched apps, screen locked, signal blip): the question is still running on
      the computer, so reconnect when the page is back and carry on from the last update */
@@ -2923,8 +2956,9 @@ const MYDEV=(()=>{const u=navigator.userAgent;
  if(/iPad|Tablet/i.test(u)||(/Android/i.test(u)&&!/Mobile/i.test(u))||(/Macintosh/.test(u)&&navigator.maxTouchPoints>1))return'tablet';
  if(/Mobi|iPhone|Android/i.test(u))return'phone';
  return /^(localhost|127\.|\[?::1)/.test(location.hostname)||window.pywebview?'pc':'computer'})();
+let SPACES=[],curSpace=localStorage.getItem('oracle.space')||null;
 const DEVNAME={phone:'📱 Phone',tablet:'📱 Tablet',pc:'🖥️ This PC',computer:'💻 Other computer'};
-const newConv=()=>({device:MYDEV,id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:'',created:Date.now(),updated:Date.now(),turns:[]});
+const newConv=()=>({space:curSpace||undefined,device:MYDEV,id:Date.now().toString(36)+Math.random().toString(36).slice(2,6),title:'',created:Date.now(),updated:Date.now(),turns:[]});
 let conv=newConv(),replyTo=null;
 const loadConvs=()=>{try{return JSON.parse(localStorage.getItem(CKEY)||'[]')}catch(e){return[]}};
 function storeConvs(list){ // keep within browser storage limits by dropping the oldest conversations
@@ -2940,7 +2974,7 @@ function persistConv(){if(!conv.turns.length)return;conv.updated=Date.now();
  conv.title=conv.title||conv.turns[0].question||'Conversation';
  const list=loadConvs().filter(c=>c.id!==conv.id);list.unshift(conv);storeConvs(list.slice(0,300));renderConvs();syncConv(conv);fullness()}
 const syncTimers={};
-const convBody=c=>({id:c.id,title:c.title,private:!!c.private,updated:c.updated,created:c.created,device:c.device||MYDEV,turns:c.turns.map(slim)});
+const convBody=c=>({id:c.id,space:c.space||null,title:c.title,private:!!c.private,updated:c.updated,created:c.created,device:c.device||MYDEV,turns:c.turns.map(slim)});
 function markSynced(id){const l=loadConvs();const x=l.find(c=>c.id===id);if(x&&!x.synced){x.synced=true;storeConvs(l)}if(conv.id===id)conv.synced=true}
 function syncConv(c){clearTimeout(syncTimers[c.id]);syncTimers[c.id]=setTimeout(()=>{
  jpost('/api/convs/save',convBody(c)).then(()=>markSynced(c.id)).catch(()=>{})},800)}
@@ -2955,7 +2989,7 @@ async function pullConvs(){if(pulling)return;pulling=true;try{
   if(l&&l.updated>=r.updated){l.device=r.device;l.synced=true;continue}
   if(l&&conv.id===r.id&&busy)continue;
   const full=await fetch('/api/convs/get?id='+encodeURIComponent(r.id)).then(x=>x.ok?x.json():null).catch(()=>null);if(!full)continue;
-  const c={id:full.id,title:full.title,private:!!full.private,updated:full.updated,created:full.created||full.updated,device:full.device,turns:full.turns||[],synced:true};
+  const c={id:full.id,space:full.space||undefined,title:full.title,private:!!full.private,updated:full.updated,created:full.created||full.updated,device:full.device,turns:full.turns||[],synced:true};
   local=local.filter(x=>x.id!==c.id);local.push(c);
   if(conv.id===c.id&&!busy){conv=c;openConv(c)}}
  local.sort((a,b)=>b.updated-a.updated);storeConvs(local.slice(0,300));
@@ -2987,19 +3021,19 @@ function privUI(){const b=$('#privtoggle');if(!b)return;b.setAttribute('aria-pre
 $('#privtoggle').onclick=()=>{conv.private=!conv.private;privUI();if(conv.turns.length){persistConv()}
  toast(conv.private?'Private: this conversation won\'t be used in your other conversations':'This conversation can be remembered in your other conversations')};
 function save(r){conv.turns.push(r);persistConv();placeholder()}
-function placeholder(){q.placeholder=document.body.classList.contains('code')&&typeof CP!=='undefined'?(CP.ws?'Tell the coding agent what to do in this project…':'Describe what to build: ORACLE starts a new project…'):conv.turns.length?'Reply to continue this conversation…':'What do you seek to know?';privUI();fullness();convMenuUI()}
+function placeholder(){q.placeholder=document.body.classList.contains('code')&&typeof CP!=='undefined'?(CP.ws?'Tell the coding agent what to do in this project…':'Describe what to build: ORACLE starts a new project…'):conv.turns.length?'Reply to continue this conversation…':conv.space&&spaceOf(conv.space)?`Ask within “${spaceOf(conv.space).name}”…`:'What do you seek to know?';privUI();fullness();convMenuUI()}
 function updateHist(){persistConv()}
 const ago=t=>{const s=(Date.now()-t)/1000;return s<60?'just now':s<3600?Math.floor(s/60)+' min ago':s<86400?Math.floor(s/3600)+' h ago':
  s<7*86400?Math.floor(s/86400)+' d ago':new Date(t).toLocaleDateString()};
 let devFilter=localStorage.getItem('oracle.devfilter')||'all';
-function renderConvs(){const ul=$('#hist');ul.innerHTML='';const all=loadConvs();
+function renderConvs(){const ul=$('#hist');ul.innerHTML='';renderSpaces();const all=loadConvs().filter(c=>(c.space||null)===(curSpace||null));
  const devs=['phone','tablet','pc','computer'].filter(d=>all.some(c=>(c.device||'pc')===d));
  if(devFilter!=='all'&&!devs.includes(devFilter))devFilter='all';
  const tabs=$('#devtabs');tabs.hidden=devs.length<2;
  tabs.innerHTML=['all',...devs].map(d=>`<button type="button" data-d="${d}" aria-pressed="${d===devFilter}">${d==='all'?'All':DEVNAME[d]}</button>`).join('');
  tabs.querySelectorAll('button').forEach(b=>b.onclick=()=>{devFilter=b.dataset.d;localStorage.setItem('oracle.devfilter',devFilter);renderConvs()});
  const list=all.filter(c=>devFilter==='all'||(c.device||'pc')===devFilter);
- if(!list.length){ul.innerHTML='<li class="empty">No conversations yet.</li>';return}
+ if(!list.length){ul.innerHTML=`<li class="empty">${curSpace?'No conversations in this project yet. Start one with New conversation.':'No conversations yet.'}</li>`;return}
  const day=t=>{const d=new Date(t),n=new Date();const k=Math.floor((new Date(n.toDateString())-new Date(d.toDateString()))/864e5);
   return k<=0?'Today':k===1?'Yesterday':k<7?'This week':k<30?'This month':d.toLocaleDateString(undefined,{month:'long',year:'numeric'})};
  let last='';
@@ -3040,6 +3074,7 @@ function deleteConv(c){if(c.id===conv.id&&busy)return toast('Stop or wait for th
  storeConvs(loadConvs().filter(x=>x.id!==c.id));
  if(c.id===conv.id)startNew();else renderConvs();toast('Conversation deleted')}
 function openConv(c){if(busy)return toast('Stop or wait for the current answer first');setTimeout(tempUI,0);
+ if((c.space||null)!==(curSpace||null))setSpace(c.space||null,true);
  conv=c;clearReply();feed.innerHTML='';placeholder();
  c.turns.forEach((t,i)=>{const d=newCard(t.question,t.meta&&t.meta.attachments);if(i)d.classList.add('followup');fill(d,t);feed.append(d)});
  document.body.classList.toggle('asked',c.turns.length>0);renderConvs();toBottom(true);q.focus()}
@@ -3055,6 +3090,45 @@ function clearReply(){replyTo=null;$('#replying').classList.remove('on');documen
 $('#replyx').onclick=clearReply;
 $('#clear').onclick=()=>{if(!confirm('Delete all conversations? This cannot be undone.'))return;localStorage.removeItem(CKEY);jpost('/api/convs/delete',{all:true}).catch(()=>{});startNew()};
 $('#newchat').onclick=startNew;$('#newTop').onclick=startNew;
+/* =========================================================== projects: instructions + separate conversations */
+function spaceOf(id){return SPACES.find(x=>x.id===id)}
+function setSpace(id,keepConv){curSpace=id||null;if(curSpace)localStorage.setItem('oracle.space',curSpace);else localStorage.removeItem('oracle.space');
+ if(!keepConv&&!busy){conv=newConv();setTimeout(tempUI,0);clearReply();feed.innerHTML='';document.body.classList.remove('asked');placeholder()}
+ renderConvs()}
+function renderSpaces(){const bar=$('#spacebar');if(!bar)return;
+ if(curSpace&&!spaceOf(curSpace)&&SPACES.loaded){curSpace=null;localStorage.removeItem('oracle.space')}
+ const sp=curSpace&&spaceOf(curSpace);
+ if(sp){bar.innerHTML=`<div class="spcur"><b>${uiIcon('folder')} ${esc(sp.name)}</b>${sp.instructions?`<p>${esc(sp.instructions)}</p>`:'<p><i>No instructions yet.</i></p>'}
+  <div class="row"><button type="button" data-a="edit">${uiIcon('edit')} Instructions</button><button type="button" data-a="out">← All conversations</button></div></div>`;
+  bar.querySelector('[data-a=edit]').onclick=()=>editSpace(sp);bar.querySelector('[data-a=out]').onclick=()=>setSpace(null);return}
+ const counts={};for(const c of loadConvs())if(c.space)counts[c.space]=(counts[c.space]||0)+1;
+ bar.innerHTML=`<div class="sphead">Projects<button type="button" id="spNew">${uiIcon('plus')} New project</button></div>`+
+  (SPACES.length?`<div class="splist">${SPACES.map(x=>`<button type="button" class="sp" data-id="${esc(x.id)}">${uiIcon('folder')}<span>${esc(x.name)}</span><small>${counts[x.id]||0}</small></button>`).join('')}</div>`:'');
+ $('#spNew').onclick=()=>editSpace(null);
+ bar.querySelectorAll('.sp').forEach(b=>b.onclick=()=>{if(busy)return toast('Stop or wait for the current answer first');setSpace(b.dataset.id)})}
+async function loadSpaces(){try{const r=await fetch('/api/spaces');if(!r.ok)return;SPACES=await r.json();SPACES.loaded=true;renderConvs();placeholder()}catch(e){}}
+var spEditing=null;
+function editSpace(sp){spEditing=sp;$('#spTitle').textContent=sp?'Project settings':'New project';
+ $('#spName').value=sp?sp.name:'';$('#spText').value=sp?sp.instructions||'':'';$('#spDelete').hidden=!sp;
+ $('#spaceDlg').hidden=false;setTimeout(()=>(sp?$('#spText'):$('#spName')).focus(),0)}
+function closeSpaceDlg(){$('#spaceDlg').hidden=true}
+$('#spCancel').onclick=closeSpaceDlg;
+$('#spaceDlg').addEventListener('click',e=>{if(e.target.id==='spaceDlg')closeSpaceDlg()});
+$('#spaceDlg').addEventListener('keydown',e=>{if(e.key==='Escape'){e.stopPropagation();closeSpaceDlg()}});
+$('#spSave').onclick=async()=>{const name=$('#spName').value.trim();if(!name){$('#spName').focus();return toast('Give the project a name')}
+ try{const o=await jpost('/api/spaces',{action:'save',id:spEditing&&spEditing.id,name,instructions:$('#spText').value});
+  SPACES=o.spaces;SPACES.loaded=true;closeSpaceDlg();const isNew=!spEditing;
+  if(isNew)setSpace(o.space.id);else renderConvs();placeholder();toast(isNew?'Project created: new conversations here follow its instructions':'Project saved')}
+ catch(e){toast('Couldn\'t save the project: '+e.message)}};
+$('#spDelete').onclick=async()=>{const sp=spEditing;if(!sp)return;
+ if(busy)return toast('Stop or wait for the current answer first');
+ if(!confirm(`Delete the project “${sp.name}”? Its conversations are kept and move back to your other conversations.`))return;
+ try{const o=await jpost('/api/spaces',{action:'delete',id:sp.id});SPACES=o.spaces;SPACES.loaded=true;
+  const list=loadConvs();for(const c of list)if(c.space===sp.id){delete c.space;c.updated=Date.now();syncConv(c)}storeConvs(list);
+  if(conv.space===sp.id)delete conv.space;closeSpaceDlg();if(curSpace===sp.id)setSpace(null,true);else renderConvs();placeholder();toast('Project deleted')}
+ catch(e){toast('Couldn\'t delete the project: '+e.message)}};
+loadSpaces();setInterval(()=>{if(!document.hidden)loadSpaces()},60000);
+
 addEventListener('keydown',e=>{if((e.ctrlKey||e.metaKey)&&e.shiftKey&&e.key.toLowerCase()==='o'){e.preventDefault();startNew()}});
 
 /* =========================================================== status + first-run setup */

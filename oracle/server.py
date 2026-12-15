@@ -265,6 +265,9 @@ def make_handler(oracle, remote=False, lock=None):
                 if c is None:
                     return self._send(404, b'{"error":"no such conversation"}', "application/json")
                 return self._send(200, json.dumps(c).encode(), "application/json")
+            if self.path == "/api/spaces":
+                from . import spaces
+                return self._send(200, json.dumps(spaces.listing()).encode(), "application/json")
             if self.path == "/api/storage":
                 from . import storage
                 return self._send(200, json.dumps(storage.usage()).encode(), "application/json")
@@ -506,6 +509,8 @@ def make_handler(oracle, remote=False, lock=None):
                 return self._connections_api()
             if self.path.startswith("/api/projects/"):
                 return self._projects_api()
+            if self.path == "/api/spaces":
+                return self._spaces_api()
             if self.path.startswith("/api/design/"):
                 return self._design_api()
             if self.path.startswith("/api/updates/"):
@@ -568,7 +573,10 @@ def make_handler(oracle, remote=False, lock=None):
                 attach = [str(x)[:20] for x in body.get("attachments", [])][:12]
                 oracle._conv = {"id": re.sub(r"[^\w-]", "", str(body.get("conv_id") or ""))[:64] or None,
                                 "private": bool(body.get("private")), "temporary": bool(body.get("temporary")),
-                                "style_off": body.get("style") is False}
+                                "style_off": body.get("style") is False,
+                                "space": re.sub(r"[^\w-]", "", str(body.get("space") or ""))[:40] or None}
+                from . import conversation as _cv
+                _cv.REQUEST["space"] = oracle._conv["space"]
                 from . import taste
                 taste.REQUEST["off"] = oracle._conv["style_off"]
             except Exception:
@@ -1227,6 +1235,27 @@ def make_handler(oracle, remote=False, lock=None):
                 return cn.drive_upload(str(body.get("text", "")).encode(), title, "text/markdown", as_doc=True)
             raise cn.ConnectionError_("nothing to save")
 
+        def _spaces_api(self):
+            from . import spaces
+            if not self._same_origin():
+                return self._send(403, b'{"error":"refused"}', "application/json")
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(min(n, 200_000)) or b"{}")
+                act = body.get("action")
+                if act == "save":
+                    out = {"space": spaces.save(body.get("id"), body.get("name"), body.get("instructions"))}
+                elif act == "delete":
+                    out = {"ok": spaces.delete(body.get("id"))}
+                else:
+                    return self._send(400, b'{"error":"unknown action"}', "application/json")
+                out["spaces"] = spaces.listing()
+            except ValueError as e:
+                return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+            except Exception:
+                return self._send(400, b'{"error":"bad request"}', "application/json")
+            return self._send(200, json.dumps(out).encode(), "application/json")
+
         def _projects_api(self):
             from . import projects
             try:
@@ -1410,7 +1439,8 @@ def make_handler(oracle, remote=False, lock=None):
                     turns = body.get("turns") if isinstance(body.get("turns"), list) else []
                     library.save_conversation(str(body.get("id")), str(body.get("title") or "")[:300], turns[:500],
                                               bool(body.get("private")), body.get("updated"),
-                                              str(body.get("device") or ""), body.get("created"))
+                                              str(body.get("device") or ""), body.get("created"),
+                                              str(body.get("space") or "") or None)
                     out = {"ok": True}
                 elif self.path == "/api/convs/delete":
                     library.delete_conversation(body.get("id"), everything=bool(body.get("all")))

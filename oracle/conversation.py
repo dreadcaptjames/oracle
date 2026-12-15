@@ -15,6 +15,9 @@ import re
 from dataclasses import dataclass, field
 from typing import Optional
 
+# set per request by the server: the project (space) this conversation belongs to
+REQUEST = {"space": None}
+
 MAX_TURNS = 8
 ARTIFACTS = ("image", "design", "code", "audio", "video", "project")
 
@@ -204,6 +207,14 @@ def messages(history: list, limit_chars: int | None = None) -> list:
         pairs.append((q, a or "(no answer)"))
         total += len(q) + len(a)
     msgs = []
+    try:
+        from . import spaces
+        rules = spaces.prompt_for(REQUEST.get("space"))
+    except Exception:
+        rules = ""
+    if rules:  # a project's instructions: always given, never condensed or dropped
+        msgs += [{"role": "user", "content": rules},
+                 {"role": "assistant", "content": "Understood. I'll follow these project instructions throughout."}]
     dropped = len(history) - len(pairs)
     k = knowledge(history[:dropped], 8000) if dropped > 0 else ""
     if k:  # research that scrolled out of view stays known
