@@ -216,7 +216,7 @@ def fetch_pictures(subject: str, want: int, dest: Path) -> list:
     if len(hits) < want * 2:  # SearXNG not running yet (or thin): fall back to open image libraries
         seen = {h["img"] for h in hits}
         hits += [h for h in open_images(subject, want * 3) if h["img"] not in seen]
-    files = []
+    files, got = [], set()
     for h in hits:
         if len(files) >= want:
             break
@@ -227,6 +227,11 @@ def fetch_pictures(subject: str, want: int, dest: Path) -> list:
                                          or data[8:12] == b"WEBP"):
                 continue
             ext = "png" if data[:4] == b"\x89PNG" else "webp" if data[8:12] == b"WEBP" else "jpg"
+            import hashlib
+            h = hashlib.sha1(data).hexdigest()
+            if h in got:  # the same picture hosted on several sites
+                continue
+            got.add(h)
             f = dest / f"ref{len(files) + 1}.{ext}"
             f.write_bytes(data)
             files.append(f)

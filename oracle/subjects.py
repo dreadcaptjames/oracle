@@ -164,6 +164,45 @@ def picture_path(sid: str, name: str) -> Path | None:
     return f if f.exists() and f.suffix.lower() in IMG_EXT else None
 
 
+def _fingerprint(f: Path):
+    """A small picture fingerprint (difference hash) that stays the same when a picture is resized, re-saved or
+    lightly cropped, plus its size in pixels; None if it can't be read."""
+    try:
+        from PIL import Image, ImageOps
+        with Image.open(f) as im:
+            size = im.size[0] * im.size[1]
+            g = ImageOps.exif_transpose(im).convert("L").resize((17, 16), Image.LANCZOS)
+        px = list(g.getdata())
+        return sum(1 << i for i in range(256) if px[(i // 16) * 17 + i % 16] > px[(i // 16) * 17 + i % 16 + 1]), size
+    except Exception:
+        return None
+
+
+def _same(a, b) -> bool:
+    return a is not None and b is not None and bin(a[0] ^ b[0]).count("1") <= 12
+
+
+def dedupe(sid: str) -> int:
+    """Delete copies of the same picture (identical or near-identical: resized, re-saved, from another site),
+    keeping your own pictures over web ones and the larger copy otherwise. Returns how many were removed."""
+    files = pictures(sid)
+    prints = {f: _fingerprint(f) for f in files}
+    order = sorted(files, key=lambda f: (not f.name.startswith("mine-"), -((prints[f] or (0, 0))[1])))
+    kept, gone = [], 0
+    s = load(slug(sid)) or {}
+    caps = dict(s.get("captions") or {})
+    for f in order:
+        if any(_same(prints[f], prints[k]) for k in kept):
+            f.unlink(missing_ok=True)
+            caps.pop(f.name, None)
+            gone += 1
+        else:
+            kept.append(f)
+    if gone and s:
+        _set(slug(sid), captions=caps)
+    return gone
+
+
 def busy(sid: str) -> bool:
     return bool(_threads.get(sid) and _threads[sid].is_alive())
 
@@ -179,6 +218,7 @@ def add_pictures(name_or_id: str, files: list) -> dict:
     d.mkdir(parents=True, exist_ok=True)
     import hashlib
     seen = {hashlib.sha1(p.read_bytes()).hexdigest() for p in d.iterdir() if p.is_file()}
+    prints = [x for x in (_fingerprint(p) for p in pictures(sid)) if x]
     n = max([int(m.group(1)) for p in d.glob("mine-*") if (m := re.match(r"mine-(\d+)", p.name))] or [0])
     added = dup = 0
     for f in files:
@@ -187,10 +227,13 @@ def add_pictures(name_or_id: str, files: list) -> dict:
         if not ext:
             continue
         h = hashlib.sha1(f.read_bytes()).hexdigest()
-        if h in seen:
+        fp = _fingerprint(f)
+        if h in seen or any(_same(fp, x) for x in prints):
             dup += 1
             continue
         seen.add(h)
+        if fp:
+            prints.append(fp)
         n += 1
         shutil.copy(f, d / f"mine-{n}{ext}")
         added += 1
@@ -259,7 +302,8 @@ def _run(sid: str, llm, web: bool = True, arch: str = "sdxl"):
             say("looking for pictures on the web")
             tmp = root() / sid / "incoming"
             shutil.rmtree(tmp, ignore_errors=True)
-            for i, f in enumerate(refpaint.fetch_pictures(name, max(4, WANT - len(mine)), tmp), 1):
+            n = max([int(m.group(1)) for p in d.glob("web-*") if (m := re.match(r"web-(\d+)", p.name))] or [0])
+            for i, f in enumerate(refpaint.fetch_pictures(name, max(4, WANT - len(mine)), tmp), n + 1):
                 shutil.move(str(f), str(d / f"web-{i}{f.suffix}"))
             shutil.rmtree(tmp, ignore_errors=True)
         caps = dict(s.get("captions") or {})
@@ -268,13 +312,11 @@ def _run(sid: str, llm, web: bool = True, arch: str = "sdxl"):
             from .solvers.vision import VisionSolver
             vision = VisionSolver(llm)
         keep, captions = [], []
-        import hashlib
-        allp, hashes = [], set()
-        for f in pictures(sid):  # an identical copy adds nothing but over-weights that picture
-            h = hashlib.sha1(f.read_bytes()).hexdigest()
-            if h not in hashes:
-                hashes.add(h)
-                allp.append(f)
+        gone = dedupe(sid)  # a copy adds nothing but over-weights that picture, so it's deleted, not just skipped
+        if gone:
+            say(f"removed {gone} duplicate picture{'s' if gone != 1 else ''}")
+        caps = dict((load(sid) or {}).get("captions") or caps)
+        allp = pictures(sid)
         for i, f in enumerate(allp, 1):
             if f.name not in caps and vision:
                 say(f"checking picture {i} of {len(allp)}")

@@ -53,3 +53,22 @@ def test_capacity_small_cards():
     assert not capacity("sdxl", hw(None))["ok"]
     assert capacity("sd15", hw("amd", 8000))["mode"] == "cpu"
     assert capacity("sdxl", hw("amd", 8000, plat="linux"))["mode"] == "low"
+
+
+def test_dedupe_near_copies(tmp_path, monkeypatch):
+    from PIL import Image, ImageDraw
+    monkeypatch.setattr(subjects, "root", lambda: tmp_path)
+    d = tmp_path / "dog" / "pictures"; d.mkdir(parents=True)
+    subjects._save({"id": "dog", "name": "dog", "status": "ready", "captions": {"web-1.jpg": "x"}})
+    im = Image.new("RGB", (400, 300), "white"); ImageDraw.Draw(im).ellipse((50, 40, 300, 260), fill="brown")
+    im.save(d / "mine-1.png"); im.resize((200, 150)).save(d / "web-1.jpg", quality=70)
+    other = Image.new("RGB", (400, 300), "white"); ImageDraw.Draw(other).rectangle((0, 0, 120, 300), fill="blue")
+    other.save(d / "web-2.jpg")
+    assert subjects.dedupe("dog") == 1
+    assert sorted(f.name for f in subjects.pictures("dog")) == ["mine-1.png", "web-2.jpg"]
+    assert "web-1.jpg" not in subjects.load("dog")["captions"]
+    try:
+        subjects.add_pictures("dog", [d / "mine-1.png"])
+        assert False
+    except ValueError as e:
+        assert "already" in str(e)
