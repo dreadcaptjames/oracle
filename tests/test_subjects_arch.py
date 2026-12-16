@@ -72,3 +72,19 @@ def test_dedupe_near_copies(tmp_path, monkeypatch):
         assert False
     except ValueError as e:
         assert "already" in str(e)
+
+
+def test_own_batch_skips_web(tmp_path, monkeypatch):
+    from PIL import Image
+    from oracle import refpaint, search
+    monkeypatch.setattr(subjects, "root", lambda: tmp_path)
+    d = tmp_path / "fox" / "pictures"; d.mkdir(parents=True)
+    for i in range(subjects.MIN):
+        Image.new("RGB", (64, 64), (i * 20, 0, 0)).save(d / f"mine-{i}.png")
+    subjects._save({"id": "fox", "name": "fox", "status": "ready"})
+    called = []
+    monkeypatch.setattr(search, "enabled", lambda: True)
+    monkeypatch.setattr(refpaint, "fetch_pictures", lambda *a: called.append(1) or [])
+    monkeypatch.setattr(subjects, "dedupe", lambda sid: 0)
+    subjects._run("fox", None, True)  # fails later (no trainer here); the web step is what matters
+    assert not called

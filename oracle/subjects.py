@@ -298,7 +298,7 @@ def _run(sid: str, llm, web: bool = True, arch: str = "sdxl"):
         d.mkdir(parents=True, exist_ok=True)
         mine = [f for f in pictures(sid) if f.name.startswith("mine-")]
         have_web = [f for f in pictures(sid) if not f.name.startswith("mine-")]
-        if web and search.enabled() and not have_web:
+        if web and search.enabled() and not have_web and len(mine) < MIN:  # your own batch is used as it is
             say("looking for pictures on the web")
             tmp = root() / sid / "incoming"
             shutil.rmtree(tmp, ignore_errors=True)
