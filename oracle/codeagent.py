@@ -402,6 +402,12 @@ def run(wid: str, task: str, llm, model: str, emit, history: list | None = None,
         from . import taste
         sysmsg += "\n\nDESIGN STYLE for any user interface you build or restyle:\n" + taste.brief(style, "web")
         emit("status", f"following your design style “{style['name']}”")
+    from . import uxdesign
+    ux = uxdesign.agent_brief(task, building)
+    if ux:
+        sysmsg += ux
+        if not style:
+            emit("status", "designing the interface with ORACLE's UX/UI designer")
     msgs = []
     for h in (history or [])[-6:]:  # recent conversation about this project, briefly
         if h.get("question") and h.get("answer"):

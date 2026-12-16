@@ -39,6 +39,8 @@ Craft:
 - Interactive states: hover, focus-visible, active, disabled. Smooth but subtle transitions.
 - Realistic, specific content (no lorem ipsum). Make interactive parts actually work with small vanilla JS where it helps.
 - For logos, icons or graphics: build them as inline SVG presented on a simple showcase page."""
+from ..uxdesign import CRAFT as _CRAFT, REVIEW as _REVIEW
+DESIGN_SYSTEM += "\n\n" + _CRAFT + "\n\n" + _REVIEW + "\n(Do this review silently and output only the final page.)"
 
 
 _NOT_VISUAL = re.compile(r"\bdesign patterns?\b|\bsystem design\b|\bdatabase design\b|\bapi design\b|"
