@@ -407,8 +407,10 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
             cmd += ["--clip-skip", str(clip_skip)]
         if lora_used and _flag(helptext, "--lora-model-dir"):
             cmd += ["--lora-model-dir", str(imagemodels.loras_dir())]
-        if _flag(helptext, "--vae-tiling"):
+        if _flag(helptext, "--vae-tiling") and (gpu().get("vram_mb") or 0) < 12000:
             cmd += ["--vae-tiling"]  # keeps the final decode within 8 GB cards
+        if _flag(helptext, "--diffusion-fa"):
+            cmd += ["--diffusion-fa"]  # flash attention: faster and leaner on every card
     if init_image:  # restyle an existing picture: strength 0 keeps it, 1 ignores it
         if not _flag(helptext, "--strength"):
             raise ImageError("this build of the image engine can't restyle pictures")

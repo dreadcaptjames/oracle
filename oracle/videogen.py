@@ -376,7 +376,9 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
             if has(flag):
                 cmd += [flag, str(val)]
     vram = (imagegen.gpu().get("vram_mb") or 0)
-    savers = ["--diffusion-fa", "--offload-to-cpu"]
+    savers = ["--diffusion-fa"]
+    if vram < max(16000, 2 * m.get("vram", 0)):  # offloading streams the weights over PCIe every step: only where they won't fit
+        savers.append("--offload-to-cpu")
     if ltx or _safe or vram < 16000:  # LTX decodes ~100 HD frames: untiled, AMD drivers time out (DeviceLost)  # tiling can leave seams and shimmer between tiles; only use it where memory is tight
         savers += ["--clip-on-cpu", "--vae-tiling"]
     for flag in savers:
