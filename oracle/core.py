@@ -92,8 +92,12 @@ class Oracle:
             kind = webanswer.intent(question)
             self._web_kind = kind
             deep = kind in ("howto", "opinion")
+            planner = None
+            if e["name"] != "instant" and self.llm is not None and self.llm.available():
+                planner = lambda p: self.llm.generate(p, system="You write web search queries.", temperature=0.2)
             found = search.research(question, on_status, n_results=e["web_results"] + (2 if deep else 0),
-                                    n_read=e["web_read"] + (1 if deep else 0))
+                                    n_read=e["web_read"] + (2 if deep else 1), llm=planner)
+            self._search_log = found.get("log", [])
             rounds = {"instant": 0, "think": 2 if deep else 0, "deep": 3 if deep else 1}[e["name"]]
             if rounds and self.llm is not None and self.llm.available():
                 found = webanswer.deepen(question, found, self.llm, rounds, on_status=on_status)
@@ -106,7 +110,8 @@ class Oracle:
         if found.get("rounds"):
             return found["sources"], (f"Searched {found['provider']}, then {found['rounds']} more round(s) of research "
                                       f"to fill gaps: {n} sources, read {read} pages.")
-        return found["sources"], f"Searched {found['provider']}: {n} results, read {read} pages."
+        qs = "; ".join(found.get("queries", [])[:4])
+        return found["sources"], f"Searched {found['provider']} for: {qs} — {n} results, read {read} pages."
 
     def _given_pages(self, question, urls, on_status):
         from . import search

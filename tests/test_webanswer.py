@@ -61,7 +61,7 @@ def test_research_continues_until_the_gaps_are_filled(monkeypatch):
 
 
 def test_oracle_uses_the_howto_writer(monkeypatch):
-    monkeypatch.setattr(search, "research", lambda q, on_status=None, n_results=6, n_read=3: {
+    monkeypatch.setattr(search, "research", lambda q, on_status=None, n_results=6, n_read=3, **k: {
         "provider": "DuckDuckGo", "sources": [dict(SOURCES[0], title="Steam - ArchWiki")]})
     o = Oracle(use_llm=False, web=True)
     o.llm = Model(['{"enough": true}', "### Steps\n1. **Install** [1]\n\n```bash\nsudo pacman -S steam\n```\nFINAL ANSWER: done"])

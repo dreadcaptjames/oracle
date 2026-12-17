@@ -171,6 +171,175 @@ def search(query: str, n: int = 6) -> tuple:
     raise SearchError("; ".join(errors))
 
 
+# ------------------------------------------------------------------- broad search (v0.59.31)
+# One raw question sent to one engine misses a lot ("speculate about season 2 of Lanterns" finds nothing
+# useful). So ORACLE plans a few focused queries, asks several engines (and a news feed for anything
+# recent) at once, merges what they find, and reads more of the best pages.
+
+BING_RSS = os.environ.get("ORACLE_BING_URL", "https://www.bing.com/search")
+NEWS_RSS = os.environ.get("ORACLE_NEWS_URL", "https://news.google.com/rss/search")
+_RECENT = re.compile(r"\b(today|tonight|yesterday|this (week|month|year|season)|latest|newest|recent(ly)?|current(ly)?|"
+                     r"now|news|upcoming|new|next|announced?|renew(ed|al)?|release(d| date)?|premiere[sd]?|season \d+|"
+                     r"sequel|cast(ing)?|trailer|score|election|price|stock|20\d\d|still|anymore|update[sd]?)\b", re.I)
+_ASPECTS = [
+    (re.compile(r"\b(cast|actors?|actress|star(s|ring)?|who plays|played by|characters?)\b", re.I), "cast"),
+    (re.compile(r"\bseason\s*(\d+)\b", re.I), "season {0}"),
+    (re.compile(r"\b(renew(ed|al)?|cancel+ed|next season|sequel)\b", re.I), "renewed"),
+    (re.compile(r"\b(release|premiere|air|come out|coming out|launch)\w*\b", re.I), "release date"),
+    (re.compile(r"\b(plot|story|ending|spoilers?|episodes?)\b", re.I), "plot episodes"),
+]
+_MEDIA = re.compile(r"\b(hbo|max|netflix|hulu|disney\+?|prime video|apple tv\+?|amazon|peacock|paramount\+?|"
+                    r"show|series|tv|movie|film|season|episode)\b", re.I)
+
+
+def recent(question: str) -> bool:
+    """Does the question depend on what's happening now (news, upcoming seasons, latest versions ...)?"""
+    return bool(_RECENT.search(question))
+
+
+def _subject(question: str) -> str:
+    """The thing being asked about: capitalised names (and quoted titles) first, else the content words."""
+    q = URL_IN_TEXT.sub(" ", question)
+    quoted = re.findall(r"[\"“]([^\"”]{2,60})[\"”]", q)
+    names = []
+    for m in re.finditer(r"\b[A-Z][\w&+-]*(?:\.\w+)*(?:'s)?(?:[ \t]+(?:(?:of|the|and|&)[ \t]+)?[A-Z][\w&+-]*(?:'s)?)*", q):
+        n = re.sub(r"'s\b", "", m.group(0)).strip(" .")
+        whole = n
+        words = n.split()
+        while words and words[0].lower() in _STOP | {"is", "tell", "who", "what", "does", "did", "will", "can"}:
+            words = words[1:]
+        n = " ".join(words)
+        if not n:
+            continue
+        start = m.start() == 0 or re.search(r"[.!?]\s*$", q[:m.start()])
+        if start and " " not in whole and not n.isupper():
+            continue  # "Speculate", "Who", "Tell" ... a capital only because a sentence starts there
+        if n.lower() not in _STOP | {"i", "im"}:
+            names.append(n)
+    picked = quoted + names
+    if picked:
+        out = " ".join(dict.fromkeys(picked))
+    else:
+        out = " ".join(w for w in re.findall(r"[\w'+-]+", q) if w.lower() not in _STOP and len(w) > 2)
+    return " ".join(out.split()[:8])
+
+
+def plan_queries(question: str, llm=None, today=None, limit: int = 4) -> list:
+    """2-4 short web queries for a question: the subject, the subject + each aspect asked about, the year for
+    anything recent. The language model refines them when it's available; the rules below always work."""
+    import datetime as _dt
+    year = (today or _dt.date.today()).year
+    q = URL_IN_TEXT.sub(" ", question).strip()
+    subj = _subject(q) or q[:80]
+    media = " ".join(dict.fromkeys(m.lower() for m in _MEDIA.findall(q)
+                                   if m.lower() not in ("show", "tv", "season", "episode")))[:30]
+    base = f"{subj} {media}".strip() if media and media.split()[0] not in subj.lower() else subj
+    out = [base]
+    for rx, tmpl in _ASPECTS:
+        m = rx.search(q)
+        if m:
+            out.append(f"{base} {tmpl.format(*(g for g in m.groups() if g) if '{0}' in tmpl else ())}".strip())
+    if recent(q):
+        out.append(f"{subj} news {year}")
+    if llm is not None:
+        try:
+            got = llm(
+                "Write 3 short web search queries (3-8 words each, one per line, nothing else) that together find "
+                f"the facts needed to answer this. Today is {(today or _dt.date.today()).isoformat()}; include the "
+                f"year for anything recent. Name the subject exactly as written.\n\nQuestion: {q}")
+            for line in (got or "").splitlines():
+                line = re.sub(r"^\s*(\d+[.)]|[-*•])\s*", "", line).strip().strip('"')
+                if 2 <= len(line.split()) <= 12 and len(line) < 100:
+                    out.insert(1, line)
+        except Exception:
+            pass
+    seen, final = set(), []
+    for x in out:
+        k = " ".join(x.lower().split())
+        if k and k not in seen:
+            seen.add(k)
+            final.append(x)
+    return final[:limit]
+
+
+def parse_rss(page: str) -> list:
+    out = []
+    for item in re.findall(r"<item>(.*?)</item>", page, re.S):
+        def tag(t):
+            m = re.search(rf"<{t}[^>]*>(.*?)</{t}>", item, re.S)
+            return html.unescape(re.sub(r"^<!\[CDATA\[|\]\]>$", "", m.group(1).strip())) if m else ""
+        url = tag("link")
+        if url.startswith("http"):
+            out.append({"title": _strip_tags(tag("title")), "url": url, "snippet": _strip_tags(tag("description"))[:400],
+                        "date": tag("pubDate")})
+    return out
+
+
+def search_bing(query: str, n: int) -> list:
+    page, _ = _get(BING_RSS + "?" + urllib.parse.urlencode({"q": query, "format": "rss", "count": max(n, 10)}))
+    return parse_rss(page)[:n]
+
+
+def search_news(query: str, n: int) -> list:
+    page, _ = _get(NEWS_RSS + "?" + urllib.parse.urlencode({"q": query, "hl": "en-US", "gl": "US", "ceid": "US:en"}))
+    res = parse_rss(page)
+    for r in res:
+        r["title"] = re.sub(r"\s+-\s+[^-]{2,40}$", "", r["title"])  # " - Variety" suffix
+    return res[:n]
+
+
+def _norm_url(u: str) -> str:
+    p = urllib.parse.urlparse(u)
+    return (p.netloc.lower().removeprefix("www.").removeprefix("m.") + p.path.rstrip("/")).lower()
+
+
+def broad_search(queries: list, n: int = 10, news: bool = False, providers=None) -> dict:
+    """Every query on every engine at once; results merged (pages several engines/queries agree on rise).
+    Returns {results, provider, log:[...], queries}."""
+    if providers is None:
+        providers = [("SearXNG", search_searxng), ("Bing", search_bing), ("DuckDuckGo", search_ddg)]
+        providers.append(("Wikipedia", search_wikipedia))
+        if news:
+            providers.append(("News", search_news))
+    jobs = [(name, fn, q) for q in queries for name, fn in providers
+            if not (name == "Wikipedia" and q is not queries[0])]  # one encyclopedia lookup is enough
+    log, merged, used = [], {}, []
+
+    def run(job):
+        name, fn, q = job
+        key = f"{name}:{' '.join(q.lower().split())}"
+        hit = _cached("bsearch", key, SEARCH_TTL)
+        if hit is not None:
+            return job, hit, None
+        try:
+            res = fn(q, 8) or []
+            _remember("bsearch", key, res)
+            return job, res, None
+        except Exception as e:
+            return job, [], e
+
+    with cf.ThreadPoolExecutor(max_workers=min(12, len(jobs) or 1)) as pool:
+        for (name, fn, q), res, err in pool.map(run, jobs):
+            log.append(f"{name} · “{q}”: " + (f"failed ({str(err)[:60]})" if err else f"{len(res)} results"))
+            if res and name not in used:
+                used.append(name)
+            for rank, r in enumerate(res):
+                k = _norm_url(r["url"])
+                if not k:
+                    continue
+                score = 1.0 / (rank + 1) + (0.6 if name == "News" else 0) + (1.2 if "wikipedia.org" in k else 0)
+                if k in merged:
+                    merged[k]["score"] += score + 0.5
+                    if len(r.get("snippet", "")) > len(merged[k].get("snippet", "")):
+                        merged[k]["snippet"] = r["snippet"]
+                else:
+                    merged[k] = dict(r, score=score, via=name)
+    results = sorted(merged.values(), key=lambda r: -r["score"])[:n]
+    if not results:
+        raise SearchError("; ".join(log) or "no search engines answered")
+    return {"results": results, "provider": " + ".join(used), "log": log, "queries": list(queries)}
+
+
 # ------------------------------------------------------------------- reading pages
 
 _BOILERPLATE = re.compile(r"\b(cookies?|accept all|subscribe|newsletter|sign (in|up)|log ?in|all rights reserved|"
@@ -281,29 +450,29 @@ def read(url: str, query: str = "", limit: int = PAGE_CHARS) -> str:
 URL_IN_TEXT = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
 
 
-def research(question: str, on_status=None, n_results: int = 6, n_read: int = 3) -> dict:
-    """Search, then read the top pages in parallel. Returns {provider, sources:[{n,title,url,snippet,text}]}."""
+def research(question: str, on_status=None, n_results: int = 6, n_read: int = 3, queries=None,
+             llm=None) -> dict:
+    """Plan focused queries, search several engines at once, then read the best pages in parallel.
+    Returns {provider, sources:[{n,title,url,snippet,text}], queries, log}."""
     say = on_status or (lambda m: None)
-    say("searching the web")
-    results, provider = search(question, n_results)
-    if provider != "Wikipedia" and not any("wikipedia.org" in r.get("url", "") for r in results[:n_read]):
-        try:  # an encyclopedia article is usually the most complete, current summary (cast, dates, seasons)
-            short = " ".join(w for w in re.findall(r"[\w'-]+", question) if w.lower() not in _STOP)[:120]
-            wiki = [w for w in search_wikipedia(short or question, 1) if w["url"] not in {r["url"] for r in results}]
-            results = wiki[:1] + results
-        except Exception:
-            pass
-        n_read += 1
+    queries = queries or plan_queries(question, llm)
+    say("searching the web: " + " · ".join(f"“{q}”" for q in queries))
+    found = broad_search(queries, max(n_results, 8), news=recent(question))
+    results, provider = found["results"], found["provider"]
+    n_read = max(n_read, 4)
     say(f"reading {min(n_read, len(results))} of {len(results)} results from {provider}")
     sources = [dict(r, n=i + 1, text="") for i, r in enumerate(results)]
     with cf.ThreadPoolExecutor(max_workers=n_read) as pool:
         futs = {pool.submit(read, s["url"], question): s for s in sources[:n_read]}
-        for f in cf.as_completed(futs, timeout=20):
-            try:
-                futs[f]["text"] = f.result()
-            except Exception:
-                pass  # unreadable page: its search snippet is still used
-    return {"provider": provider, "sources": sources}
+        try:
+            for f in cf.as_completed(futs, timeout=25):
+                try:
+                    futs[f]["text"] = f.result()
+                except Exception:
+                    pass  # unreadable page: its search snippet is still used
+        except cf.TimeoutError:
+            pass
+    return {"provider": provider, "sources": sources, "queries": queries, "log": found["log"]}
 
 
 def context_block(sources: list) -> str:
