@@ -34,7 +34,8 @@ SEARCH_TTL, PAGE_TTL = 3600, 86400
 DDG_GAP, DDG_COOLDOWN = 1.5, 900
 WIKI_URL = os.environ.get("ORACLE_WIKI_URL", "https://en.wikipedia.org/w/api.php")
 MAX_PAGE_BYTES = 2_000_000
-PAGE_CHARS = 4500
+PAGE_CHARS = 6000
+FULL_CHARS = 150_000   # how much of a page is kept before choosing the parts that matter
 
 _SKIP_SEARCH = re.compile(
     r"^\s*(write|compose|draft|generate)\s+(me\s+)?(a|an|some)?\s*(poem|story|joke|haiku|song|limerick|essay|letter|email)|"
@@ -190,6 +191,8 @@ class _Text(HTMLParser):
             self.skip += 1
         elif tag == "title":
             self._in_title = True
+        elif tag in ("td", "th"):
+            self.parts.append(" | ")
         elif tag in self.BLOCK:
             self.parts.append("\n")
 
@@ -206,31 +209,76 @@ class _Text(HTMLParser):
             self.parts.append(data)
 
 
-def readable_text(page: str, limit: int = PAGE_CHARS) -> str:
+def readable_text(page: str, limit: int = PAGE_CHARS, query: str = "") -> str:
     p = _Text()
     try:
         p.feed(page)
     except Exception:
         pass
-    lines = [re.sub(r"\s+", " ", l).strip() for l in "".join(p.parts).split("\n")]
-    lines = [l for l in lines if (len(l) > 40 or (l.endswith((".", ":", "?")) and len(l) > 15))  # drop menus/crumbs
+    lines = [re.sub(r"\s+", " ", l).strip(" |") for l in "".join(p.parts).split("\n")]
+    # short lines are kept when they carry content ("Kyle Chandler as Hal Jordan", table rows); menus and crumbs
+    # (one or two words) and cookie/sign-in boilerplate are dropped
+    lines = [l for l in lines if (len(l) > 40 or len(l.split()) >= 3 or "|" in l or (len(l) > 15 and l.endswith((".", ":", "?"))))
              and not (len(l) < 200 and _BOILERPLATE.search(l))]
-    text = "\n".join(lines)
-    return text[:limit].rsplit(" ", 1)[0] + " …" if len(text) > limit else text
+    return relevant("\n".join(lines)[:FULL_CHARS], query, limit)
 
 
-def read(url: str) -> str:
+_STOP = set("the a an and or of to in on for is are was were be what who which when where how why do does did it its "
+            "this that with about from as at by me my you your can could would will should tell give list".split())
+
+
+def relevant(text: str, query: str, limit: int) -> str:
+    """The parts of a long page that matter for the question: its opening, then the best-matching passages in
+    page order (a cast list deep in a page is found for "who plays …")."""
+    if len(text) <= limit:
+        return text
+    if not query:
+        return text[:limit].rsplit(" ", 1)[0] + " …"
+    words = {w for w in re.findall(r"[a-z0-9]+", query.lower()) if w not in _STOP and len(w) > 1}
+    if re.search(r"\b(actors?|actress|cast|plays?|starring|stars?|who)\b", query, re.I):
+        words |= {"cast", "starring", "stars", "as", "role", "portrays", "plays", "recurring", "main"}
+    if re.search(r"\b(season|sequel|renew|next|upcoming|release|premiere|future)\b", query, re.I):
+        words |= {"season", "renewed", "renewal", "premiere", "production", "filming", "announced", "release"}
+    blocks, cur = [], ""
+    for line in text.split("\n"):
+        if len(cur) + len(line) > 900 and cur:
+            blocks.append(cur)
+            cur = ""
+        cur += line + "\n"
+    if cur:
+        blocks.append(cur)
+    score = lambda b: sum(1 for w in re.findall(r"[a-z0-9]+", b.lower()) if w in words) / (1 + len(b) / 900)
+    chosen, used = {0}, len(blocks[0])
+    for i in sorted(range(1, len(blocks)), key=lambda i: -score(blocks[i])):
+        if used + len(blocks[i]) > limit:
+            continue
+        if score(blocks[i]) <= 0:
+            break
+        chosen.add(i)
+        used += len(blocks[i])
+    out, last = [], -1
+    for i in sorted(chosen):
+        if last >= 0 and i != last + 1:
+            out.append("…")
+        out.append(blocks[i].strip())
+        last = i
+    return "\n".join(out)
+
+
+def read(url: str, query: str = "", limit: int = PAGE_CHARS) -> str:
     hit = _cached("page", url, PAGE_TTL)
-    if hit is not None:
-        return hit
-    page, ctype = _get(url, timeout=8)
-    if "html" not in ctype and "<html" not in page[:2000].lower():
-        text = page[:PAGE_CHARS] if ctype.startswith("text/") else ""
-    else:
-        text = readable_text(page)
-    if text:
-        _remember("page", url, text)
-    return text
+    if hit is None:
+        page, ctype = _get(url, timeout=10)
+        if "html" not in ctype and "<html" not in page[:2000].lower():
+            hit = page[:FULL_CHARS] if ctype.startswith("text/") else ""
+        else:
+            hit = readable_text(page, FULL_CHARS)
+        if hit:
+            _remember("page", url, hit)
+    return relevant(hit or "", query, limit)
+
+
+URL_IN_TEXT = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
 
 
 def research(question: str, on_status=None, n_results: int = 6, n_read: int = 3) -> dict:
@@ -238,10 +286,18 @@ def research(question: str, on_status=None, n_results: int = 6, n_read: int = 3)
     say = on_status or (lambda m: None)
     say("searching the web")
     results, provider = search(question, n_results)
+    if provider != "Wikipedia" and not any("wikipedia.org" in r.get("url", "") for r in results[:n_read]):
+        try:  # an encyclopedia article is usually the most complete, current summary (cast, dates, seasons)
+            short = " ".join(w for w in re.findall(r"[\w'-]+", question) if w.lower() not in _STOP)[:120]
+            wiki = [w for w in search_wikipedia(short or question, 1) if w["url"] not in {r["url"] for r in results}]
+            results = wiki[:1] + results
+        except Exception:
+            pass
+        n_read += 1
     say(f"reading {min(n_read, len(results))} of {len(results)} results from {provider}")
     sources = [dict(r, n=i + 1, text="") for i, r in enumerate(results)]
     with cf.ThreadPoolExecutor(max_workers=n_read) as pool:
-        futs = {pool.submit(read, s["url"]): s for s in sources[:n_read]}
+        futs = {pool.submit(read, s["url"], question): s for s in sources[:n_read]}
         for f in cf.as_completed(futs, timeout=20):
             try:
                 futs[f]["text"] = f.result()

@@ -78,6 +78,9 @@ class Oracle:
     def _research(self, question, on_status):
         """Web sources for an open question, or (None, note) when search is skipped or fails."""
         from . import search
+        given = list(dict.fromkeys(u.rstrip(".,;:!?") for u in search.URL_IN_TEXT.findall(question)))[:3]
+        if given:  # pages the user pasted come first, read in full (the parts that matter for the question)
+            return self._given_pages(question, given, on_status)
         if not search.needs_search(question):
             return None, None
         c = self.candidates(question)
@@ -104,6 +107,35 @@ class Oracle:
             return found["sources"], (f"Searched {found['provider']}, then {found['rounds']} more round(s) of research "
                                       f"to fill gaps: {n} sources, read {read} pages.")
         return found["sources"], f"Searched {found['provider']}: {n} results, read {read} pages."
+
+    def _given_pages(self, question, urls, on_status):
+        from . import search
+        ask = search.URL_IN_TEXT.sub(" ", question).strip()
+        sources, failed = [], []
+        for u in urls:
+            if on_status:
+                on_status(f"reading the page you gave: {search.domain(u)}")
+            try:
+                text = search.read(u, ask, 24000)
+            except Exception:
+                text = ""
+            if text:
+                sources.append({"n": len(sources) + 1, "title": f"The page you gave ({search.domain(u)})", "url": u,
+                                "snippet": "", "text": text})
+            else:
+                failed.append(u)
+        if len(ask.split()) >= 3 and search.needs_search(ask):
+            try:
+                more = search.research(ask, on_status, n_results=4, n_read=2)["sources"]
+                for m in more:
+                    if m["url"] not in urls:
+                        sources.append(dict(m, n=len(sources) + 1))
+            except Exception:
+                pass
+        note = f"Read {len(sources) - 0} source(s), starting with the page(s) you gave."
+        if failed:
+            note += " Couldn't open: " + ", ".join(failed) + "."
+        return (sources or None), note
 
     def _model_for_effort(self, on_status):
         """The language model for this question's effort level (downloaded the first time it's used)."""

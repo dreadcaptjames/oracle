@@ -146,8 +146,13 @@ Finish with one line: FINAL ANSWER: <the answer in 1-2 sentences, with citations
 }
 
 
+CUTOFF = ("Your training data ends before today's date, so newer shows, films, people, products and events exist that you don't know. Never say something doesn't exist, isn't real or hasn't happened just because you don't know it. "
+          "The web sources below are newer than your training: when they mention something, it exists and they win "
+          "over your memory. Read every source to the end, including lists and tables (cast lists, episode lists).\n")
+
+
 def system_prompt(kind: str) -> str:
-    s = SYSTEMS.get(kind, SYSTEMS["fact"])
+    s = CUTOFF + SYSTEMS.get(kind, SYSTEMS["fact"])
     return s.replace("{system}", system_context()) if kind == "howto" else s
 
 
@@ -233,7 +238,8 @@ Reply with JSON only: {"verdict": "supported" | "contradicted" | "not_found", "s
 "supported" only if the quote itself states the claim (same names, numbers, dates). Implied or partial = not_found."""
 
 REWRITE_SYSTEM = """Rewrite the draft answer using ONLY the verified facts listed, each with its [n] citation.
-Apply every correction. Leave out everything marked unverified, and do not add any other fact, number, name or date.
+Apply every correction. Keep opinions, predictions and speculation that the draft clearly presents as such, as long
+as they state no unverified fact. Leave out everything marked unverified, and do not add any other fact, number, name or date.
 If the verified facts don't answer the question, say plainly what the sources could not confirm.
 Keep it clear and well formatted in Markdown. Finish with one line: FINAL ANSWER: <1-2 sentences with citations>"""
 
