@@ -47,6 +47,8 @@ def test_research_reads_more_pages(monkeypatch):
         "results": [{"title": str(i), "url": f"https://x{i}.com", "snippet": ""} for i in range(8)],
         "provider": "A", "log": []})
     monkeypatch.setattr(search, "read", lambda u, q="": "text " + u)
+    from oracle import directsources
+    monkeypatch.setattr(directsources, "lookup", lambda q, s: [])
     out = search.research(Q, n_read=2)
     assert sum(bool(s["text"]) for s in out["sources"]) >= 4 and out["queries"]
 

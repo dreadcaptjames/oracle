@@ -491,14 +491,33 @@ def research(question: str, on_status=None, n_results: int = 6, n_read: int = 3,
     ctx = " ".join(dict.fromkeys(m.lower() for m in _MEDIA.findall(question)))
     if ctx:
         ctx += " tv television episode episodes cast season streaming"
-    found = broad_search(queries, max(n_results, 10), news=recent(question), subject=subj, context=ctx)
+    from . import directsources
+    with cf.ThreadPoolExecutor(max_workers=1) as bg:
+        direct_f = bg.submit(directsources.lookup, question, subj)
+        try:
+            found = broad_search(queries, max(n_results, 10), news=recent(question), subject=subj, context=ctx)
+        except SearchError as e:  # every engine failed: the direct sources may still answer
+            found = {"results": [], "provider": "", "log": [str(e)]}
+        try:
+            direct = direct_f.result(timeout=20)
+        except Exception:
+            direct = []
+    if direct:
+        have = {_norm_url(d["url"]) for d in direct}
+        found["results"] = [r for r in found["results"] if _norm_url(r["url"]) not in have]
+        names = list(dict.fromkeys(d["via"] for d in direct))
+        found["provider"] = " + ".join([p for p in [found["provider"]] if p] + names)
+        found["log"].append("Direct sources: " + ", ".join(f"{d['via']} · {d['title'][:50]}" for d in direct))
+    elif not found["results"]:
+        raise SearchError("; ".join(found["log"]))
     results, provider = found["results"], found["provider"]
     n_read = max(n_read, 4)
     say(f"reading {min(n_read, len(results))} of {len(results)} results from {provider}")
-    sources = [dict(r, n=i + 1, text="") for i, r in enumerate(results)]
+    sources = [dict(d, n=i + 1) for i, d in enumerate(direct)]
+    sources += [dict(r, n=len(sources) + i + 1, text="") for i, r in enumerate(results)]
     with cf.ThreadPoolExecutor(max_workers=n_read) as pool:
         # news.google.com links only redirect in a browser: their headline and summary are used as they are
-        readable = [s for s in sources if "news.google.com" not in s["url"]][:n_read + 3]
+        readable = [s for s in sources if not s["text"] and "news.google.com" not in s["url"]][:n_read + 3]
         futs = {pool.submit(read, s["url"], question): s for s in readable}
         try:
             for f in cf.as_completed(futs, timeout=25):
@@ -509,7 +528,7 @@ def research(question: str, on_status=None, n_results: int = 6, n_read: int = 3,
         except cf.TimeoutError:
             pass
     # keep the pages that were read, and every snippet, but no more than n_read full pages
-    got = [s for s in sources if s["text"]]
+    got = [s for s in sources if s["text"] and not s.get("via") in directsources.NAMES]
     for s in got[n_read:]:
         s["text"] = ""
     return {"provider": provider, "sources": sources, "queries": queries, "log": found["log"]}
