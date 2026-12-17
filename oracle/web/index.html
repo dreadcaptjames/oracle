@@ -1225,6 +1225,7 @@ const COMMANDS=[
 ['Create','write',uiIcon('edit'),'Creative writing: story, poem, script, speech… (brief, draft, critique, revise)','force','a short story about a lighthouse keeper who finds a letter'],
 ['Create','lyrics',uiIcon('audio'),'Songwriting: lyrics with sections, hook and chords','force','an indie folk song about leaving home'],
 ['Create','image',uiIcon('image'),'Paint a picture','force','a lighthouse at dusk, oil painting'],
+['Create','prompt',uiIcon('image'),'Photo → prompt: attach a photo, get a prompt that recreates the shot','force',''],
 ['Create','studio',uiIcon('settings'),'Image studio: model, size, steps, face fix, upscale (prompt optional)','force',''],
 ['Create','edit',uiIcon('edit'),'Change a photo (attach one, or the last picture)','force','change the background to a beach'],
 ['Create','thumbnail',uiIcon('play'),'YouTube thumbnail with text (attach several screenshots to combine them into one shot)','force','Helldivers 2 stream "Liberty Calls"'],
@@ -2707,7 +2708,7 @@ async function ask(text,opts){opts=opts||{};
  const sl=parseSlash(question);let force=opts.force||null;
  if(sl){if(sl.kind==='action'){q.value='';grow();setGo();runAction(sl.cmd,sl.rest);return}
   if(sl.kind==='effort')opts.effort={instant:'instant',think:'think',cot:'think',allin:'deep'}[sl.cmd];else force=sl.cmd;
-  if(!sl.rest&&!sending.length&&sl.cmd!=='animate'&&sl.cmd!=='studio'&&sl.cmd!=='edit'){toast(`Write what you want after /${sl.cmd}`);return}}
+  if(!sl.rest&&!sending.length&&sl.cmd!=='animate'&&sl.cmd!=='prompt'&&sl.cmd!=='studio'&&sl.cmd!=='edit'){toast(`Write what you want after /${sl.cmd}`);return}}
  if(sl&&sl.cmd==='edit'&&!uploading()){const imgs=sending.filter(a=>a.kind==='image');let ref=null,src=null;
   if(imgs.length===1){ref=imgs[0].id;src=imgs[0].url}
   else if(!imgs.length){for(const t of (conv.turns||[]).slice().reverse()){const im=t.meta&&t.meta.images;if(im&&im.length){const f=String(im[im.length-1].file||'').split(/[\\/]/).pop();if(f){ref=f;src='/api/image/file/'+encodeURIComponent(f)}break}}}

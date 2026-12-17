@@ -169,7 +169,7 @@ class Oracle:
         return CodeSolver(self.llm, model, rounds=rounds).solve(question, on_token=on_token, on_status=on_status)
 
     COMMANDS = ("image", "studio", "video", "slideshow", "animate", "edit", "song", "music", "thumbnail", "poster",
-                "cover", "design", "game", "code", "search", "noweb", "write", "lyrics", "research", "library", "browse")
+                "cover", "design", "game", "code", "search", "noweb", "write", "lyrics", "research", "library", "browse", "prompt")
 
     def _browse(self, q, on_status):
         """Go to a website and find what was asked (browse.py), with direct links."""
@@ -336,6 +336,20 @@ class Oracle:
                     break
         need = lambda what: Answer(f"Tell me what {what} after the command, e.g. /{cmd} a fox in the snow.", "command",
                                    0.0, [], meta={"kind": "unknown"})
+        if cmd == "prompt":
+            if not images:
+                return Answer("Attach a photo (📎), then use /prompt to get a prompt that recreates it.", "command", 0.0, [],
+                              meta={"kind": "unknown"})
+            from . import reprompt
+            try:
+                r = reprompt.from_photo(images[0], self.llm, q, on_status)
+            except Exception as e:
+                return Answer(f"I couldn't read that photo: {e}", "command", 0.0, [], meta={"kind": "unknown"})
+            text = f"**Prompt to recreate this shot:**\n\n```\n{r['prompt']}\n```"
+            if r["negative"]:
+                text += f"\n\n**Negative prompt:**\n\n```\n{r['negative']}\n```"
+            text += "\n\nPaste it after /image (or into the Image studio) to paint it."
+            return Answer(text, "vision", 0.8, [], format="markdown", meta={"kind": "prompt", "prompt": r["prompt"], "negative": r["negative"]})
         if not q and cmd not in ("animate", "studio"):
             return need("you'd like")
         if cmd in ("write", "lyrics", "research"):
