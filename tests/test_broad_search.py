@@ -43,9 +43,21 @@ def test_broad_search_merges_and_survives_failures(monkeypatch):
 
 
 def test_research_reads_more_pages(monkeypatch):
-    monkeypatch.setattr(search, "broad_search", lambda qs, n, news=False: {
+    monkeypatch.setattr(search, "broad_search", lambda qs, n, news=False, subject="", context="": {
         "results": [{"title": str(i), "url": f"https://x{i}.com", "snippet": ""} for i in range(8)],
         "provider": "A", "log": []})
     monkeypatch.setattr(search, "read", lambda u, q="": "text " + u)
     out = search.research(Q, n_read=2)
     assert sum(bool(s["text"]) for s in out["sources"]) >= 4 and out["queries"]
+
+
+def test_ambiguous_title_prefers_the_show(monkeypatch):
+    def a(q, n):
+        return [{"title": "Amazon.com: Decorative Lanterns", "url": "https://amazon.com/s?k=lanterns", "snippet": "buy"},
+                {"title": "Lanterns (TV series) - Wikipedia", "url": "https://en.m.wikipedia.org/wiki/Lanterns_(TV_series)",
+                 "snippet": "HBO series"},
+                {"title": "Lanterns (TV series)", "url": "https://en.wikipedia.org/wiki/Lanterns_%28TV_series%29", "snippet": ""}]
+    monkeypatch.setattr(search, "_cached", lambda *a: None)
+    out = search.broad_search(["lanterns hbo"], providers=[("A", a)], subject="Lanterns", context="hbo series tv")
+    assert "wikipedia" in out["results"][0]["url"] and ".m." not in out["results"][0]["url"]
+    assert len(out["results"]) == 2 and "amazon" in out["results"][-1]["url"]

@@ -30,6 +30,7 @@ from html.parser import HTMLParser
 UA = ("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/124.0 Safari/537.36 ORACLE/0.5")
 DDG_URL = os.environ.get("ORACLE_DDG_URL", "https://html.duckduckgo.com/html/")
+WIKI_UA = "ORACLE-local-assistant/1.0 (personal research tool) python-urllib"
 SEARCH_TTL, PAGE_TTL = 3600, 86400
 DDG_GAP, DDG_COOLDOWN = 1.5, 900
 WIKI_URL = os.environ.get("ORACLE_WIKI_URL", "https://en.wikipedia.org/w/api.php")
@@ -59,8 +60,11 @@ def needs_search(question: str) -> bool:
 def _get(url, data=None, timeout=10, limit=MAX_PAGE_BYTES):
     if not url.lower().startswith(("http://", "https://")):
         raise SearchError(f"refusing non-web URL {url!r}")
+    host = urllib.parse.urlparse(url).netloc.lower()
+    # Wikimedia refuses browser-looking automated requests (HTTP 429) but welcomes honestly-named tools
+    ua = WIKI_UA if host.endswith(("wikipedia.org", "wikimedia.org", "wikidata.org")) else UA
     req = urllib.request.Request(url, data=data, headers={
-        "User-Agent": UA, "Accept": "text/html,application/json;q=0.9,*/*;q=0.5", "Accept-Language": "en"})
+        "User-Agent": ua, "Accept": "text/html,application/json;q=0.9,*/*;q=0.5", "Accept-Language": "en"})
     with urllib.request.urlopen(req, timeout=timeout) as r:
         ctype = r.headers.get("Content-Type", "")
         raw = r.read(limit + 1)[:limit]
@@ -192,6 +196,10 @@ _MEDIA = re.compile(r"\b(hbo|max|netflix|hulu|disney\+?|prime video|apple tv\+?|
                     r"show|series|tv|movie|film|season|episode)\b", re.I)
 
 
+_NETWORKS = re.compile(r"^(hbo|max|hbo max|netflix|hulu|disney\+?|prime video|amazon|apple tv\+?|peacock|paramount\+?|"
+                       r"fx|amc|showtime|starz|bbc|itv|cbs|nbc|abc|fox|cw|dc|marvel)$", re.I)
+
+
 def recent(question: str) -> bool:
     """Does the question depend on what's happening now (news, upcoming seasons, latest versions ...)?"""
     return bool(_RECENT.search(question))
@@ -231,9 +239,14 @@ def plan_queries(question: str, llm=None, today=None, limit: int = 4) -> list:
     year = (today or _dt.date.today()).year
     q = URL_IN_TEXT.sub(" ", question).strip()
     subj = _subject(q) or q[:80]
-    media = " ".join(dict.fromkeys(m.lower() for m in _MEDIA.findall(q)
-                                   if m.lower() not in ("show", "tv", "season", "episode")))[:30]
-    base = f"{subj} {media}".strip() if media and media.split()[0] not in subj.lower() else subj
+    # the title is the subject; a network ("HBO") only narrows it down, so it goes after the title
+    parts = subj.split()
+    nets = [w for w in parts if _NETWORKS.match(w)]
+    core = " ".join(w for w in parts if not _NETWORKS.match(w)) or subj
+    media = [m.lower() for m in _MEDIA.findall(q) if m.lower() not in ("show", "tv", "season", "episode")]
+    extra = " ".join(dict.fromkeys(nets + [m for m in media if not _NETWORKS.match(m)]))[:30]
+    base = f"{core} {extra}".strip()
+    subj = core
     out = [base]
     for rx, tmpl in _ASPECTS:
         m = rx.search(q)
@@ -290,10 +303,12 @@ def search_news(query: str, n: int) -> list:
 
 def _norm_url(u: str) -> str:
     p = urllib.parse.urlparse(u)
-    return (p.netloc.lower().removeprefix("www.").removeprefix("m.") + p.path.rstrip("/")).lower()
+    host = re.sub(r"(^|\.)(www|m|mobile)\.", r"\1", p.netloc.lower())
+    return (host + urllib.parse.unquote(p.path).rstrip("/")).lower()
 
 
-def broad_search(queries: list, n: int = 10, news: bool = False, providers=None) -> dict:
+def broad_search(queries: list, n: int = 10, news: bool = False, providers=None, subject: str = "",
+                 context: str = "") -> dict:
     """Every query on every engine at once; results merged (pages several engines/queries agree on rise).
     Returns {results, provider, log:[...], queries}."""
     if providers is None:
@@ -324,6 +339,7 @@ def broad_search(queries: list, n: int = 10, news: bool = False, providers=None)
             if res and name not in used:
                 used.append(name)
             for rank, r in enumerate(res):
+                r = dict(r, url=re.sub(r"://(\w+)\.m\.wikipedia\.org", r"://\1.wikipedia.org", r["url"]))
                 k = _norm_url(r["url"])
                 if not k:
                     continue
@@ -334,6 +350,20 @@ def broad_search(queries: list, n: int = 10, news: bool = False, providers=None)
                         merged[k]["snippet"] = r["snippet"]
                 else:
                     merged[k] = dict(r, score=score, via=name)
+    core = [w.lower() for w in re.findall(r"[\w'+-]+", subject or "") if w.lower() not in _STOP and len(w) > 1]
+    for r in merged.values():
+        title = (r.get("title", "") + " " + r["url"]).lower()
+        hits = sum(w in title for w in core)
+        if core:
+            r["score"] += 0.8 * hits + (1.5 if hits == len(core) else 0) - (1.5 if not hits else 0)
+        if "wikipedia.org" in r["url"] and not hits and core:
+            r["score"] -= 1.2  # an encyclopedia page about something else
+        ctx = [w.lower() for w in context.split()]
+        if ctx:  # "Lanterns" the TV series, not lanterns for the garden
+            blob = title + " " + r.get("snippet", "").lower()
+            r["score"] += 1.0 if any(re.search(rf"\b{re.escape(w)}\b", blob) for w in ctx) else -2.0
+        if urllib.parse.urlparse(r["url"]).path in ("", "/"):
+            r["score"] -= 1.0  # a site's front page says nothing specific
     results = sorted(merged.values(), key=lambda r: -r["score"])[:n]
     if not results:
         raise SearchError("; ".join(log) or "no search engines answered")
@@ -457,13 +487,19 @@ def research(question: str, on_status=None, n_results: int = 6, n_read: int = 3,
     say = on_status or (lambda m: None)
     queries = queries or plan_queries(question, llm)
     say("searching the web: " + " · ".join(f"“{q}”" for q in queries))
-    found = broad_search(queries, max(n_results, 8), news=recent(question))
+    subj = " ".join(w for w in _subject(question).split() if not _NETWORKS.match(w))
+    ctx = " ".join(dict.fromkeys(m.lower() for m in _MEDIA.findall(question)))
+    if ctx:
+        ctx += " tv television episode episodes cast season streaming"
+    found = broad_search(queries, max(n_results, 10), news=recent(question), subject=subj, context=ctx)
     results, provider = found["results"], found["provider"]
     n_read = max(n_read, 4)
     say(f"reading {min(n_read, len(results))} of {len(results)} results from {provider}")
     sources = [dict(r, n=i + 1, text="") for i, r in enumerate(results)]
     with cf.ThreadPoolExecutor(max_workers=n_read) as pool:
-        futs = {pool.submit(read, s["url"], question): s for s in sources[:n_read]}
+        # news.google.com links only redirect in a browser: their headline and summary are used as they are
+        readable = [s for s in sources if "news.google.com" not in s["url"]][:n_read + 3]
+        futs = {pool.submit(read, s["url"], question): s for s in readable}
         try:
             for f in cf.as_completed(futs, timeout=25):
                 try:
@@ -472,6 +508,10 @@ def research(question: str, on_status=None, n_results: int = 6, n_read: int = 3,
                     pass  # unreadable page: its search snippet is still used
         except cf.TimeoutError:
             pass
+    # keep the pages that were read, and every snippet, but no more than n_read full pages
+    got = [s for s in sources if s["text"]]
+    for s in got[n_read:]:
+        s["text"] = ""
     return {"provider": provider, "sources": sources, "queries": queries, "log": found["log"]}
 
 
