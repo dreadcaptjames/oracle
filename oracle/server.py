@@ -518,7 +518,7 @@ def make_handler(oracle, remote=False, lock=None):
                 return self._spaces_api()
             if self.path.startswith("/api/design/"):
                 return self._design_api()
-            if self.path.startswith("/api/updates/"):
+            if self.path.startswith("/api/updates/") or self.path == "/api/cache/clear":
                 return self._updates_api()
             if self.path == "/api/fonts/upload":  # a .ttf/.otf picked in the window
                 from urllib.parse import unquote
@@ -802,6 +802,12 @@ def make_handler(oracle, remote=False, lock=None):
                     if ok:
                         threading.Timer(1.0, lambda: os._exit(0)).start()
                     return
+                if self.path == "/api/cache/clear":
+                    if lock.locked():
+                        return self._send(409, b'{"error":"ORACLE is busy answering; try again when it has finished"}',
+                                          "application/json")
+                    from . import cachedump
+                    return self._send(200, json.dumps(cachedump.clear()).encode(), "application/json")
                 if self.path == "/api/updates/rollback-engine":
                     return self._send(200, json.dumps({"note": updates.roll_back_engine()}).encode(), "application/json")
             except updates.UpdateError as e:

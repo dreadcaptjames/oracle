@@ -905,6 +905,7 @@ body.code #q::placeholder{color:var(--accent2)}
     <div class="addrow"><input id="ghtoken" type="password" placeholder="GitHub access token (private releases)" aria-label="GitHub access token"><button class="btn" id="ghsave">Save</button></div>
     <p class="hint">Needed only while ORACLE's GitHub repository is private: a fine-grained token with read-only access to its Contents. It stays on this computer.</p>
     <div class="addrow"><button class="btn" id="updcheck">Check now</button><button class="btn" id="updrbe" hidden>Roll back engine</button><button class="btn" id="updrba" hidden>Roll back ORACLE</button></div>
+    <div class="addrow"><button class="btn" id="cacheclear" title="Forget remembered searches and pages, unload the models from memory and restart the search engine. Chats, projects and settings are kept.">Clear cache</button><span class="muted" id="cachenote"></span></div>
     <p class="hint" id="updprog"></p>
     <details class="updlog"><summary>Update log</summary><ul id="updlog"></ul></details></div>
   <div class="group"><div class="lbl">Fonts</div><div id="userfonts" class="imgmodels"></div>
@@ -2132,6 +2133,8 @@ $$('[data-u]').forEach(el=>el.onchange=async()=>{const v=el.type==='checkbox'?el
 $('#ghsave').onclick=async()=>{UPD=await jpost('/api/updates/settings',{github_token:$('#ghtoken').value.trim()});$('#ghtoken').value='';toast('GitHub token saved');renderUpdates()};
 $('#updcheck').onclick=async e=>{e.target.disabled=true;const pr=$('#updprog');
  try{UPD=await sseJSON('/api/updates/check',{},m=>pr.textContent=m);pr.textContent='';renderUpdates();updBanner()}catch(err){pr.textContent=err.message}e.target.disabled=false};
+$('#cacheclear').onclick=async e=>{e.target.disabled=true;const n=$('#cachenote');n.textContent=' clearing…';
+ try{const o=await jpost('/api/cache/clear');n.textContent=' '+o.note;toast('Cache cleared')}catch(err){n.textContent=' '+err.message}e.target.disabled=false};
 $('#updrbe').onclick=async()=>{try{const o=await jpost('/api/updates/rollback-engine');toast(o.note);loadUpdates()}catch(e){toast(e.message)}};
 $('#updrba').onclick=async()=>{const pr=$('#updprog');try{UPD=await sseJSON('/api/updates/rollback-app',{},m=>pr.textContent=m);pr.textContent=UPD.note;renderUpdates();updBanner()}catch(e){pr.textContent=e.message}};
 setTimeout(loadUpdates,4000);setInterval(loadUpdates,30*60*1000);
