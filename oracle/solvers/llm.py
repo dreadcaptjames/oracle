@@ -359,7 +359,7 @@ class LocalLLMSolver(Solver):
             question = f"Conversation so far:\n{context}\n\nNew question (answer this one): {question}"
         if sources:
             return self._solve_with_sources(question, sources, on_token, on_status, web_kind,
-                                            check=e["name"] != "instant" and web_kind == "fact")
+                                            check=web_kind == "fact")
         if e["name"] == "instant":
             return self._instant(question, hint, on_token, on_status)
         prompt = question
@@ -433,11 +433,22 @@ class LocalLLMSolver(Solver):
             txt = self._gen(prompt, 0.3 if kind == "opinion" else 0.2, on_token, system=webanswer.system_prompt(kind))
         except Exception:
             return None
-        checked_note = None
+        checked_note, checked_claims = None, None
         if check:
             say("fact-checking every claim against the sources")
             _, draft, _ = self.split_reply(txt)
-            fixed, n = webanswer.check(question, draft, sources, lambda p, sysm: self._gen(p, 0.1, None, system=sysm))
+            g = lambda p, sysm: self._gen(p, 0.0, None, system=sysm)
+            v = webanswer.verify(question, draft, sources, g, say=say)
+            if v:
+                txt = v["text"]
+                ok = sum(r["verdict"] == "supported" for r in v["claims"])
+                checked_note = (f"Fact-checked claim by claim: {ok} of {len(v['claims'])} claims confirmed by an exact "
+                                f"quote from a source; {v['removed']} removed or corrected. Figures and dates that "
+                                "appear in no source were dropped.")
+                checked_claims = v["claims"]
+                fixed = None
+            else:
+                fixed, n = webanswer.check(question, draft, sources, g)
             if fixed:
                 txt = fixed
                 checked_note = (f"Fact-checked against the sources: {n} unsupported or wrong claim(s) removed or corrected."
@@ -448,10 +459,13 @@ class LocalLLMSolver(Solver):
         note = (f"Answer cites {len(cited)} of {len(sources)} sources." if cited
                 else "The answer does not cite the sources; treat it as the model's own knowledge.")
         label = {"opinion": "A judgment formed from the sources.", "howto": "Instructions built from the sources."}.get(kind)
-        return Answer(reply, f"{self.name}:{self.model}+web", conf, [x for x in (label, note, checked_note) if x],
+        return Answer(reply, f"{self.name}:{self.model}+web", conf, [x for x in (label, note, checked_note) if x] + [
+                          ("✓ " if r["verdict"] == "supported" else "✗ ") + r["claim"] +
+                          (f" — [{r['source']}] “{r['quote'][:200]}”" if r["quote"] else " — not found in any source")
+                          for r in (checked_claims or [])],
                       format="markdown",
                       meta={"kind": "sourced" if cited else "likely", "final": final, "web_kind": kind,
                             "sources": [{"n": x["n"], "title": x["title"], "url": x["url"],  # the excerpt is kept for follow-ups
                                          "excerpt": re.sub(r"\s+", " ", str(x.get("text") or x.get("snippet") or ""))[:1200]}
                                         for x in sources],
-                            "cited": cited})
+                            "cited": cited, "claims": checked_claims})
