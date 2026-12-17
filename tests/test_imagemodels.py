@@ -37,8 +37,10 @@ def test_classifies_checkpoints_and_loras(home):
     assert imagemodels.classify(fake_st(d / "dreamshaper8.safetensors", SD15))["arch"] == "sd15"
     lora = fake_st(d / "style.safetensors", ["lora_unet_down_blocks_0.lora_down.weight", "lora_te2_text_model.alpha"])
     assert imagemodels.classify(lora)["kind"] == "lora"
+    e = imagemodels.register(fake_st(d / "CyberRealistic_Flux.safetensors", ["double_blocks.0.img_attn.qkv.weight"]))
+    assert e["arch"] == "flux" and e["preset"] == "flux-dev"
     with pytest.raises(imagemodels.ModelError):
-        imagemodels.register(fake_st(d / "flux.safetensors", ["double_blocks.0.img_attn.qkv.weight"]))
+        imagemodels.register(fake_st(d / "sd3.safetensors", ["joint_blocks.0.x.weight"]))
 
 
 def test_registry_rescan_default_remove(home):

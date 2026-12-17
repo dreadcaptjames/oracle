@@ -363,7 +363,7 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
         model = vae = None
     elif m["arch"] == "flux":
         from . import flux
-        flux.ensure(m["id"], progress)
+        flux.ensure(m["id"], progress, diffusion=None if m.get("builtin") else imagemodels.models_dir() / m["file"])
         model = vae = None
     elif m.get("builtin"):
         model, vae = ensure_model(progress)
@@ -394,7 +394,10 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
     elif m["arch"] == "flux":  # FLUX has no negative prompt; guidance replaces CFG
         from . import flux
         lora_used, clip_skip = [], 0
-        cmd = flux.command(m["id"], binary, helptext, prompt, width, height, steps, cfg, seed, out, sampler)
+        custom = not m.get("builtin")
+        cmd = flux.command(m["id"], binary, helptext, prompt, width, height, steps, cfg, seed, out, sampler,
+                           diffusion=imagemodels.models_dir() / m["file"] if custom else None,
+                           guidance=preset.get("guidance", 3.5) if custom else None)
     else:
         cmd = [str(binary), "-m", str(model), "-p", full_prompt, "-n", negative, "-W", str(width), "-H", str(height),
                "--steps", str(steps), "--cfg-scale", f"{cfg:g}", "-s", str(seed), "-o", str(out)]

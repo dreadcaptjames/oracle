@@ -40,3 +40,14 @@ def test_command(mdir, monkeypatch):
     assert "--guidance" not in fast and "flux1-schnell" in fast[fast.index("--diffusion-model") + 1]
     with pytest.raises(imagegen.ImageError):
         flux.command("flux-dev", Path("sd"), "--vae ", "p", 1024, 768, 20, 1.0, 1, Path("o.png"))
+
+
+def test_custom_checkpoint(mdir, monkeypatch):
+    for n in ("clip_l.safetensors", "t5xxl_fp8_e4m3fn.safetensors", "flux_ae.safetensors", "cyber.safetensors"):
+        (mdir / n).write_bytes(b"x")
+    monkeypatch.setattr("oracle.imageedit.large_card", lambda: True)
+    h = "--diffusion-model --vae --clip_l --t5xxl --guidance --sampling-method --diffusion-fa "
+    c = flux.command("cyber", Path("sd"), h, "p", 1024, 1024, 20, 1.0, 1, Path("o.png"),
+                     diffusion=mdir / "cyber.safetensors", guidance=3.5)
+    assert c[c.index("--diffusion-model") + 1].endswith("cyber.safetensors") and c[c.index("--guidance") + 1] == "3.5"
+    assert "--offload-to-cpu" not in c

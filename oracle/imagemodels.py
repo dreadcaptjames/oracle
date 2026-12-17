@@ -128,6 +128,8 @@ def classify(path: Path, hint: str = "") -> dict:
                   "pony" if "pony" in text else "lightning" if "lightning" in text else "sdxl")
     elif arch == "sd15":
         preset = "sd15"
+    elif arch == "flux":
+        preset = "flux-schnell" if "schnell" in text else "flux-dev"
     else:
         preset = "sdxl"
     return {"kind": kind, "arch": arch, "preset": preset}
@@ -143,9 +145,11 @@ def _unique_id(name: str, taken) -> str:
 
 def register(path: Path, name: str = "", hint: str = "", source: str = "", preset: str = "") -> dict:
     info = classify(path, hint)
-    if info["kind"] == "model" and info["arch"] in ("flux", "sd3"):
-        raise ModelError(f"{path.name} is a {info['arch'].upper()} model. Those need separate text-encoder files, "
-                         "which ORACLE doesn't set up yet; SDXL (incl. Illustrious, NoobAI, Pony) and SD 1.5 work.")
+    if info["kind"] == "model" and info["arch"] == "sd3":
+        raise ModelError(f"{path.name} is an SD3 model, which ORACLE can't run yet; SDXL (incl. Illustrious, NoobAI, "
+                         "Pony), SD 1.5 and FLUX.1 work.")
+    if info["kind"] == "lora" and info["arch"] == "flux":
+        raise ModelError(f"{path.name} is a FLUX LoRA; ORACLE can only use SDXL and SD 1.5 LoRAs so far")
     if info["kind"] == "model" and info["arch"] == "unknown":
         raise ModelError(f"couldn't recognise {path.name} as an SDXL or SD 1.5 model")
     reg = _load()

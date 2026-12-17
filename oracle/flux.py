@@ -75,20 +75,25 @@ def entry(variant: str) -> dict:
             "installed": installed(variant), "size_gb": v["size_gb"], "note": v["note"]}
 
 
-def ensure(variant: str, progress=None) -> dict:
+def ensure(variant: str, progress=None, diffusion: Path | None = None) -> dict:
+    if diffusion is not None:  # a FLUX checkpoint added from Civitai or the folder: fetch only the shared encoders
+        out = qwenimage.ensure(progress, dict(SHARED), "FLUX text encoders", 6)
+        out["diffusion"] = diffusion
+        return out
     return qwenimage.ensure(progress, files(variant), VARIANTS[variant]["name"], VARIANTS[variant]["size_gb"])
 
 
 def command(variant: str, binary: Path, helptext: str, prompt: str, width: int, height: int, steps: int, cfg: float,
-            seed: int, out: Path, sampler: str = "euler") -> list:
+            seed: int, out: Path, sampler: str = "euler", diffusion: Path | None = None,
+            guidance: float | None = None) -> list:
     from .imageedit import large_card
     if not imagegen._flag(helptext, "--diffusion-model") or not imagegen._flag(helptext, "--t5xxl"):
         raise ImageError("this build of the image engine can't run FLUX yet; update it (Settings → Updates)")
-    f = ensure(variant)
+    f = ensure(variant, diffusion=diffusion)
     cmd = [str(binary), "--diffusion-model", str(f["diffusion"]), "--vae", str(f["vae"]), "--clip_l", str(f["clip_l"]),
            "--t5xxl", str(f["t5xxl"]), "-p", prompt, "-W", str(width), "-H", str(height), "--steps", str(steps),
            "--cfg-scale", f"{cfg:g}", "-s", str(seed), "-o", str(out)]
-    g = VARIANTS[variant]["preset"]["guidance"]
+    g = guidance if guidance is not None else VARIANTS[variant]["preset"]["guidance"]
     if g and imagegen._flag(helptext, "--guidance"):
         cmd += ["--guidance", f"{g:g}"]
     if imagegen._flag(helptext, "--sampling-method"):
