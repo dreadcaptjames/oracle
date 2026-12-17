@@ -23,7 +23,8 @@ SYSTEM = (
 PLAIN_SYSTEM = (
     "You are ORACLE, a helpful, knowledgeable assistant in an ongoing conversation. Answer naturally and directly, "
     "in Markdown where it helps (lists, tables, code blocks with one command each). Match the length to the "
-    "question. Be honest about uncertainty and never invent facts.")
+    "question. Be honest about uncertainty and never invent facts: for specific names, numbers, dates, quotes and recent "
+    "events you are not sure of, say you're not sure (or that it may have changed) instead of guessing.")
 
 CHAT_SYSTEM = (
     "You are ORACLE, a rigorous reasoning engine and a helpful assistant, talking with the user in an ongoing "
@@ -357,7 +358,8 @@ class LocalLLMSolver(Solver):
         if context:  # a conversation: earlier turns come first
             question = f"Conversation so far:\n{context}\n\nNew question (answer this one): {question}"
         if sources:
-            return self._solve_with_sources(question, sources, on_token, on_status, web_kind)
+            return self._solve_with_sources(question, sources, on_token, on_status, web_kind,
+                                            check=e["name"] != "instant" and web_kind == "fact")
         if e["name"] == "instant":
             return self._instant(question, hint, on_token, on_status)
         prompt = question
@@ -417,7 +419,7 @@ class LocalLLMSolver(Solver):
                       "cross-checking. Choose Think or All in for harder questions."], format="markdown",
                       meta={"kind": "likely"})
 
-    def _solve_with_sources(self, question, sources, on_token, on_status, kind="fact"):
+    def _solve_with_sources(self, question, sources, on_token, on_status, kind="fact", check=False):
         """Answer from freshly fetched web pages, reasoning about them and citing them. kind: opinion (form a
         judgment and commit to it), howto (complete steps, one command per copyable block) or fact."""
         from ..search import context_block
@@ -431,13 +433,23 @@ class LocalLLMSolver(Solver):
             txt = self._gen(prompt, 0.3 if kind == "opinion" else 0.2, on_token, system=webanswer.system_prompt(kind))
         except Exception:
             return None
+        checked_note = None
+        if check:
+            say("fact-checking every claim against the sources")
+            _, draft, _ = self.split_reply(txt)
+            fixed, n = webanswer.check(question, draft, sources, lambda p, sysm: self._gen(p, 0.1, None, system=sysm))
+            if fixed:
+                txt = fixed
+                checked_note = (f"Fact-checked against the sources: {n} unsupported or wrong claim(s) removed or corrected."
+                                if n else "Fact-checked against the sources: every claim is supported.")
         _, reply, final = self.split_reply(txt)
         cited = sorted({int(n) for n in re.findall(r"\[(\d+)\]", reply) if 0 < int(n) <= len(sources)})
         conf = 0.8 if cited else 0.55
         note = (f"Answer cites {len(cited)} of {len(sources)} sources." if cited
                 else "The answer does not cite the sources; treat it as the model's own knowledge.")
         label = {"opinion": "A judgment formed from the sources.", "howto": "Instructions built from the sources."}.get(kind)
-        return Answer(reply, f"{self.name}:{self.model}+web", conf, [x for x in (label, note) if x], format="markdown",
+        return Answer(reply, f"{self.name}:{self.model}+web", conf, [x for x in (label, note, checked_note) if x],
+                      format="markdown",
                       meta={"kind": "sourced" if cited else "likely", "final": final, "web_kind": kind,
                             "sources": [{"n": x["n"], "title": x["title"], "url": x["url"],  # the excerpt is kept for follow-ups
                                          "excerpt": re.sub(r"\s+", " ", str(x.get("text") or x.get("snippet") or ""))[:1200]}

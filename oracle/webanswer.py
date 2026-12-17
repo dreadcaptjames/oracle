@@ -138,7 +138,10 @@ Finish with one line: FINAL ANSWER: <one-sentence summary>""",
     "fact": """You are ORACLE. Answer the question from the web sources below, reasoning about them: prefer credible,
 recent, mutually consistent sources, say which you trust when they disagree, and draw the conclusion they support.
 Answer in Markdown: lead with the direct answer, then the supporting detail, citing sources inline like [1] or [2][3].
-If the sources don't contain the answer, say so plainly, then answer from your own knowledge and label that part.
+Strict grounding: every specific fact (name, number, date, quote, event, ranking, price) must come from a source and
+carry its citation. Never fill a gap with a guess, an example or a plausible-sounding detail. If the sources don't
+contain something, write "The sources I found don't say" for that part. You may add general background from your own
+knowledge only if it is not time-sensitive, under a heading "### From general knowledge (not checked)".
 Finish with one line: FINAL ANSWER: <the answer in 1-2 sentences, with citations>""",
 }
 
@@ -188,3 +191,28 @@ def deepen(question: str, found: dict, llm, rounds: int, per_query: int = 2, on_
                 sources.append(dict(s, n=len(sources) + 1, via=q))
         done += 1
     return dict(found, sources=sources[:16], rounds=done)
+
+
+CHECK_SYSTEM = """You are ORACLE's fact-checker. You get web sources and a draft answer. Check EVERY specific claim in
+the draft (names, numbers, dates, quotes, events, rankings, prices, causes) against the sources.
+- Supported by a source: keep it, with a correct [n] citation (fix wrong citation numbers).
+- Contradicted by a source: correct it from the source.
+- Not in any source: delete it, or, if the answer needs it, keep it only inside a section headed
+  "### From general knowledge (not checked)". Never add new facts that are not in the sources.
+Keep the draft's structure, tone and Markdown. Output ONLY the corrected answer, then two lines exactly:
+REMOVED: <how many unsupported or wrong claims you removed or corrected, a number>
+FINAL ANSWER: <the answer in 1-2 sentences, with citations>"""
+
+
+def check(question: str, draft: str, sources: list, gen) -> tuple:
+    """Fact-check a sourced draft. gen(prompt, system) -> text. Returns (checked_text or None, n_fixed)."""
+    from .search import context_block
+    try:
+        out = gen(f"Sources:\n\n{context_block(sources)}\n\nQuestion: {question}\n\nDraft answer:\n{draft}", CHECK_SYSTEM)
+    except Exception:
+        return None, 0
+    m = re.search(r"(?im)^\s*\**REMOVED:?\**:?\s*(\d+)", out or "")
+    body = re.sub(r"(?im)^\s*\**REMOVED:?\**:?.*$", "", out or "").strip()
+    if len(body) < 40 or len(body) < len(draft) * 0.25:  # the checker broke the answer: keep the draft
+        return None, 0
+    return body, int(m.group(1)) if m else 0
