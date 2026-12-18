@@ -88,7 +88,7 @@ open(o["-o"], "wb").write(b"\x89PNG\r\n\x1a\n" + b"0" * 100)
 @pytest.mark.skipif(sys.platform == "win32", reason="stand-in engine is a script")
 def test_paints_with_progress(tmp_path, monkeypatch):
     monkeypatch.setattr(imagegen.setup, "data_dir", lambda: tmp_path)
-    monkeypatch.setattr(imagegen, "free_gpu_memory", lambda: None)
+    monkeypatch.setattr(imagegen, "free_gpu_memory", lambda **k: None)
     sd = tmp_path / "image" / "runtime" / "bin" / "sd"
     sd.parent.mkdir(parents=True)
     sd.write_text(FAKE_SD % sys.executable); sd.chmod(sd.stat().st_mode | stat.S_IEXEC)

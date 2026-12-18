@@ -486,7 +486,7 @@ def trainer(home, monkeypatch):
     monkeypatch.setattr(taste_train, "base_model", lambda progress=None: {"path": "base.safetensors",
                                                                           "name": "SDXL test", "id": "x"})
     monkeypatch.setattr(taste_train, "WORKER", FAKE_WORKER)
-    monkeypatch.setattr(imagegen, "free_gpu_memory", lambda: None)
+    monkeypatch.setattr(imagegen, "free_gpu_memory", lambda **k: None)
     return taste_train
 
 

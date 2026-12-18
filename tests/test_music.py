@@ -125,7 +125,7 @@ def test_song_worker_end_to_end(tmp_path, monkeypatch):
     (pkg / "__init__.py").write_text(""); (pkg / "pipeline_ace_step.py").write_text(FAKE_ACESTEP)
     monkeypatch.setattr(music.setup, "data_dir", lambda: tmp_path)
     monkeypatch.setattr(songgen, "ensure_packages", lambda progress=None: Path(sys.executable))
-    monkeypatch.setattr(songgen.imagegen, "free_gpu_memory", lambda: None)
+    monkeypatch.setattr(songgen.imagegen, "free_gpu_memory", lambda **k: None)
     monkeypatch.setattr(songgen.imagegen, "gpu", lambda: {"vendor": "nvidia", "name": "RTX"})
     monkeypatch.setenv("PYTHONPATH", str(tmp_path / "pkg"))
     notes = []
@@ -325,7 +325,7 @@ def test_cpp_song_engine_runs_lm_then_synth(monkeypatch, tmp_path):
     (tmp_path / "eng").mkdir()
     monkeypatch.setattr(songcpp, "ensure_programs", lambda progress=None: tmp_path / "eng" / "bin")
     monkeypatch.setattr(songcpp, "ensure_models", lambda progress=None, dit="turbo": tmp_path / "eng" / "models")
-    monkeypatch.setattr(imagegen, "free_gpu_memory", lambda: None)
+    monkeypatch.setattr(imagegen, "free_gpu_memory", lambda **k: None)
     monkeypatch.setattr(music, "to_mp3", lambda wav, mp3, level=True: mp3.write_bytes(b"x"))
     monkeypatch.setattr(music, "peaks", lambda wav: [0.1])
     import wave
@@ -377,7 +377,7 @@ def test_extract_stems_runs_one_pass_per_new_track(monkeypatch, tmp_path):
     (tmp_path / "s1.stem-bass.wav").write_bytes(b"x")  # already made: reused
     monkeypatch.setattr(songcpp, "ensure_programs", lambda p=None: tmp_path)
     monkeypatch.setattr(songcpp, "ensure_models", lambda p=None, dit="turbo": tmp_path)
-    monkeypatch.setattr(songcpp.imagegen, "free_gpu_memory", lambda: None)
+    monkeypatch.setattr(songcpp.imagegen, "free_gpu_memory", lambda **k: None)
     reqs = []
 
     def run(args, cwd, progress, phase):

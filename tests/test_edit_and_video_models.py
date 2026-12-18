@@ -33,7 +33,7 @@ needs_posix = pytest.mark.skipif(sys.platform == "win32", reason="stand-in engin
 @pytest.fixture
 def engine(tmp_path, monkeypatch):
     monkeypatch.setattr(imagegen.setup, "data_dir", lambda: tmp_path)
-    monkeypatch.setattr(imagegen, "free_gpu_memory", lambda: None)
+    monkeypatch.setattr(imagegen, "free_gpu_memory", lambda **k: None)
     monkeypatch.setattr(imagegen, "gpu", lambda: {"vendor": "nvidia", "name": "RTX 3070 Ti", "vram_mb": 8192})
     sd = tmp_path / "image" / "runtime" / "bin" / "sd"
     sd.parent.mkdir(parents=True)

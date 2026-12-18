@@ -104,7 +104,7 @@ open(o["-o"], "wb").write(b"\x89PNG\r\n\x1a\n" + b"0" * 100)
 
 @pytest.mark.skipif(sys.platform == "win32", reason="stand-in engine is a script")
 def test_generate_passes_model_settings_and_loras(home, monkeypatch):
-    monkeypatch.setattr(imagegen, "free_gpu_memory", lambda: None)
+    monkeypatch.setattr(imagegen, "free_gpu_memory", lambda **k: None)
     sd = home / "image" / "runtime" / "bin" / "sd"
     sd.parent.mkdir(parents=True)
     sd.write_text(FAKE_SD % sys.executable); sd.chmod(sd.stat().st_mode | stat.S_IEXEC)

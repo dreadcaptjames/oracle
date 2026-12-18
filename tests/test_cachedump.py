@@ -3,7 +3,7 @@ from oracle import cachedump, search
 
 def test_clear_empties_search_cache(monkeypatch):
     from oracle import imagegen
-    monkeypatch.setattr(imagegen, "free_gpu_memory", lambda: None)
+    monkeypatch.setattr(imagegen, "free_gpu_memory", lambda **k: None)
     search._remember("search", "x", ([], "A"))
     search._pace["cool_until"] = 9e18
     out = cachedump.clear()

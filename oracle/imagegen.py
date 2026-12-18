@@ -310,8 +310,12 @@ def _supported(binary: Path) -> str:
     return _HELP_CACHE[str(binary)]
 
 
-def free_gpu_memory():
-    """Unload language models from Ollama so the image model gets the whole GPU."""
+def free_gpu_memory(keep_image_model: bool = False):
+    """Unload language models from Ollama (and, unless keep_image_model, the kept-loaded image model) so the
+    next job gets the whole GPU."""
+    if not keep_image_model:
+        from . import sdserver
+        sdserver.stop()
     try:
         loaded = json.loads(urllib.request.urlopen(setup.host() + "/api/ps", timeout=5).read()).get("models", [])
         for m in loaded:
@@ -370,7 +374,7 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
     else:
         model = imagemodels.models_dir() / m["file"]
         vae = ensure_vae(progress) if m["arch"] == "sdxl" else None  # fp16-safe SDXL decoder: no black images
-    free_gpu_memory()
+    free_gpu_memory(keep_image_model=True)
     seed = random.randint(1, 2**31 - 1) if seed in (None, "", -1) else int(seed)
     steps = int(steps or preset["steps"])
     cfg = float(cfg if cfg not in (None, "") else preset["cfg"])
@@ -427,7 +431,18 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
                 "sampler": sampler, "clip_skip": clip_skip, "width": width, "height": height, "seed": seed,
                 "loras": lora_used, "prompt": prompt, "negative": negative}
     t0 = time.time()
-    run_engine(cmd, out, progress, cwd=binary.parent, timeout=2700 if m["arch"] in ("qwen", "flux") else 900)
+    timeout = 2700 if m["arch"] in ("qwen", "flux") else 900
+    from . import sdserver
+    if not init_image and not lora_used and sdserver.usable(binary, gpu().get("vram_mb") or 0):
+        try:
+            sdserver.paint(cmd, out, progress, cwd=binary.parent, timeout=timeout)
+            settings["kept_loaded"] = True
+        except sdserver.Unavailable as e:
+            setup._say(progress, f"painting the usual way ({str(e)[:120]})")
+            sdserver.stop()
+    if not settings.get("kept_loaded"):
+        sdserver.stop()
+        run_engine(cmd, out, progress, cwd=binary.parent, timeout=timeout)
     return {"path": str(out), "seed": seed, "seconds": round(time.time() - t0, 1), "settings": settings}
 
 
