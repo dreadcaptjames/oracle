@@ -714,6 +714,7 @@ Reply with JSON only:
 class CloneSolver(EditSolver):
     """The exact subject of a picture, redrawn doing something new (Qwen-Image-Edit, else FLUX Kontext)."""
     name = "image-clone"
+    _check = CombineSolver._check
 
     def study(self, image, say) -> dict:
         if self.llm is None or not self.llm.available():
