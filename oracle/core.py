@@ -169,7 +169,7 @@ class Oracle:
         return CodeSolver(self.llm, model, rounds=rounds).solve(question, on_token=on_token, on_status=on_status)
 
     COMMANDS = ("image", "studio", "video", "slideshow", "animate", "edit", "song", "music", "thumbnail", "poster",
-                "cover", "design", "game", "code", "search", "noweb", "write", "lyrics", "research", "library", "browse", "prompt")
+                "cover", "design", "game", "code", "search", "noweb", "write", "lyrics", "research", "library", "browse", "prompt", "clone")
 
     def _browse(self, q, on_status):
         """Go to a website and find what was asked (browse.py), with direct links."""
@@ -325,10 +325,15 @@ class Oracle:
         if attachments:
             from . import attachments as att
             images = [str(i["path"]) for i in att.load(attachments) if i["kind"] == "image"]
-        if not images and cmd in ("edit", "animate") and history:  # the latest picture in this conversation
+        if not images and cmd in ("edit", "animate", "clone") and history:  # the latest picture in this conversation
             from . import imagegen
             for turn in reversed(history):
-                imgs = (turn.get("meta") or {}).get("images") or []
+                m_ = turn.get("meta") or {}
+                imgs = m_.get("images") or []
+                src = (m_.get("edit") or {}).get("clone_source") if cmd == "clone" else None
+                if src and (imagegen.images_dir() / Path(str(src)).name).is_file():  # clone from the original, not a copy
+                    images = [str(imagegen.images_dir() / Path(str(src)).name)]
+                    break
                 if imgs:
                     p = imagegen.images_dir() / Path(str(imgs[-1].get("file", ""))).name
                     if p.is_file():
@@ -380,6 +385,13 @@ class Oracle:
                 return Answer("Attach a photo (📎) or make a picture first, then use /animate.", "command", 0.0, [],
                               meta={"kind": "unknown"})
             return self._video(q or "bring this picture to life with gentle natural motion", on_status, init_image=images[0])
+        if cmd == "clone":
+            if not images:
+                return Answer("Attach a photo (📎) or make a picture first, then use /clone and say what the subject "
+                              "should be doing, e.g. /clone having a coffee in a diner.", "command", 0.0, [],
+                              meta={"kind": "unknown"})
+            from .solvers.image import CloneSolver
+            return CloneSolver(self.llm).solve(q, images[0], on_status=on_status)
         if cmd == "edit":
             if not images:
                 return Answer("Attach a photo (📎) or make a picture first, then use /edit and say what to change.",

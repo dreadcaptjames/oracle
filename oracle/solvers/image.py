@@ -700,3 +700,93 @@ class CombineSolver(EditSolver):
 
 def Path_name(p) -> str:
     return str(p).replace("\\", "/").rsplit("/", 1)[-1]
+
+
+CLONE_SEE = """You are a character continuity supervisor. Study the MAIN subject of this picture (the person, character,
+creature or object the picture is about) so it can be redrawn in a new scene with zero changes to its design.
+Reply with JSON only:
+{"subject": "short name, e.g. 'armoured soldier', 'woman with red hair', 'golden retriever'",
+ "details": ["8-16 precise identifying details: face/helmet, hair, exact colours, armour/clothing pieces, markings,
+              insignia, decals, damage, accessories, weapons, build and proportions, art style/medium"],
+ "style": "photo / 3D render / game screenshot / illustration… and its look"}"""
+
+
+class CloneSolver(EditSolver):
+    """The exact subject of a picture, redrawn doing something new (Qwen-Image-Edit, else FLUX Kontext)."""
+    name = "image-clone"
+
+    def study(self, image, say) -> dict:
+        if self.llm is None or not self.llm.available():
+            return {}
+        from .vision import VisionSolver
+        try:
+            say("studying the subject")
+            raw = VisionSolver(self.llm).describe([{"kind": "image", "path": Path(image), "name": Path(image).name}],
+                                                  say, ask=CLONE_SEE)
+            m = re.search(r"\{.*\}", raw or "", re.S)
+            d = json.loads(m.group(0)) if m else {}
+        except Exception:
+            return {}
+        det = [str(x).strip() for x in d.get("details") or [] if str(x).strip()][:16]
+        return {"subject": str(d.get("subject") or "").strip()[:80], "details": det, "style": str(d.get("style") or "")[:160]}
+
+    @staticmethod
+    def instruction(question: str, seen: dict) -> str:
+        who = seen.get("subject") or "main subject"
+        text = (f"Take the exact same {who} from the reference image - the very same individual, not a lookalike - and "
+                f"show them in a completely new picture: {question.strip().rstrip('.')}. ")
+        if seen.get("details"):
+            text += "Keep every identifying detail identical: " + "; ".join(seen["details"]) + ". "
+        text += ("Do not change the design, colours, markings, materials, proportions or face in any way; only the pose, "
+                 "action, setting, camera and lighting change as described. ")
+        if seen.get("style"):
+            text += f"Same rendering style as the reference: {seen['style']}. "
+        return text + "One single coherent image, no panels, no copies of the subject."
+
+    def solve(self, question, image, on_status=None, seed=None) -> Answer:
+        from .. import imageedit, qwenedit
+        say = on_status or (lambda m: None)
+        src = Path(image)
+        if src.parent.resolve() != imagegen.images_dir().resolve():  # keep the original so later clones start from it
+            import shutil
+            keep = imagegen.images_dir() / f"oracle-clone-source-{time.strftime('%Y%m%d-%H%M%S')}{src.suffix.lower() or '.png'}"
+            try:
+                shutil.copyfile(src, keep)
+                image = str(keep)
+            except OSError:
+                pass
+        seen = self.study(image, say)
+        text = self.instruction(question, seen)
+        portrait = bool(re.search(r"\b(portrait|vertical|full[- ]body|standing|phone|story)\b", question, re.I))
+        square = bool(re.search(r"\b(square|avatar|profile pic)\b", question, re.I))
+        use_qwen = qwenedit.usable()
+        engine = qwenedit.NAME if use_qwen else imageedit.kontext()["name"]
+        trace = [f"Cloning the subject with {engine} (the photo is passed in as a reference, not just described)."]
+        if seen.get("details"):
+            trace.append(f"Locked details of the {seen.get('subject') or 'subject'}:\n- " + "\n- ".join(seen["details"]))
+        trace.append("Instruction:\n" + text)
+        img = None
+        for attempt in range(2):
+            say("painting the clone" + (" (second try)" if attempt else ""))
+            try:
+                if use_qwen:
+                    img = qwenedit.remix([image], text, "poster" if portrait else "square" if square else "wide",
+                                         seed=seed, progress=on_status)
+                    img["settings"].update(mode="clone")
+                else:
+                    img = imageedit.compose([image], text, "portrait" if portrait else "square" if square else "landscape",
+                                            seed=seed, progress=on_status)
+            except Exception as e:
+                return Answer(f"I couldn't clone that subject: {e}", self.name, 0.0, trace, meta={"kind": "unknown"})
+            verdict = self._check(img["path"], seen.get("details", [])[:8], say) if seen.get("details") else {}
+            missing = verdict.get("missing") or []
+            if not missing:
+                if verdict:
+                    trace.append("Checked against the original: the identifying details are there.")
+                break
+            trace.append(f"Check after try {attempt + 1}: drifted on {', '.join(map(str, missing))}")
+            if attempt == 0:
+                text += " Pay special attention to keeping: " + ", ".join(map(str, missing)) + "."
+                seed = None
+        return self._answer(img, text, trace, image, {"question": question, "mode": "clone",
+                                                       "clone_source": Path_name(image)})
