@@ -348,6 +348,8 @@ class Oracle:
             from . import reprompt
             try:
                 r = reprompt.from_photo(images[0], self.llm, q, on_status)
+            except ValueError as e:
+                return Answer(str(e), "command", 0.0, [], meta={"kind": "unknown"})
             except Exception as e:
                 return Answer(f"I couldn't read that photo: {e}", "command", 0.0, [], meta={"kind": "unknown"})
             text = f"**Prompt to recreate this shot:**\n\n```\n{r['prompt']}\n```"
