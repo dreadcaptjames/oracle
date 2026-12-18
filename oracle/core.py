@@ -169,7 +169,7 @@ class Oracle:
         return CodeSolver(self.llm, model, rounds=rounds).solve(question, on_token=on_token, on_status=on_status)
 
     COMMANDS = ("image", "studio", "video", "slideshow", "animate", "edit", "song", "music", "thumbnail", "poster",
-                "cover", "design", "game", "code", "search", "noweb", "write", "lyrics", "research", "library", "browse", "prompt", "clone")
+                "cover", "design", "game", "code", "search", "noweb", "write", "research", "library", "browse", "prompt", "clone")
 
     def _browse(self, q, on_status):
         """Go to a website and find what was asked (browse.py), with direct links."""
@@ -357,7 +357,7 @@ class Oracle:
             return Answer(text, "vision", 0.8, [], format="markdown", meta={"kind": "prompt", "prompt": r["prompt"], "negative": r["negative"]})
         if not q and cmd not in ("animate", "studio"):
             return need("you'd like")
-        if cmd in ("write", "lyrics", "research"):
+        if cmd in ("write", "research"):
             return self._creative(cmd, q, on_token, on_status)
         if cmd == "browse":
             return self._browse(q, on_status)
@@ -914,8 +914,8 @@ class Oracle:
             return self._browse(question, on_status)
         if self.llm is not None:
             from .research import wants_research
-            from .writing import wants_lyrics, wants_writing
-            for kind, test in (("research", wants_research), ("lyrics", wants_lyrics), ("write", wants_writing)):
+            from .writing import wants_writing  # questions about real song lyrics go to normal search
+            for kind, test in (("research", wants_research), ("write", wants_writing)):
                 if test(question):
                     return self._creative(kind, question, on_token, on_status)
         from .solvers.music import wants_music
