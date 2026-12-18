@@ -1222,6 +1222,7 @@ $('#f').onsubmit=e=>{e.preventDefault();busy?stop():ask()};
 
 /* =========================================================== slash commands */
 const COMMANDS=[
+['Do','agent',uiIcon('search'),'Agent: ORACLE does a task for you, browsing the web, clicking, reading, running code and saving files (asks before buying, sending or signing in)','force','find three well-reviewed ramen places near Union Square open after 10pm and compare them'],
 ['Create','write',uiIcon('edit'),'Creative writing: story, poem, script, speech… (brief, draft, critique, revise)','force','a short story about a lighthouse keeper who finds a letter'],
 ['Create','image',uiIcon('image'),'Paint a picture','force','a lighthouse at dusk, oil painting'],
 ['Create','prompt',uiIcon('image'),'Photo → prompt: attach a photo, get a prompt that recreates the shot','force',''],
@@ -2714,6 +2715,7 @@ async function ask(text,opts){opts=opts||{};
   else if(!imgs.length){for(const t of (conv.turns||[]).slice().reverse()){const im=t.meta&&t.meta.images;if(im&&im.length){const f=String(im[im.length-1].file||'').split(/[\\/]/).pop();if(f){ref=f;src='/api/image/file/'+encodeURIComponent(f)}break}}}
   if(ref){if(text==null){atts=[];renderChips()}q.value='';grow();setGo();return openEditor(ref,src,sl.rest)}}
  if(busy||uploading()||(!question&&!sending.length))return;
+ if(sl&&sl.cmd==='agent'&&sl.rest){q.value='';grow();setGo();return agentTask(sl.rest,opts)}
  if(document.body.classList.contains('code')&&!force&&question){q.value='';grow();
   if(CP.ws)return codeTask(question,opts);
   return (async()=>{try{const w=await jpost('/api/code/new',{task:question});CP.ws=w.id;localStorage.setItem('oracle.code.ws',CP.ws);
@@ -2857,6 +2859,44 @@ $('#cpNewGo').onclick=()=>cpOpenProject('/api/code/new',{name:$('#cpNew').value.
 async function cpOpenProject(url,body,msg){$('#cpOpenMsg').textContent=msg;$('#cpFilter').value='';
  try{const w=await jpost(url,body);CP.ws=w.id;localStorage.setItem('oracle.code.ws',CP.ws);$('#cpOpen').hidden=true;cpTab('files');await cpLoadWs();toast('Opened '+w.name)}
  catch(e){$('#cpOpenMsg').textContent=e.message}}
+
+/* /agent: ORACLE works through a task on its own */
+async function agentTask(task,opts){
+ setBusy(true);document.body.classList.add('asked','thinking');
+ const label='/agent '+task;const d=newCard(label,[]);curCard=d;if(conv.turns.length)d.classList.add('followup');feed.append(d);toBottom(true);
+ const st=d.querySelector('.answer-text');st.textContent='starting the agent…';
+ const ul=document.createElement('ul');ul.className='cp-steps';st.after(ul);
+ const icon={search:'search',open:'file',click:'play',type:'edit',scroll:'file',read:'file',back:'file',screenshot:'image',python:'play',write_file:'edit',ask:'search'};let final=null,last=null;
+ const onEv=(ev,data)=>{
+  if(ev==='status')st.textContent=quip(data);
+  else if(ev==='step'){const li=document.createElement('li');li.innerHTML=`<span class="ic">${Object.prototype.hasOwnProperty.call(icon,data.kind)?uiIcon(icon[data.kind]):'•'}</span><b>${esc(data.title)}</b>`;
+   if(data.thought)li.title=data.thought;ul.append(li);last=li;toBottom()}
+  else if(ev==='result'&&last&&data.text){const det=document.createElement('details');det.innerHTML=`<summary class="hint">result</summary><pre>${esc(data.text)}</pre>`;last.after(det)}
+  else if(ev==='file'&&/\.png$/i.test(data.name)){const im=document.createElement('img');im.src='/api/agent/file/'+encodeURIComponent(data.name)+'?t='+Date.now();im.style.cssText='max-width:100%;border-radius:8px;margin:6px 0';ul.append(im);toBottom()}
+  else if(ev==='approve'){const box=document.createElement('div');box.className='cp-approve';
+   box.innerHTML=`<span>The agent wants to do this. OK?</span><code>${esc(data.command)}</code>
+    <div class="row"><button class="btn" data-a="1">Allow</button><button class="btn" data-a="0">Don't</button></div>`;
+   ul.after(box);toBottom();
+   box.querySelectorAll('button').forEach(b=>b.onclick=async()=>{box.querySelectorAll('button').forEach(x=>x.disabled=true);
+    await jpost('/api/agent/answer',{id:data.id,allow:b.dataset.a==='1'}).catch(()=>{});
+    box.innerHTML=`<span class="hint">${b.dataset.a==='1'?'Allowed':'Declined'}: <code>${esc(data.command)}</code></span>`})}
+  else if(ev==='ask'){const box=document.createElement('div');box.className='cp-approve';
+   box.innerHTML=`<span>${esc(data.question)}</span><input class="inp" style="width:100%;margin:6px 0"><div class="row"><button class="btn" data-a="1">Answer</button><button class="btn" data-a="0">Skip</button></div>`;
+   ul.after(box);toBottom();const inp=box.querySelector('input');inp.focus();
+   const send=async(yes)=>{const t=inp.value.trim();box.querySelectorAll('button,input').forEach(x=>x.disabled=true);
+    await jpost('/api/agent/answer',{id:data.id,allow:yes&&!!t,text:t}).catch(()=>{});
+    box.innerHTML=`<span class="hint">${esc(data.question)} → ${yes&&t?esc(t):'skipped'}</span>`};
+   inp.onkeydown=e=>{if(e.key==='Enter')send(true)};
+   box.querySelectorAll('button').forEach(b=>b.onclick=()=>send(b.dataset.a==='1'))}
+  else if(ev==='answer')final=data;
+  else if(ev==='stopped')final=stoppedCard(label,'',[]);
+  else if(ev==='error')final={question:label,answer:'That did not work: '+data,kind:'unknown',confidence:0,solver:'error',reasoning:[]}};
+ try{await sseRun('/api/agent/run',{task,effort:opts.effort||S.effort,history:conv.turns.map(slim).slice(-4)},onEv,ctrl.signal)}
+ catch(e){if(e.name==='AbortError')final=stoppedCard(label,'',[]);else final={question:label,answer:'That did not work: '+e.message,kind:'unknown',confidence:0,solver:'error',reasoning:[]}}
+ const steps=ul.outerHTML;
+ if(final){final.reasoning=(final.reasoning||[]);fill(d,final);const s2=document.createElement('div');s2.innerHTML=steps;const md=d.querySelector('.md,.answer-text');if(md)md.before(s2.firstChild);
+  if(final.kind!=='stopped')save(final)}
+ document.body.classList.remove('thinking');setBusy(false);toBottom();q.focus()}
 
 /* the coding agent: tasks typed while the Code column is open go to the project */
 async function codeTask(task,opts){

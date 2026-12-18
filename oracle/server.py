@@ -239,6 +239,15 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/clipboard":  # right-click Paste in the desktop window
                 from . import clipboard
                 return self._send(200, json.dumps({"text": clipboard.read_text()[:1_000_000]}).encode(), "application/json")
+            if self.path.startswith("/api/agent/file/"):  # files the agent saved
+                from urllib.parse import unquote
+                from . import agent
+                name = unquote(self.path.rsplit("/", 1)[-1])
+                f = agent.out_dir() / name
+                if "/" in name or "\\" in name or name.startswith(".") or not f.is_file():
+                    return self._send(404, b"not found", "text/plain")
+                ctype = "image/png" if name.endswith(".png") else "text/plain; charset=utf-8"
+                return self._send(200, f.read_bytes(), ctype)
             if self.path.startswith("/api/code/"):
                 return self._code_get()
             if self.path == "/api/logos":
@@ -343,7 +352,7 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/cancel":
                 n = jobs.cancel()
                 return self._send(200, json.dumps({"stopped": n}).encode(), "application/json")
-            if self.path.startswith("/api/code/"):
+            if self.path.startswith("/api/code/") or self.path.startswith("/api/agent/"):
                 return self._code_post()
             if self.path in DETACHED:  # long jobs from buttons: keep running if the page looks away
                 return self._detached()
@@ -1538,6 +1547,13 @@ def make_handler(oracle, remote=False, lock=None):
                 body = json.loads(self.rfile.read(min(n, 4_000_000)) or b"{}")
                 if self.path == "/api/code/agent":
                     return self._code_agent(body)
+                if self.path == "/api/agent/run":
+                    return self._agent(body)
+                if self.path == "/api/agent/answer":
+                    from . import agent
+                    return self._send(200, json.dumps({"ok": agent.answer_approval(
+                        str(body.get("id", "")), bool(body.get("allow")), str(body.get("text", "")))}).encode(),
+                        "application/json")
                 if self.path == "/api/code/approve":
                     ok = codeagent.answer_approval(str(body.get("id", "")), bool(body.get("allow")), bool(body.get("always")))
                     out = {"ok": ok}
@@ -1583,6 +1599,39 @@ def make_handler(oracle, remote=False, lock=None):
             except Exception as e:
                 return self._send(502, json.dumps({"error": str(e)[:300]}).encode(), "application/json")
             return self._send(200, json.dumps(out).encode(), "application/json")
+
+        def _agent(self, body):
+            """/agent: ORACLE does a task on its own (browser, search, Python, files), a reconnectable job."""
+            from urllib.parse import quote
+            from . import agent, streams
+            task = str(body.get("task", "")).strip()[:20000]
+            effort = str(body.get("effort") or "think")
+            history = clean_history(body.get("history"))
+            if not task:
+                return self._send(400, b'{"error":"say what to do"}', "application/json")
+
+            def work(emit):
+                if oracle.llm is None:
+                    raise RuntimeError("the agent needs the local language model, which is turned off")
+                emit("status", "loading the language model")
+                from . import setup
+                model = oracle.llm.model
+                if oracle.auto_setup:
+                    setup.ensure_llm(model, lambda m: emit("status", m))
+                if not oracle.llm.available():
+                    raise RuntimeError("no language model is available")
+                emit("status", f"working with {model}")
+                res = agent.run(task, oracle.llm, model, emit, history,
+                                {"instant": "instant", "deep": "deep"}.get(effort, "think"))
+                body_md = res["summary"]
+                if res["files"]:
+                    body_md += "\n\n**Saved:** " + ", ".join(
+                        f"[{f}](/api/agent/file/{quote(f)})" for f in res["files"])
+                a = Answer(body_md, f"agent:{model}", 0.75, [f"{res['steps']} steps"], format="markdown",
+                           meta={"kind": "likely", "agent": {"files": res["files"], "steps": res["steps"]}})
+                emit("answer", result(task, a))
+            job = streams.start(work, lock)
+            return self._pipe(job, 0, announce=True)
 
         def _code_agent(self, body):
             """The coding agent works on a task in a project: a reconnectable job (like questions)."""
