@@ -79,3 +79,24 @@ def test_ordinary_clicks_need_no_ok():
     assert "Place order" in agent._needs_ok({"tool": "click", "ref": 4}, page)
     assert agent._needs_ok({"tool": "click", "text": "Search", "confirm": "run the search"}, page) == ""
     assert agent._needs_ok({"tool": "click", "text": "Pay", "confirm": "pay $40 for tickets"}, page)
+
+
+def test_paint_saves_art(monkeypatch, tmp_path):
+    from oracle import imagegen
+    src = tmp_path / "src.png"
+    src.write_bytes(b"png")
+    seen = {}
+
+    def fake_generate(prompt, negative, w, h, **k):
+        seen.update(prompt=prompt, w=w, h=h)
+        return {"path": str(src), "seed": 7, "seconds": 3}
+    monkeypatch.setattr(imagegen, "generate", fake_generate)
+    out = tmp_path / "out"
+    out.mkdir()
+    monkeypatch.setattr(agent, "out_dir", lambda: out)
+    res, ev = _run(monkeypatch, [json.dumps({"tool": "paint", "prompt": "a jay in watercolor", "shape": "portrait",
+                                             "name": "jay"}),
+                                 json.dumps({"tool": "done", "summary": "ok"})])
+    assert seen == {"prompt": "a jay in watercolor", "w": 832, "h": 1216}
+    assert res["files"] == ["jay.png"] and (out / "jay.png").read_bytes() == b"png"
+    assert any(k == "file" and d["name"] == "jay.png" for k, d in ev)

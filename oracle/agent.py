@@ -33,6 +33,9 @@ Tools:
 - read {}: the current page's text again (after it changed).
 - back {}: go back a page.
 - screenshot {"name"}: save a picture of the page into the agent's folder.
+- paint {"prompt", "negative", "shape": "square"|"portrait"|"landscape", "name"}: paint a picture with ORACLE's
+  image model (the user's chosen model and settings). Write a rich, specific prompt: subject, style, medium,
+  lighting, composition, colors. Research what something looks like first if details matter. Takes a minute or two.
 - python {"code"}: run Python in a locked-down sandbox (no network, no files); print() what you need.
 - write_file {"name", "content"}: save a text/markdown/csv file into the agent's folder for the user.
 - ask {"question"}: ask the user something only they can answer (their choice, a detail). Use sparingly.
@@ -263,7 +266,7 @@ def _title(a: dict) -> str:
             "click": f"Clicking {('[' + str(a['ref']) + ']') if a.get('ref') else '“' + str(a.get('text', ''))[:50] + '”'}",
             "type": f"Typing into [{a.get('ref')}]", "scroll": "Scrolling", "read": "Reading the page", "back": "Going back",
             "screenshot": "Taking a screenshot", "python": "Running Python", "write_file": f"Saving {a.get('name')}",
-            "ask": "Asking you", "done": "Done"}.get(t, str(t))
+            "ask": "Asking you", "paint": f"Painting “{str(a.get('prompt', ''))[:60]}”", "done": "Done"}.get(t, str(t))
 
 
 def _needs_ok(a: dict, last_page: str) -> str:
@@ -387,6 +390,21 @@ def _do(tool, a, browser, web, sandbox, emit, files) -> str:
             emit("file", {"name": name})
             return f"saved {name}"
         return "error: " + str(r.get("error"))
+    if tool == "paint":
+        import shutil
+        from . import imagegen
+        w, h = {"portrait": (832, 1216), "landscape": (1216, 832)}.get(str(a.get("shape", "")).lower(), (1024, 1024))
+        r = imagegen.generate(str(a["prompt"])[:4000], str(a.get("negative") or imagegen.DEFAULT_NEGATIVE)[:2000], w, h,
+                              progress=lambda m: emit("status", "painting · " + str(m)))
+        name = _safe_name(a.get("name") or f"art-{int(time.time())}", ".png")
+        if not name.endswith(".png"):
+            name = name.rsplit(".", 1)[0] + ".png"
+        if (out_dir() / name).exists():
+            name = name[:-4] + f"-{r.get('seed', int(time.time()))}.png"
+        shutil.copyfile(r["path"], out_dir() / name)
+        files.append(name)
+        emit("file", {"name": name})
+        return f"painted and saved {name} ({w}x{h}, seed {r.get('seed')}, {round(r.get('seconds') or 0)}s)"
     if tool == "python":
         r = sandbox.run_python(str(a["code"]), None, 20.0)
         return ("error: " + str(r["load_error"]) + "\n" if r.get("load_error") else "") + \
