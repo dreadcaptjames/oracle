@@ -1696,11 +1696,16 @@ def make_handler(oracle, remote=False, lock=None):
                 res = codeagent.run(ws, task, oracle.llm, model, emit, history,
                                     {"instant": "instant", "deep": "deep"}.get(effort, "think"))
                 changed = res["changed"]
-                body_md = res["summary"] + (("\n\n**Files changed:** " + ", ".join(f"`{c}`" for c in changed) +
-                                             "\n\nReview them in the **Changes** tab to keep or undo.") if changed else "")
-                a = Answer(body_md, f"code-agent:{model}", 0.8, [f"{res['steps']} steps in {w['name']}"],
-                           format="markdown", meta={"kind": "likely", "code": {"ws": ws, "changed": changed,
-                                                                              "steps": res["steps"]}})
+                entry = cs.preview_entry(ws) if changed else None
+                if changed:
+                    emit("status", "writing up what I did")
+                msg = codeagent.compose(oracle.llm, model, task, res, entry)
+                checks = res.get("checks") or {}
+                a = Answer(msg["text"], f"code-agent:{model}", 0.8, [f"{res['steps']} steps in {w['name']}"],
+                           format="markdown", meta={"kind": "likely", "code": {
+                               "ws": ws, "changed": changed, "steps": res["steps"], "entry": entry,
+                               "suggestions": msg["suggestions"], "reply": bool(res.get("reply")),
+                               "checked": bool(checks.get("ok")), "issues": checks.get("issues", [])[:12]}})
                 emit("answer", result(task, a))
             job = streams.start(work, lock)
             return self._pipe(job, 0, announce=True)

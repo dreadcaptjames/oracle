@@ -45,7 +45,18 @@ with exactly ONE JSON object per message (no prose around it), choosing one tool
 {"thought": "why", "tool": "write", "path": "file", "content": "the complete file"}
 {"thought": "why", "tool": "run", "command": "a shell command run in the project folder"}
 {"thought": "why", "tool": "check"}   ORACLE checks your work: syntax, missing files, unfinished code, tests, and web pages in a real browser
-{"thought": "why", "tool": "done", "summary": "Markdown: what you changed, where, and how you checked it"}
+{"thought": "why", "tool": "done", "summary": "what you changed and how you checked it"}
+{"tool": "reply", "message": "Markdown, written to the user"}   answer a question, ask what they want, or talk it over;
+                                                                 ends your turn and waits for the user
+
+THIS IS A CONVERSATION with the user, like a colleague pairing with them, not a silent job:
+- Any action may carry "say": one or two plain-English sentences shown to the user in the chat, in the first person
+  ("I'll start with the game loop, then add scoring."). Use it when you start something new or find something
+  worth knowing, not on every step. No jargon dumps, no JSON, no file listings in "say".
+- If the message is a question, a greeting, feedback or a discussion, answer it with "reply" (read files first if the
+  answer depends on them). Don't change code unless they asked for a change.
+- If the request is too vague to build well (you'd have to guess the core of what they want), "reply" with your
+  suggested approach and at most 3 short questions. If it's clear enough, don't ask: start, and say your plan.
 
 Work like a careful senior engineer:
 - Explore before editing: read the files involved; search for the names you'll change.
@@ -413,7 +424,13 @@ def _check(wid: str, tools, building: bool, emit) -> dict:
     return res
 
 
-def _finish(action: dict, tools, steps: int, gate: dict) -> dict:
+def _prose(text: str) -> str:
+    """A reply written as plain words (no tool call): the model is talking to the user."""
+    t = re.sub(r"```(?:json)?\s*\{.*?\}\s*```", "", text or "", flags=re.S).strip()
+    return t if len(t) >= 2 and not t.startswith("{") else ""
+
+
+def _finish(action: dict, tools, steps: int, gate: dict, said: list | None = None) -> dict:
     summary = str(action.get("summary") or "Done.")
     res = gate.get("last")
     if res and res["ok"]:
@@ -421,7 +438,7 @@ def _finish(action: dict, tools, steps: int, gate: dict) -> dict:
     elif res and not res["ok"]:
         summary += ("\n\n**Still failing after several rounds of fixes:**\n- " + "\n- ".join(res["issues"][:12])
                     + "\n\nAsk me to keep going and I'll work on these.")
-    return {"summary": summary, "changed": sorted(tools.changed), "steps": steps, "checks": res}
+    return {"summary": summary, "changed": sorted(tools.changed), "steps": steps, "checks": res, "said": said or []}
 
 
 def run(wid: str, task: str, llm, model: str, emit, history: list | None = None, effort: str = "think") -> dict:
@@ -453,6 +470,7 @@ def run(wid: str, task: str, llm, model: str, emit, history: list | None = None,
     msgs.append({"role": "user", "content": f"Task: {task}\nStart with one tool call."})
     steps, bad = 0, 0
     gate = {"rounds": 0, "last": None}
+    said = []
     budget = int(memory_cap() * CHARS_PER_TOKEN * 0.15)
     while steps < max_steps:
         jobs.check()
@@ -460,6 +478,8 @@ def run(wid: str, task: str, llm, model: str, emit, history: list | None = None,
         reply = llm.chat(msgs, system=sysmsg, temperature=0.15, model=model, max_tokens=4096)
         action = parse_action(reply)
         msgs.append({"role": "assistant", "content": reply[-8000:]})
+        if not action and _prose(reply):
+            action = {"tool": "reply", "message": _prose(reply)}
         if not action:
             bad += 1
             if bad >= 3:
@@ -470,14 +490,21 @@ def run(wid: str, task: str, llm, model: str, emit, history: list | None = None,
         bad = 0
         steps += 1
         tool = action.get("tool")
+        say = str(action.get("say") or "").strip()
+        if say and tool != "reply":
+            emit("say", say[:1200])
+            said.append(say[:600])
+        if tool == "reply":
+            return {"summary": str(action.get("message") or "").strip() or "…", "changed": sorted(tools.changed),
+                    "steps": steps, "reply": True, "said": said}
         if tool == "done" or tool == "check":
             if tool == "done" and not tools.changed:
-                return _finish(action, tools, steps, gate)
+                return _finish(action, tools, steps, gate, said)
             res = _check(wid, tools, building, emit)
             gate["last"] = res
             if tool == "done":
                 if res["ok"] or gate["rounds"] >= MAX_FIX_ROUNDS:
-                    return _finish(action, tools, steps, gate)
+                    return _finish(action, tools, steps, gate, said)
                 gate["rounds"] += 1
                 max_steps = max(max_steps, steps + 15)  # room to fix what the checks found
             msgs.append({"role": "user", "content": _clip(cc.report(res), budget)})
@@ -515,3 +542,45 @@ def run(wid: str, task: str, llm, model: str, emit, history: list | None = None,
                 "changed": sorted(tools.changed), "steps": steps, "checks": res}
     return {"summary": f"I stopped after {max_steps} steps without finishing. Here's what I changed so far; ask me to "
                        "continue if you'd like.", "changed": sorted(tools.changed), "steps": steps}
+
+
+COMPOSE = """You are ORACLE, talking with the user in a chat about the coding work you just did for them. Write your
+reply the way a friendly, expert colleague would in ChatGPT or Claude: clear, warm, no jargon they didn't use.
+
+Shape it like this (Markdown, short):
+1. One or two sentences: what you made or changed, in terms of what they asked for.
+2. "**How to use it**": exactly how to see or run it.{how}
+3. "**What's in it**": a short bullet per file you created or changed, saying in plain words what it does (skip trivial
+   ones).
+4. Anything they should know: a limitation, a choice you made for them, or a problem the checks still found.
+Never paste code or JSON. Never invent features you didn't build. Under about 220 words.
+
+On the very last line write NEXT: then three short follow-up requests they might want next, separated by " | "
+(things like "Add a high-score table"), written as the user would type them."""
+
+
+def compose(llm, model: str, task: str, res: dict, entry: str | None = None) -> dict:
+    """The final chat reply about the work, plus suggested next requests. Falls back to the agent's own summary."""
+    if res.get("reply"):
+        return {"text": res["summary"], "suggestions": []}
+    if not res.get("changed"):
+        return {"text": res["summary"], "suggestions": []}
+    checks = res.get("checks") or {}
+    how = (f" It's a web page: they can click **Preview** under this message (it opens {entry})." if entry else
+           " Give the exact command to run it, from the project folder.")
+    facts = (f"The user asked: {task}\n\nWhat you said while working:\n- " + "\n- ".join(res.get("said") or ["(nothing)"])
+             + f"\n\nYour own notes when finishing:\n{res['summary'][:3000]}\n\nFiles changed: {', '.join(res['changed'])}"
+             + ("\n\nChecks: all passed (" + "; ".join(checks.get("passed", [])) + ")" if checks.get("ok") else
+                ("\n\nChecks still failing:\n- " + "\n- ".join(checks.get("issues", [])[:8]) if checks else "")))
+    try:
+        out = llm.chat([{"role": "user", "content": facts}], system=COMPOSE.replace("{how}", how), temperature=0.3,
+                       model=model, max_tokens=900)
+    except Exception:
+        out = ""
+    out = re.sub(r"^```(?:markdown|md)?\s*|\s*```$", "", (out or "").strip())
+    m = re.search(r"^\s*NEXT:\s*(.+)$", out, re.M | re.I)
+    sugg = [x.strip(" .\"'*") for x in m.group(1).split("|") if x.strip()][:3] if m else []
+    text = (out[:m.start()] if m else out).strip()
+    if len(text) < 20 or text.startswith("{"):
+        text = res["summary"]
+    return {"text": text, "suggestions": [x for x in sugg if 2 < len(x) < 90]}

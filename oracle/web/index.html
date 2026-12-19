@@ -776,6 +776,11 @@ body.code #q::placeholder{color:var(--accent2)}
 .mk{display:flex;flex-direction:column}.mk input[type=range]{width:100%}.mk output{color:var(--muted);font-size:.7rem}
 .mbtns{display:flex;gap:.3rem}.mini{border:1px solid var(--faint);background:none;color:inherit;border-radius:6px;padding:0 .45rem;cursor:pointer}
 .mini.on{background:var(--accent);color:#fff}.mchk{display:flex;flex-wrap:wrap;gap:.2rem .8rem;margin:.4rem 0;font-size:.85rem}
+.cp-talk .cp-say{margin:.35em 0;line-height:1.5}
+.cp-work{margin:.4em 0;border:1px solid var(--line,#8883);border-radius:10px;padding:.35em .7em;font-size:.9em}
+.cp-work>summary{cursor:pointer;opacity:.85}
+.cp-after{margin:.6em 0;display:flex;flex-direction:column;gap:.5em}
+.cp-files,.cp-sugg{display:flex;flex-wrap:wrap;gap:.4em;align-items:center}
 </style>
 </head>
 <body>
@@ -3030,35 +3035,51 @@ async function codeTask(task,opts){
  if(narrow())cpView(true);
  setBusy(true);document.body.classList.add('asked','thinking');
  const d=newCard(task,[]);curCard=d;if(conv.turns.length)d.classList.add('followup');feed.append(d);toBottom(true);
- const st=d.querySelector('.answer-text');st.textContent='starting the coding agent…';
- const ul=document.createElement('ul');ul.className='cp-steps';st.after(ul);
- const icon={list:'folder',read:'file',search:'search',edit:'edit',write:'edit',run:'play',done:'check',check:'check'};let final=null,last=null;
+ const st=d.querySelector('.answer-text');st.textContent='Reading your request…';
+ // the conversation: what the agent says as it works, with its tool steps folded away underneath
+ const talk=document.createElement('div');talk.className='cp-talk md';st.after(talk);
+ const work=document.createElement('details');work.className='cp-work';work.innerHTML='<summary><span class="cp-now">Getting started</span> <span class="hint cp-n"></span></summary>';
+ const ul=document.createElement('ul');ul.className='cp-steps';work.append(ul);talk.after(work);
+ const icon={list:'folder',read:'file',search:'search',edit:'edit',write:'edit',run:'play',done:'check',check:'check'};let final=null,last=null,n=0;
+ const say=t=>{const p=document.createElement('div');p.className='cp-say';p.innerHTML=md(t);talk.append(p);toBottom()};
  const onEv=(ev,data)=>{
   if(ev==='status')st.textContent=quip(data);
-  else if(ev==='step'){const li=document.createElement('li');li.innerHTML=`<span class="ic">${Object.prototype.hasOwnProperty.call(icon,data.kind)?uiIcon(icon[data.kind]):'•'}</span><b>${esc(data.title)}</b>`;
-   if(data.thought)li.title=data.thought;ul.append(li);last=li;toBottom()}
+  else if(ev==='say')say(String(data));
+  else if(ev==='step'){if(data.kind==='reply')return;const li=document.createElement('li');li.innerHTML=`<span class="ic">${Object.prototype.hasOwnProperty.call(icon,data.kind)?uiIcon(icon[data.kind]):'•'}</span><b>${esc(data.title)}</b>`;
+   if(data.thought)li.title=data.thought;ul.append(li);last=li;n++;work.querySelector('.cp-now').textContent=data.title;work.querySelector('.cp-n').textContent=`· ${n} step${n>1?'s':''}`;toBottom()}
   else if(ev==='result'&&last&&data.text){const det=document.createElement('details');det.innerHTML=`<summary class="hint">result</summary><pre>${esc(data.text)}</pre>`;last.after(det)}
   else if(ev==='change'){cpRefreshChanges()}
   else if(ev==='approve'){const box=document.createElement('div');box.className='cp-approve';
-   box.innerHTML=`<span>Run this command in <b>${esc($('#cpWs').selectedOptions[0]?.text||'the project')}</b>?</span><code>${esc(data.command)}</code>
+   box.innerHTML=`<span>Can I run this command in <b>${esc($('#cpWs').selectedOptions[0]?.text||'the project')}</b>?</span><code>${esc(data.command)}</code>
     <div class="row"><button class="btn" data-a="1">Allow</button><button class="btn" data-a="0">Deny</button><button class="btn" data-a="2">Always allow in this project</button></div>`;
-   ul.after(box);toBottom();
+   work.after(box);toBottom();
    box.querySelectorAll('button').forEach(b=>b.onclick=async()=>{box.querySelectorAll('button').forEach(x=>x.disabled=true);
     await jpost('/api/code/approve',{id:data.id,allow:b.dataset.a!=='0',always:b.dataset.a==='2'}).catch(()=>{});
     box.innerHTML=`<span class="hint">${b.dataset.a==='0'?'Declined':'Allowed'}: <code>${esc(data.command)}</code></span>`})}
   else if(ev==='answer')final=data;
   else if(ev==='stopped')final=stoppedCard(task,'',[]);
-  else if(ev==='error')final={question:task,answer:'That did not work: '+data,kind:'unknown',confidence:0,solver:'error',reasoning:[]}};
+  else if(ev==='error')final={question:task,answer:'Sorry, something went wrong on my side: '+data+'\n\nTry asking again, maybe in different words.',kind:'unknown',confidence:0,solver:'error',reasoning:[]}};
  try{await sseRun('/api/code/agent',{ws:CP.ws,task,effort:opts.effort||S.effort,history:conv.turns.map(slim).slice(-6)},onEv,ctrl.signal)}
- catch(e){if(e.name==='AbortError')final=stoppedCard(task,'',[]);else final={question:task,answer:'That did not work: '+e.message,kind:'unknown',confidence:0,solver:'error',reasoning:[]}}
- const steps=ul.outerHTML;
- if(final){final.reasoning=(final.reasoning||[]);fill(d,final);const s2=document.createElement('div');s2.innerHTML=steps;const md=d.querySelector('.md,.answer-text');if(md)md.before(s2.firstChild);
-  if(final.meta&&final.meta.code&&final.meta.code.changed&&final.meta.code.changed.length){const b=document.createElement('button');b.className='btn';b.textContent='Review changes';b.onclick=()=>{cpTab('changes');cpRefreshChanges()};d.querySelector('.meta').before(b)}
-  if(final.kind!=='stopped')save(final)}
+ catch(e){if(e.name==='AbortError')final=stoppedCard(task,'',[]);else final={question:task,answer:'Sorry, something went wrong on my side: '+e.message,kind:'unknown',confidence:0,solver:'error',reasoning:[]}}
+ const keepTalk=talk.innerHTML,keepWork=n?work.outerHTML:'';
+ if(final){final.reasoning=(final.reasoning||[]);fill(d,final);const md=d.querySelector('.md,.answer-text');
+  const code=(final.meta&&final.meta.code)||{};
+  if(md){const w=document.createElement('div');w.innerHTML=keepWork;if(w.firstChild){w.firstChild.querySelector('.cp-now').textContent=`Worked through ${n} step${n>1?'s':''}`;w.firstChild.querySelector('.cp-n').textContent='(details)';md.before(w.firstChild)}
+   if(keepTalk&&!code.reply){const t=document.createElement('div');t.className='cp-talk md';t.innerHTML=keepTalk;md.before(t)}}
+  const meta=d.querySelector('.meta'),bar=document.createElement('div');bar.className='cp-after';
+  if(code.changed&&code.changed.length){
+   bar.innerHTML=`<div class="cp-files">${code.changed.map(f=>`<button class="chip" data-f="${esc(f)}" title="Open ${esc(f)}">${uiIcon('file')} ${esc(f)}</button>`).join('')}</div>`;
+   const row=document.createElement('div');row.className='row';
+   if(code.entry){const b=document.createElement('button');b.className='btn';b.innerHTML=uiIcon('play')+' Preview';b.onclick=()=>cpTab('preview');row.append(b)}
+   const r=document.createElement('button');r.className='btn';r.textContent='Review changes';r.onclick=()=>{cpTab('changes');cpRefreshChanges()};row.append(r);bar.append(row)}
+  if(code.suggestions&&code.suggestions.length){const sg=document.createElement('div');sg.className='cp-sugg';
+   sg.innerHTML='<span class="hint">Next, you could ask:</span>'+code.suggestions.map(x=>`<button class="chip">${esc(x)}</button>`).join('');
+   sg.querySelectorAll('button').forEach(b=>b.onclick=()=>{q.value=b.textContent;grow();setGo();q.focus()});bar.append(sg)}
+  if(bar.childNodes.length&&meta)meta.before(bar);
+  bar.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{cpOpenFile(b.dataset.f);if(narrow())cpView(true)});
+  if(final.kind!=='stopped')save(final);
+  if(code.entry&&code.changed&&code.changed.length){try{cpTab('preview')}catch(e){}}}
  cpRefreshChanges();cpLoadRuns();if(CP.file)cpOpenFile(CP.file);cpLoadTree();
- fetch('/api/code/preview?ws='+encodeURIComponent(CP.ws)).then(x=>x.json()).then(o=>{if(!o.entry)return;
-  if(!$('.cp-pane[data-p=preview]').hidden)cpPreview();
-  const b=document.createElement('button');b.className='btn';b.innerHTML=uiIcon('play')+' Preview';b.onclick=()=>cpTab('preview');const m=d.querySelector('.meta');if(m)m.before(b)}).catch(()=>{});
  document.body.classList.remove('thinking');setBusy(false);toBottom();q.focus()}
 async function cpRefreshChanges(){if(!CP.ws)return;cpRefreshShip();const box=$('#cpChanges');let o;
  try{o=await fetch('/api/code/changes?ws='+encodeURIComponent(CP.ws)).then(x=>x.json())}catch(e){return}

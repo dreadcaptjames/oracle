@@ -116,10 +116,25 @@ def test_commands_wait_for_approval(ws):
     assert ca.settings(ws)["auto_run"] is True  # "always allow" remembered for this project
 
 
-def test_gives_up_on_unparseable_replies(ws):
-    llm = ScriptedLLM(["blah", "still prose", "no tools"])
-    res = ca.run(ws, "do it", llm, "m", lambda *a: None)
-    assert "tool format" in res["summary"] and res["steps"] == 0
+def test_plain_words_are_a_reply_to_the_user(ws):
+    llm = ScriptedLLM(["Sure! Do you want it in Python or JavaScript?"])
+    res = ca.run(ws, "make a game", llm, "m", lambda *a: None)
+    assert res["reply"] and "Python or JavaScript" in res["summary"] and res["changed"] == []
+
+
+def test_the_agent_talks_while_it_works_and_writes_a_reply(ws):
+    events = []
+    llm = ScriptedLLM([{"tool": "write", "path": "notes.txt", "content": "hi", "say": "I'll start with a notes file."},
+                       {"tool": "done", "summary": "wrote notes"}])
+    res = ca.run(ws, "make notes", llm, "m", lambda *e: events.append(e))
+    assert ("say", "I'll start with a notes file.") in events and res["said"] == ["I'll start with a notes file."]
+    llm2 = ScriptedLLM(["I made a notes file for you.\n\n**What's in it**\n- notes.txt: your notes\n"
+                        "NEXT: Add dates | Sort the notes | Add a search box"])
+    out = ca.compose(llm2, "m", "make notes", res)
+    assert out["text"].startswith("I made a notes file") and "NEXT" not in out["text"]
+    assert out["suggestions"] == ["Add dates", "Sort the notes", "Add a search box"]
+    broken = ScriptedLLM([""])
+    assert ca.compose(broken, "m", "make notes", res)["text"] == res["summary"]
 
 
 def test_new_projects_from_a_prompt(tmp_path, monkeypatch):
