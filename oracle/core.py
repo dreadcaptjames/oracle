@@ -169,7 +169,7 @@ class Oracle:
         return CodeSolver(self.llm, model, rounds=rounds).solve(question, on_token=on_token, on_status=on_status)
 
     COMMANDS = ("image", "studio", "video", "slideshow", "animate", "edit", "song", "music", "thumbnail", "poster",
-                "cover", "design", "game", "code", "search", "noweb", "write", "research", "library", "browse", "prompt", "clone")
+                "cover", "design", "game", "code", "search", "noweb", "write", "research", "library", "browse", "prompt", "clone", "cut")
 
     def _browse(self, q, on_status):
         """Go to a website and find what was asked (browse.py), with direct links."""
@@ -299,6 +299,40 @@ class Oracle:
             return ""
         return docs or ""
 
+    def _cut(self, q, videos, history, on_status):
+        from pathlib import Path
+        from . import videoedit, videogen
+        src = videos[0] if videos else None
+        for turn in reversed(history or []):  # else the last video in this conversation
+            if src:
+                break
+            f = ((turn.get("meta") or {}).get("video") or {}).get("file")
+            if f and (videogen.videos_dir() / f).exists():
+                src = str(videogen.videos_dir() / f)
+        if not src:
+            return Answer("Attach a video (📎) and say what you want, e.g. /cut a 60 second highlight for Shorts, "
+                          "/cut remove the dead air, or /cut under 10 MB for Discord.", "command", 0.0, [],
+                          meta={"kind": "unknown"})
+        try:
+            r = videoedit.edit(self.llm, Path(src), q, on_status)
+        except Exception as e:
+            return Answer(f"I couldn't edit that video: {e}", "video", 0.0, [], meta={"kind": "unknown"})
+        m = lambda x: f"{int(x // 60)}:{x % 60:04.1f}"
+        o = r["options"]
+        lines = [f"**{r['title']}**: {m(r['source_seconds'])} → {m(r['duration'])} in {len(r['segments'])} pieces "
+                 f"({r['mb']} MB" + (", 9:16 vertical" if o["vertical"] else "") + ")", ""]
+        lines += [f"- {m(s['start'])}–{m(s['end'])}" + (f" · {s['why']}" if s['why'] else "") for s in r["segments"]]
+        name = lambda p: p.replace("\\", "/").rsplit("/", 1)[-1]
+        lines += ["", f"Saved beside it: `{name(r['path'])[:-4]}.edl` (open in Resolve or Premiere to fine-tune)"
+                  + (" and `.srt` captions." if r["speech"] else ".")]
+        trace = [f"Cut: {r['how']}" + ("" if r["speech"] else " · no speech heard")
+                 + ("" if r["looked"] else " · frames not checked (no vision model)") + f" · took {r['seconds']} s"]
+        meta = {"kind": "video", "prompt": q, "shape": "portrait" if o["vertical"] else "landscape", "mode": "edit",
+                "video": {"file": name(r["path"]), "poster": name(r["poster"]), "duration": r["duration"],
+                          "width": r["width"], "height": r["height"], "seconds": r["seconds"]},
+                "cut": {"segments": r["segments"], "source": name(src)}}
+        return Answer("\n".join(lines), "video:edit", 0.85, trace, format="video", meta=meta)
+
     def _forced(self, cmd, q, on_token, on_status, web, attachments, history):
         """Run one engine directly. Returns None to fall back to normal routing."""
         from pathlib import Path
@@ -321,10 +355,12 @@ class Oracle:
         self._context = ""
         self._history = list(history or [])
         self._asked = q
-        images = []
+        images, videos = [], []
         if attachments:
             from . import attachments as att
-            images = [str(i["path"]) for i in att.load(attachments) if i["kind"] == "image"]
+            _items = att.load(attachments)
+            images = [str(i["path"]) for i in _items if i["kind"] == "image"]
+            videos = [str(i["path"]) for i in _items if i["kind"] == "video"]
         if not images and cmd in ("edit", "animate", "clone") and history:  # the latest picture in this conversation
             from . import imagegen
             for turn in reversed(history):
@@ -357,6 +393,8 @@ class Oracle:
                 text += f"\n\n**Negative prompt:**\n\n```\n{r['negative']}\n```"
             text += "\n\nPaste it after /image (or into the Image studio) to paint it."
             return Answer(text, "vision", 0.8, [], format="markdown", meta={"kind": "prompt", "prompt": r["prompt"], "negative": r["negative"]})
+        if cmd == "cut":
+            return self._cut(q, videos, history, on_status)
         if not q and cmd not in ("animate", "studio"):
             return need("you'd like")
         if cmd in ("write", "research"):
