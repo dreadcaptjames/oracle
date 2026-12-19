@@ -54,7 +54,7 @@ def test_risky_click_asks_first_and_respects_no(monkeypatch):
 
 def test_safe_click_needs_no_ok():
     assert agent._needs_ok({"tool": "click", "ref": 2}, '[1] button "Buy now"\n[2] a "Reviews"') == ""
-    assert agent._needs_ok({"tool": "open", "url": "x", "confirm": "send the email"}, "") == "send the email"
+    assert agent._needs_ok({"tool": "open", "url": "x", "confirm": "buy the shoes"}, "") == "buy the shoes"
 
 
 def test_never_types_passwords(monkeypatch):
@@ -70,3 +70,12 @@ def test_ask_and_write_file(monkeypatch, tmp_path):
                                  json.dumps({"tool": "done", "summary": "ok"})], answer=(True, "Boston"))
     assert any(k == "result" and "Boston" in d["text"] for k, d in ev)
     assert (tmp_path / "notes.md").read_text() == "hi" and res["files"] == ["notes.md"]
+
+
+def test_ordinary_clicks_need_no_ok():
+    page = '[1] button/submit "Search"\n[2] a "Next month"\n[3] button "Sign in"\n[4] button/submit "Place order"'
+    for r in (1, 2, 3):
+        assert agent._needs_ok({"tool": "click", "ref": r}, page) == ""
+    assert "Place order" in agent._needs_ok({"tool": "click", "ref": 4}, page)
+    assert agent._needs_ok({"tool": "click", "text": "Search", "confirm": "run the search"}, page) == ""
+    assert agent._needs_ok({"tool": "click", "text": "Pay", "confirm": "pay $40 for tickets"}, page)
