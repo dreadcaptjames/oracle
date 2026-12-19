@@ -38,3 +38,10 @@ def _no_searxng_setup(monkeypatch):
     """Searches in tests never install or start the meta search engine."""
     from oracle import metasearch
     monkeypatch.setattr(metasearch, "ensure_background", lambda: None)
+
+
+@pytest.fixture(autouse=True)
+def _no_code_browser(monkeypatch):
+    """ORACLE Code's browser check would install Chromium; tests stand in for it (or patch it themselves)."""
+    from oracle import codecheck
+    monkeypatch.setattr(codecheck, "browser", lambda base, entry, progress=None: ([], None))

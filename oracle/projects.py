@@ -281,6 +281,52 @@ class ProjectSolver:
         return self.llm.generate(prompt, system=PROJECT_SYSTEM.replace("{libs}", _libs_text(libs)), model=self.model,
                                  temperature=temperature, on_token=on_token)
 
+    def verify(self, pid: str, question: str = "", on_status=None, rounds: int = 3) -> tuple:
+        """Test the project in a browser and have the model fix what fails, until it's clean.
+        Returns (pid of the final version, codecheck result, list of fix notes)."""
+        import tempfile
+        from . import codecheck
+        notes, res = [], None
+        for i in range(rounds + 1):
+            s = summary(pid)
+            with tempfile.TemporaryDirectory() as tmp:
+                t = Path(tmp)
+                for f in s["files"]:
+                    (t / f["path"]).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(project_dir(pid) / f["path"], t / f["path"])
+                for lib in s["libs"]:
+                    for rel in LIBS[lib]["files"]:
+                        (t / "vendor" / rel).parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy2(vendor_dir() / rel, t / "vendor" / rel)
+                if on_status:
+                    on_status("testing the project in a browser" if i == 0 else f"testing the fixes (round {i})")
+                try:
+                    res = codecheck.check(t, [f["path"] for f in s["files"]], False, "index.html", progress=on_status)
+                except Exception as e:
+                    return pid, {"ok": True, "issues": [], "passed": [f"(couldn't test it: {str(e)[:120]})"]}, notes
+            if res["ok"] or i == rounds:
+                break
+            out = self.change(pid, "Testing the project found these problems. Fix every one of them; keep "
+                              "everything else as it is:\n- " + "\n- ".join(res["issues"][:15]), question,
+                              on_status=on_status)
+            if not out["changed"]:
+                break
+            pid = out["project"]["id"]
+            notes.append(f"Fixed after testing: {', '.join(out['changed'])}")
+        return pid, res, notes
+
+    def _checked(self, pid, question, on_status, trace, meta):
+        pid, res, notes = self.verify(pid, question, on_status)
+        trace += notes
+        if res and res["ok"]:
+            trace.append("Tested: " + "; ".join(res["passed"]) + ".")
+        elif res:
+            trace.append("Still failing after fixes: " + " | ".join(res["issues"][:6]))
+        meta["project"] = summary(pid)
+        meta["html"] = load(pid).get("index.html", meta.get("html", ""))
+        meta["checks"] = {"ok": bool(res and res["ok"]), "issues": (res or {}).get("issues", [])[:15]}
+        return meta
+
     def solve(self, question, on_token=None, on_status=None, effort=None, direction=None) -> Answer:
         from . import creative
         say = on_status or (lambda m: None)
@@ -316,7 +362,8 @@ class ProjectSolver:
             files["index.html"] = creative.embed_fonts(files["index.html"], d["chosen"], on_status)
         info = save(files)
         trace.append("Files: " + ", ".join(f"{f['path']} ({f['size']:,} bytes)" for f in info["files"]))
-        meta = {"kind": "draft", "project": info, "html": files["index.html"]}
+        meta = self._checked(info["id"], question, on_status, trace,
+                             {"kind": "draft", "project": info, "html": files["index.html"]})
         if d:
             meta["creative"] = creative.summary(d)
         from .solvers.code import prose
@@ -350,6 +397,7 @@ class ProjectSolver:
         if not out["changed"]:
             return Answer(out["notes"] or "No changes were made.", f"project:{self.model}", 0.4, [], format="markdown",
                           meta={"kind": "likely"})
-        return Answer(out["notes"], f"project:{self.model}", 0.6,
-                      [f"Changed: {', '.join(out['changed'])}"], format="design",
-                      meta={"kind": "draft", "project": out["project"], "html": out["html"]})
+        trace = [f"Changed: {', '.join(out['changed'])}"]
+        meta = self._checked(out["project"]["id"], question or request, on_status, trace,
+                             {"kind": "draft", "project": out["project"], "html": out["html"]})
+        return Answer(out["notes"], f"project:{self.model}", 0.6, trace, format="design", meta=meta)

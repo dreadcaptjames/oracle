@@ -7,6 +7,12 @@ import pytest
 from oracle import codeagent as ca, codespace as cs, jobs, setup
 
 
+@pytest.fixture(autouse=True)
+def no_browser(monkeypatch):
+    from oracle import codecheck
+    monkeypatch.setattr(codecheck, "browser", lambda base, entry, progress=None: ([], None))
+
+
 @pytest.fixture
 def ws(tmp_path, monkeypatch):
     monkeypatch.setattr(setup, "data_dir", lambda: tmp_path / "data")
@@ -144,3 +150,56 @@ def test_new_projects_from_a_prompt(tmp_path, monkeypatch):
     assert data == b"<h1>hi</h1>" and ctype == "text/html"
     with pytest.raises(cs.CodeError):
         cs.raw(b["id"], "../../secret")
+
+
+def test_done_is_refused_until_the_checks_pass(tmp_path, monkeypatch):
+    from oracle import codecheck
+    monkeypatch.setattr(setup, "data_dir", lambda: tmp_path / "data")
+    (tmp_path / "data").mkdir()
+    b = cs.new_project("page")
+    tried = []
+    monkeypatch.setattr(codecheck, "browser", lambda base, entry, progress=None: tried.append(entry) or (
+        ["index.html in the browser: uncaught ReferenceError: boom is not defined"]
+        if "boom()" in (base / "index.html").read_text() else [], None))
+    llm = ScriptedLLM([
+        {"tool": "write", "path": "index.html", "content": "<h1>hi</h1><script src=app.js></script><script>boom()</script>"},
+        {"tool": "write", "path": "m.py", "content": "def f(:\n    pass\n"},
+        {"tool": "done", "summary": "built"},
+        {"tool": "write", "path": "app.js", "content": "console.log(1)"},
+        {"tool": "write", "path": "m.py", "content": "def f():\n    return 1\n"},
+        {"tool": "edit", "path": "index.html", "old": "<script>boom()</script>", "new": ""},
+        {"tool": "done", "summary": "built, for real"}])
+    res = ca.run(b["id"], "make a page", llm, "m", lambda *x: None)
+    problems = llm.seen[3]
+    assert "app.js" in problems and "m.py:1" in problems and "boom is not defined" in problems
+    assert res["summary"].startswith("built, for real") and "**Checked:**" in res["summary"] and res["checks"]["ok"]
+    assert tried == ["index.html", "index.html"]
+
+
+def test_static_checks_catch_placeholders_and_bad_json(tmp_path):
+    from oracle import codecheck
+    (tmp_path / "a.py").write_text("def go():\n    # TODO: implement\n    pass\n")
+    (tmp_path / "c.json").write_text("{bad")
+    (tmp_path / "s.css").write_text("body{background:url('bg.png')}")
+    out = codecheck.static(tmp_path, ["a.py", "c.json", "s.css"])
+    assert any("a.py:2: unfinished" in i for i in out) and any("c.json" in i for i in out)
+    assert any("bg.png" in i for i in out)
+
+
+def test_projects_are_tested_and_fixed(tmp_path, monkeypatch):
+    from oracle import codecheck, projects
+    monkeypatch.setattr(setup, "data_dir", lambda: tmp_path / "data")
+    (tmp_path / "data").mkdir()
+    monkeypatch.setattr(codecheck, "browser", lambda base, entry, progress=None: (
+        ["index.html in the browser: uncaught TypeError: x is null"] if "BUG" in (base / "index.html").read_text() else [], None))
+
+    class LLM:
+        n = 0
+        def generate(self, prompt, **k):
+            LLM.n += 1
+            body = "<h1>game BUG</h1>" if LLM.n == 1 else "<h1>game</h1>"
+            return f"index.html\n```html\n{body}\n```"
+    ps = projects.ProjectSolver(LLM(), "m")
+    pid = projects.save({"index.html": "<h1>game BUG</h1>"})["id"]
+    new, res, notes = ps.verify(pid, "make a game")
+    assert res["ok"] and new != pid and "BUG" not in projects.load(new)["index.html"] and notes

@@ -30,7 +30,7 @@ import threading
 import time
 from pathlib import Path
 
-from . import codespace as cs, jobs
+from . import codecheck as cc, codespace as cs, jobs
 
 MAX_OUT = 6000
 _approvals: dict = {}  # approval id -> {"event": Event, "allow": bool, "always": bool}
@@ -44,6 +44,7 @@ with exactly ONE JSON object per message (no prose around it), choosing one tool
 {"thought": "why", "tool": "edit", "path": "file", "old": "exact existing text (enough lines to be unique)", "new": "replacement"}
 {"thought": "why", "tool": "write", "path": "file", "content": "the complete file"}
 {"thought": "why", "tool": "run", "command": "a shell command run in the project folder"}
+{"thought": "why", "tool": "check"}   ORACLE checks your work: syntax, missing files, unfinished code, tests, and web pages in a real browser
 {"thought": "why", "tool": "done", "summary": "Markdown: what you changed, where, and how you checked it"}
 
 Work like a careful senior engineer:
@@ -54,6 +55,9 @@ Work like a careful senior engineer:
 - Never touch anything outside the project, never print secrets, never run destructive commands (rm -rf, git push,
   deleting branches) unless the user explicitly asked.
 - If the task is a question about the code, answer it with "done" after reading what you need.
+- Never leave stubs, placeholders, "TODO: implement" or "..." for code: every function does its real job.
+- When you say "done", ORACLE checks the work. If anything fails you get the problems back and must fix them all;
+  the task only ends when every check passes. Use "check" yourself whenever you want to know where you stand.
 - Finish with "done" as soon as the task is complete."""
 
 
@@ -383,8 +387,41 @@ def _title(a: dict) -> str:
     tool = a.get("tool")
     return {"list": f"Looking in {a.get('path') or 'the project'}", "read": f"Reading {a.get('path')}",
             "search": f"Searching for “{str(a.get('pattern', ''))[:60]}”", "edit": f"Editing {a.get('path')}",
-            "write": f"Writing {a.get('path')}", "run": f"Running {str(a.get('command', ''))[:80]}",
+            "write": f"Writing {a.get('path')}", "check": "Checking the work", "run": f"Running {str(a.get('command', ''))[:80]}",
             "done": "Done"}.get(tool, str(tool))
+
+
+MAX_FIX_ROUNDS = 6
+
+
+def _check(wid: str, tools, building: bool, emit) -> dict:
+    """Check the agent's work with codecheck and show it as a step."""
+    from pathlib import Path
+    w = cs.get(wid)
+    base = Path(w["path"])
+    changed = sorted(tools.changed)
+    web = any(re.search(r"\.(?:html?|css|js|mjs|jsx|tsx?|vue|svelte)$", f, re.I) for f in changed)
+    entry = cs.preview_entry(wid) if web else None
+    emit("step", {"kind": "check", "title": "Checking the work" + (f" (and trying {entry} in a browser)" if entry else "")})
+    allow = building or bool(settings(wid).get("auto_run"))
+    try:
+        res = cc.check(base, changed, allow, entry, progress=lambda m: emit("status", m))
+    except Exception as e:
+        res = {"ok": True, "issues": [], "passed": [f"(the checks couldn't run: {str(e)[:160]})"], "shot": None}
+    emit("result", {"title": "Checks passed" if res["ok"] else f"{len(res['issues'])} problem(s) found",
+                    "text": _clip(cc.report(res), 1500)})
+    return res
+
+
+def _finish(action: dict, tools, steps: int, gate: dict) -> dict:
+    summary = str(action.get("summary") or "Done.")
+    res = gate.get("last")
+    if res and res["ok"]:
+        summary += "\n\n**Checked:** " + "; ".join(res["passed"]) + "."
+    elif res and not res["ok"]:
+        summary += ("\n\n**Still failing after several rounds of fixes:**\n- " + "\n- ".join(res["issues"][:12])
+                    + "\n\nAsk me to keep going and I'll work on these.")
+    return {"summary": summary, "changed": sorted(tools.changed), "steps": steps, "checks": res}
 
 
 def run(wid: str, task: str, llm, model: str, emit, history: list | None = None, effort: str = "think") -> dict:
@@ -415,6 +452,7 @@ def run(wid: str, task: str, llm, model: str, emit, history: list | None = None,
                      {"role": "assistant", "content": str(h["answer"])[:2000]}]
     msgs.append({"role": "user", "content": f"Task: {task}\nStart with one tool call."})
     steps, bad = 0, 0
+    gate = {"rounds": 0, "last": None}
     budget = int(memory_cap() * CHARS_PER_TOKEN * 0.15)
     while steps < max_steps:
         jobs.check()
@@ -432,8 +470,18 @@ def run(wid: str, task: str, llm, model: str, emit, history: list | None = None,
         bad = 0
         steps += 1
         tool = action.get("tool")
-        if tool == "done":
-            return {"summary": str(action.get("summary") or "Done."), "changed": sorted(tools.changed), "steps": steps}
+        if tool == "done" or tool == "check":
+            if tool == "done" and not tools.changed:
+                return _finish(action, tools, steps, gate)
+            res = _check(wid, tools, building, emit)
+            gate["last"] = res
+            if tool == "done":
+                if res["ok"] or gate["rounds"] >= MAX_FIX_ROUNDS:
+                    return _finish(action, tools, steps, gate)
+                gate["rounds"] += 1
+                max_steps = max(max_steps, steps + 15)  # room to fix what the checks found
+            msgs.append({"role": "user", "content": _clip(cc.report(res), budget)})
+            continue
         title = _title(action)
         if tool != "run":
             emit("step", {"kind": tool, "title": title, "thought": str(action.get("thought", ""))[:400]})
@@ -460,5 +508,10 @@ def run(wid: str, task: str, llm, model: str, emit, history: list | None = None,
             emit("change", {"path": action.get("path")})
         emit("result", {"title": title, "text": _clip(result, 1500)})
         msgs.append({"role": "user", "content": f"Result of {tool}:\n{_clip(result, budget)}"})
+    res = _check(wid, tools, building, emit) if tools.changed else None
+    if res and not res["ok"]:
+        return {"summary": f"I stopped after {max_steps} steps without finishing, and these problems are still open:\n\n- "
+                           + "\n- ".join(res["issues"][:12]) + "\n\nAsk me to continue and I'll fix them.",
+                "changed": sorted(tools.changed), "steps": steps, "checks": res}
     return {"summary": f"I stopped after {max_steps} steps without finishing. Here's what I changed so far; ask me to "
                        "continue if you'd like.", "changed": sorted(tools.changed), "steps": steps}

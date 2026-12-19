@@ -3032,7 +3032,7 @@ async function codeTask(task,opts){
  const d=newCard(task,[]);curCard=d;if(conv.turns.length)d.classList.add('followup');feed.append(d);toBottom(true);
  const st=d.querySelector('.answer-text');st.textContent='starting the coding agent…';
  const ul=document.createElement('ul');ul.className='cp-steps';st.after(ul);
- const icon={list:'folder',read:'file',search:'search',edit:'edit',write:'edit',run:'play',done:'check'};let final=null,last=null;
+ const icon={list:'folder',read:'file',search:'search',edit:'edit',write:'edit',run:'play',done:'check',check:'check'};let final=null,last=null;
  const onEv=(ev,data)=>{
   if(ev==='status')st.textContent=quip(data);
   else if(ev==='step'){const li=document.createElement('li');li.innerHTML=`<span class="ic">${Object.prototype.hasOwnProperty.call(icon,data.kind)?uiIcon(icon[data.kind]):'•'}</span><b>${esc(data.title)}</b>`;
