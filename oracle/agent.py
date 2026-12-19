@@ -117,13 +117,16 @@ def view(page, full=False):
     try: refs = page.evaluate(MARK)
     except Exception: refs = ''
     return {'ok': True, 'url': page.url, 'title': page.title(), 'text': text[:12000 if full else 7000], 'refs': refs}
-import base64, urllib.parse
+import base64, re, urllib.parse
 def real(url):  # Bing wraps results in bing.com/ck/a?...&u=a1<base64url>
     if 'bing.com/ck/' in url:
         u = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get('u', [''])[0]
         if u.startswith('a1'):
             try: return base64.urlsafe_b64decode(u[2:] + '=' * (-len(u[2:]) % 4)).decode()
             except Exception: pass
+    if 'duckduckgo.com/l/' in url:
+        u = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get('uddg', [''])[0]
+        if u: return u
     return url
 RESULTS = """(sel) => { const out = [], seen = new Set();
  for (const a of document.querySelectorAll(sel)) {
@@ -133,38 +136,49 @@ RESULTS = """(sel) => { const out = [], seen = new Set();
   let snip = (box ? box.innerText : '').replace(/\\s+/g, ' ').slice(0, 300);
   out.push({title: (a.innerText || a.textContent || h.textContent || (box && box.querySelector('h2,h3') || {}).textContent || '').trim().slice(0, 150), url: href, snippet: snip}); if (out.length >= 10) break; }
  return out; }"""
-def search(page, q):
+ENGINES = (('Google', 'https://www.google.com/search?hl=en&q=', 'a h3'),
+           ('Bing', 'https://www.bing.com/search?q=', 'li.b_algo h2 a'),
+           ('DuckDuckGo', 'https://html.duckduckgo.com/html/?q=', 'a.result__a'))
+def search_once(page, q, why):
     qq = urllib.parse.quote_plus(q)
-    for name, url, sel in (('Google', 'https://www.google.com/search?hl=en&q=' + qq, 'a h3'),
-                           ('Bing', 'https://www.bing.com/search?q=' + qq, 'li.b_algo h2 a')):
+    for name, base, sel in ENGINES:
         try:
             for attempt in (1, 2):  # a failed engine can leave an error page that interrupts the next load
                 try:
-                    page.goto(url, wait_until='domcontentloaded', timeout=30000); break
+                    page.goto(base + qq, wait_until='domcontentloaded', timeout=30000); break
                 except Exception:
                     if attempt == 2: raise
                     page.wait_for_timeout(1000)
             page.wait_for_timeout(900)
-            if '/sorry/' in page.url or 'captcha' in page.content()[:20000].lower():
-                continue
+            html = page.content()[:30000].lower()
+            if '/sorry/' in page.url or 'captcha' in html or 'unusual traffic' in html or 'anomaly-modal' in html:
+                why.append(name + ': robot check'); continue
             for b in ('Accept all', 'Reject all', 'Accept'):  # cookie consent pages
                 try:
                     page.get_by_role('button', name=b).first.click(timeout=1200); page.wait_for_timeout(800); break
                 except Exception: pass
             res = page.evaluate(RESULTS, sel)
             for x in res: x['url'] = real(x['url'])
-            res = [x for x in res if 'bing.com/' not in x['url']]
+            res = [x for x in res if not re.search(r'(bing|duckduckgo)\.com/', x['url'])]
             if res:
                 local = ''
                 try: local = page.inner_text('body')[:2500]  # map pack / business panel: names, hours, phone
                 except Exception: pass
                 return {'ok': True, 'engine': name, 'results': res, 'page': local}
-        except Exception:
-            continue
-    return {'ok': False, 'error': 'no results from Google or Bing'}
+            why.append(name + ': no results')
+        except Exception as e:
+            why.append(name + ': ' + str(e).splitlines()[0][:80])
+    return None
+def search(page, q):
+    why = []
+    r = search_once(page, q, why)
+    if not r and '"' in q:  # exact phrases often find nothing; try the plain words
+        r = search_once(page, q.replace('"', ''), why)
+    return r or {'ok': False, 'error': '; '.join(why) or 'no results'}
 with sync_playwright() as p:
-    try: b = p.chromium.launch(headless=False)
-    except Exception: b = p.chromium.launch()
+    args = ['--disable-blink-features=AutomationControlled']
+    try: b = p.chromium.launch(headless=False, args=args)
+    except Exception: b = p.chromium.launch(args=args)
     ctx = b.new_context(viewport={'width': 1280, 'height': 860})
     page = ctx.new_page()
     print(json.dumps({'ok': True, 'ready': True}), flush=True)
@@ -362,9 +376,18 @@ def _do(tool, a, browser, web, sandbox, emit, files) -> str:
                     "\n".join(f"{i + 1}. {x.get('title', '')}\n   {x.get('url', '')}\n   {x.get('snippet', '')[:250]}"
                                for i, x in enumerate(res)) +
                     f"\n\nTop of the results page (maps, business info):\n{r.get('page', '')}")
-        res, provider = web.search(q, 8)
-        return "\n".join(f"{i + 1}. {r.get('title', '')}\n   {r.get('url', '')}\n   {r.get('snippet', '')}"
-                         for i, r in enumerate(res)) or "no results"
+        try:
+            res, provider = web.search(q, 8)
+        except jobs.Cancelled:
+            raise
+        except Exception as e:
+            res, bg = [], str(e)
+        else:
+            bg = "no results"
+        return ("\n".join(f"{i + 1}. {x.get('title', '')}\n   {x.get('url', '')}\n   {x.get('snippet', '')}"
+                           for i, x in enumerate(res)) or
+                f"error: every search failed. Browser: {r.get('error', '')}. Background search: {bg}. "
+                "Try different words, or open a likely address directly (e.g. the name + .com, or a linktr.ee/ page).")
     if tool == "open":
         url = str(a["url"]).strip()
         if not re.match(r"https?://", url):
