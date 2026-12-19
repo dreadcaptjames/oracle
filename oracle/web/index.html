@@ -414,6 +414,22 @@ body.asked .newconv{display:grid}
 #attach{flex-shrink:0;width:2.6rem;height:2.6rem;border-radius:50%;border:1px solid transparent;background:none;color:var(--dim);
  font-size:1.15rem;display:grid;place-items:center}
 #attach:hover{color:var(--accent);border-color:var(--line)}
+#modesBtn{flex-shrink:0;width:2.6rem;height:2.6rem;border-radius:50%;border:1px solid transparent;background:none;color:var(--dim);display:grid;place-items:center}
+#modesBtn:hover,#modesBtn[aria-expanded=true]{color:var(--accent);border-color:var(--line)}
+#modes{position:absolute;left:0;right:0;bottom:calc(100% + .5rem);z-index:31;max-height:min(34rem,70vh);overflow:auto;background:var(--bg2);
+ border:1px solid var(--line);border-radius:.9rem;padding:.6rem .7rem .8rem;box-shadow:0 -8px 30px rgba(0,0,0,.45);overscroll-behavior:contain}
+#modes .mtop{display:flex;gap:.5rem;align-items:center;position:sticky;top:-.6rem;background:var(--bg2);padding:.2rem 0 .4rem;z-index:1}
+#modes .mtop input{flex:1;min-width:0;background:transparent;border:1px solid var(--line);border-radius:.6rem;color:var(--fg);padding:.45rem .6rem;font:.9rem var(--sans)}
+#modes .mtop button{background:none;border:0;color:var(--dim);font-size:1.1rem;padding:.3rem .5rem}
+#modes .grp{font:600 .66rem var(--sans);letter-spacing:.12em;text-transform:uppercase;color:var(--faint);margin:.7rem .1rem .35rem}
+#modes .sub{font:.72rem var(--sans);color:var(--faint);margin:.35rem .1rem .25rem}
+#modes .tiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(8.2rem,1fr));gap:.4rem}
+#modes .tile{display:flex;flex-direction:column;align-items:flex-start;gap:.2rem;text-align:left;background:color-mix(in srgb,var(--fg) 4%,transparent);
+ border:1px solid var(--line);border-radius:.7rem;color:var(--fg);padding:.5rem .6rem;font:.85rem var(--sans);cursor:pointer;min-height:3.4rem}
+#modes .tile:hover,#modes .tile:focus-visible{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 14%,transparent);outline:none}
+#modes .tile .ic{font-size:1rem;color:var(--accent)}#modes .tile b{font-weight:600}
+#modes .tile small{color:var(--dim);font-size:.72rem;line-height:1.25}
+#modes .empty{color:var(--dim);font:.85rem var(--sans);padding:.6rem .1rem}
 #go.stop{background:var(--bad);color:#fff;font-size:.95rem}
 #chips{display:flex;flex-wrap:wrap;gap:.45rem;margin:0 0 .45rem}
 #chips:empty{display:none}
@@ -1000,6 +1016,8 @@ body.code #q::placeholder{color:var(--accent2)}
     <div id="chips" aria-label="Attachments"></div>
     <form id="f" class="box">
       <div id="slash" role="listbox" aria-label="Commands" hidden></div>
+      <div id="modes" role="dialog" aria-label="Modes" hidden></div>
+      <button type="button" id="modesBtn" aria-label="Modes" aria-expanded="false" title="Modes: pick what ORACLE should do"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M4 4h6v6H4zM14 4h6v6h-6zM4 14h6v6H4zM14 14h6v6h-6z"/></svg></button>
       <button type="button" id="gattach" hidden aria-label="Attach from Gmail or Google Drive" title="Attach from Gmail or Google Drive"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-search"></use></svg></button>
       <button type="button" id="attach" aria-label="Attach photos, videos or files" title="Attach photos, videos or files (or drop / paste them)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-attach"></use></svg></button>
       <input type="file" id="file" multiple hidden>
@@ -1288,10 +1306,43 @@ function renderSlash(){const m=q.value.match(/^\/([\w-]*)$/);if(!m){slashClose()
   html+=`<button type="button" class="cmd" role="option" id="sl${i}" aria-selected="${i===slashSel}" data-i="${i}"><span class="ic" aria-hidden="true">${c[2]}</span><b>/${c[1]}</b><span class="d">${esc(c[3])}</span></button>`});
  box.innerHTML=html;q.setAttribute('aria-activedescendant','sl'+slashSel);
  const cur=box.querySelector('[aria-selected=true]');if(cur)cur.scrollIntoView({block:'nearest'})}
-function pickSlash(i){const c=slashList[i];if(!c)return;slashClose();
+function pickSlash(i){const c=slashList[i];if(!c)return;slashClose();useCmd(c)}
+function useCmd(c){
  if(c[4]==='action'){q.value='';grow();setGo();runAction(c[1]);return}
  q.value='/'+c[1]+' ';q.placeholder=c[5]?'e.g. '+c[5]:'type your question';grow();setGo();q.focus();q.setSelectionRange(q.value.length,q.value.length);
  $('#hint').textContent='⟡ /'+c[1]+': '+c[3]}
+/* Modes panel: the same commands as buttons, grouped by what you want to do */
+const MODE_GROUPS=[
+ ['Quick','How to answer this one message',[['instant','Instant','Fast, short answer'],['think','Think','Careful answer'],['allin','All in','Biggest model, slowest'],['search','Search the web','Answer from the web'],['noweb','No web','Answer from what it knows']]],
+ ['Do & find','Let ORACLE go and get it',[['agent','Agent','Does a task in a browser for you'],['research','Deep research','Many searches, cited report'],['browse','Browse a site','Find something on a website'],['library','My library','Your files and past chats']]],
+ ['Pictures','',[['image','Paint','A picture from words'],['studio','Image studio','Model, size, steps, upscale'],['edit','Edit a photo','Change part of a picture'],['clone','Clone subject','Same subject, new scene'],['prompt','Photo → prompt','Prompt that recreates a photo'],['thumbnail','Thumbnail','YouTube thumbnail with text'],['poster','Poster','Poster with text'],['cover','Cover art','Album / podcast cover']]],
+ ['Video & music','',[['video','Video','A clip from words'],['animate','Animate a photo','Bring a picture to life'],['slideshow','Slideshow','Painted shots in a row'],['videostudio','Video studio','Length, fps, size, seed'],['song','Song','With vocals and lyrics'],['music','Instrumental','Music without vocals'],['musicstudio','Music studio','Lyrics, style, mix, master']]],
+ ['Write & build','',[['write','Creative writing','Story, poem, script, speech'],['code','Code','Write and test code'],['design','Web page / UI','HTML design or graphic'],['game','Game','HTML5 game or 3D project']]],
+ ['Reasoning','For hard questions',[['oracle','ORACLE (all methods)','Every method, cross-checked']],
+  [['Check and verify',[['cove','Verify claims','Check each fact'],['sc','Majority vote','Several answers, pick the agreed one'],['debate','Debate','Argue both sides, judge decides'],['refine','Draft & revise','Critique and improve'],['socratic','Socratic','Probe the assumptions']]],
+   ['Break it down',[['tot','Tree of thoughts','Branch and keep the best'],['got','Graph of thoughts','Merge separate solutions'],['l2m','Easiest first','Solve sub-problems in order'],['sot','Outline first','Skeleton, then expand'],['analogy','By analogy','Recall similar problems'],['selfask','Self-ask','Follow-up questions + search']]],
+   ['Tools, logic & math',[['react','Reason + act','Web, calculator, code'],['pal','Solve with code','Write and run a program'],['exact','Exact math','Symbolic math, logic, units'],['deductive','Deduction','Premises to conclusion'],['abductive','Best explanation','What explains the evidence']]]]],
+ ['Conversation','',[['new','New chat','Start fresh'],['attach','Attach','Photos, videos or files'],['settings','Settings','Open settings'],['help','All commands','What each one does']]]];
+const cmdOf=n=>COMMANDS.find(c=>c[1]===n);
+function tileHTML([n,label,desc]){const c=cmdOf(n);if(!c)return'';
+ return `<button type="button" class="tile" data-c="${n}" title="/${n}: ${esc(c[3])}"><span class="ic" aria-hidden="true">${c[2]}</span><b>${esc(label)}</b><small>${esc(desc)}</small></button>`}
+function renderModes(f){f=(f||'').toLowerCase().trim();const m=$('#modes');
+ const hit=t=>!f||[t[0],t[1],t[2],(cmdOf(t[0])||[])[3]||''].join(' ').toLowerCase().includes(f);
+ let html=`<div class="mtop"><input id="modesq" type="search" placeholder="Find a mode…" aria-label="Find a mode" value="${esc(f)}"><button type="button" id="modesx" aria-label="Close">✕</button></div>`,any=false;
+ for(const [g,note,tiles,subs] of MODE_GROUPS){let body='';const t=tiles.filter(hit);if(t.length)body+=`<div class="tiles">${t.map(tileHTML).join('')}</div>`;
+  for(const [sn,st] of subs||[]){const k=st.filter(hit);if(k.length)body+=`<div class="sub">${esc(sn)}</div><div class="tiles">${k.map(tileHTML).join('')}</div>`}
+  if(body){any=true;html+=`<div class="grp">${esc(g)}${note&&!f?` <span style="text-transform:none;letter-spacing:0;font-weight:400">· ${esc(note)}</span>`:''}</div>`+body}}
+ if(!any)html+=`<div class="empty">No mode matches “${esc(f)}”.</div>`;
+ m.innerHTML=html;const i=$('#modesq');i.oninput=()=>{const v=i.value;renderModes(v);const j=$('#modesq');j.focus();j.setSelectionRange(v.length,v.length)};
+ $('#modesx').onclick=()=>modesClose(true)}
+function modesOpen(){slashClose();renderModes('');$('#modes').hidden=false;$('#modesBtn').setAttribute('aria-expanded','true');
+ if(matchMedia('(pointer:fine)').matches)$('#modesq').focus()}
+function modesClose(focus){$('#modes').hidden=true;$('#modesBtn').setAttribute('aria-expanded','false');if(focus)q.focus()}
+$('#modesBtn').onclick=()=>$('#modes').hidden?modesOpen():modesClose(true);
+$('#modes').addEventListener('click',e=>{const b=e.target.closest('.tile');if(!b)return;const c=cmdOf(b.dataset.c);modesClose(false);if(c)useCmd(c)});
+$('#modes').addEventListener('keydown',e=>{if(e.key==='Escape'){e.preventDefault();e.stopPropagation();modesClose(true)}
+ if(e.key==='Enter'&&e.target.id==='modesq'){e.preventDefault();const b=$('#modes .tile');if(b)b.click()}});
+document.addEventListener('mousedown',e=>{if(!$('#modes').hidden&&!e.target.closest('#modes,#modesBtn'))modesClose(false)});
 function runAction(name,rest){if(name==='new')$('#newTop').click();else if(name==='attach')$('#attach').click();
  else if(name==='settings')$('#openSettings').click();else if(name==='help')slashHelp();else if(name==='musicstudio')openMStudio(rest);else if(name==='videostudio')openNewVStudio(rest)}
 function slashHelp(){const by={};COMMANDS.filter(c=>c[6]!=='hidden').forEach(c=>(by[c[0]]=by[c[0]]||[]).push(c));
