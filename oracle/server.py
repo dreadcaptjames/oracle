@@ -1627,8 +1627,14 @@ def make_handler(oracle, remote=False, lock=None):
                 if not oracle.llm.available():
                     raise RuntimeError("no language model is available")
                 emit("status", f"working with {model}")
-                res = agent.run(task, oracle.llm, model, emit, history,
-                                {"instant": "instant", "deep": "deep"}.get(effort, "think"))
+                lvl = {"instant": "instant", "deep": "deep"}.get(effort, "think")
+                if body.get("mode") == "desktop":
+                    from . import desktop
+                    from .solvers.vision import VisionSolver
+                    vm = VisionSolver(oracle.llm, oracle.auto_setup).model(lambda m: emit("status", m))
+                    res = desktop.run(task, oracle.llm, vm, emit, history, lvl)
+                else:
+                    res = agent.run(task, oracle.llm, model, emit, history, lvl)
                 body_md = res["summary"]
                 if res["files"]:
                     body_md += "\n\n**Saved:** " + ", ".join(

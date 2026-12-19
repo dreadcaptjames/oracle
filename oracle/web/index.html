@@ -1262,6 +1262,7 @@ $('#f').onsubmit=e=>{e.preventDefault();busy?stop():ask()};
 
 /* =========================================================== slash commands */
 const COMMANDS=[
+['Do','computer',uiIcon('play'),'Use my computer: ORACLE sees the screen and moves the mouse and keyboard to do a task in your apps, e.g. edit a video in Resolve (asks before deleting, sending or spending; Stop or mouse-to-corner stops it)','force','open the video on my desktop called vlog.mp4, cut it to a 60 second Short and export it'],
 ['Do','agent',uiIcon('search'),'Agent: ORACLE does a task for you, browsing the web, clicking, reading, running code and saving files (asks before buying, sending or signing in)','force','find three well-reviewed ramen places near Union Square open after 10pm and compare them'],
 ['Create','write',uiIcon('edit'),'Creative writing: story, poem, script, speech… (brief, draft, critique, revise)','force','a short story about a lighthouse keeper who finds a letter'],
 ['Create','image',uiIcon('image'),'Paint a picture','force','a lighthouse at dusk, oil painting'],
@@ -1337,7 +1338,7 @@ function useCmd(c){
 /* Modes panel: the same commands as buttons, grouped by what you want to do */
 const MODE_GROUPS=[
  ['Quick','How to answer this one message',[['instant','Instant','Fast, short answer'],['think','Think','Careful answer'],['allin','All in','Biggest model, slowest'],['search','Search the web','Answer from the web'],['noweb','No web','Answer from what it knows']]],
- ['Do & find','Let ORACLE go and get it',[['agent','Agent','Does a task in a browser for you'],['research','Deep research','Many searches, cited report'],['browse','Browse a site','Find something on a website'],['library','My library','Your files and past chats']]],
+ ['Do & find','Let ORACLE go and get it',[['agent','Agent','Does a task in a browser for you'],['computer','Use my computer','Controls your apps (mouse, keyboard)'],['research','Deep research','Many searches, cited report'],['browse','Browse a site','Find something on a website'],['library','My library','Your files and past chats']]],
  ['Pictures','',[['image','Paint','A picture from words'],['studio','Image studio','Model, size, steps, upscale'],['edit','Edit a photo','Change part of a picture'],['clone','Clone subject','Same subject, new scene'],['prompt','Photo → prompt','Prompt that recreates a photo'],['thumbnail','Thumbnail','YouTube thumbnail with text'],['poster','Poster','Poster with text'],['cover','Cover art','Album / podcast cover']]],
  ['Video & music','',[['video','Video','A clip from words'],['animate','Animate a photo','Bring a picture to life'],['cut','Edit a video','Cut to the best parts, export'],['slideshow','Slideshow','Painted shots in a row'],['videostudio','Video studio','Length, fps, size, seed'],['song','Song','With vocals and lyrics'],['music','Instrumental','Music without vocals'],['musicstudio','Music studio','Lyrics, style, mix, master']]],
  ['Write & build','',[['write','Creative writing','Story, poem, script, speech'],['code','Code','Write and test code'],['design','Web page / UI','HTML design or graphic'],['game','Game','HTML5 game or 3D project']]],
@@ -2790,6 +2791,7 @@ async function ask(text,opts){opts=opts||{};
   if(ref){if(text==null){atts=[];renderChips()}q.value='';grow();setGo();return openEditor(ref,src,sl.rest)}}
  if(busy||uploading()||(!question&&!sending.length))return;
  if(sl&&sl.cmd==='agent'&&sl.rest){q.value='';grow();setGo();return agentTask(sl.rest,opts)}
+ if(sl&&sl.cmd==='computer'&&sl.rest){q.value='';grow();setGo();return agentTask(sl.rest,Object.assign({},opts,{mode:'desktop'}))}
  if(document.body.classList.contains('code')&&!force&&question){q.value='';grow();
   if(CP.ws)return codeTask(question,opts);
   return (async()=>{try{const w=await jpost('/api/code/new',{task:question});CP.ws=w.id;localStorage.setItem('oracle.code.ws',CP.ws);
@@ -2961,11 +2963,11 @@ $('#liveurl').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('#livego').
 $('#liveback').onclick=()=>liveIn({kind:'back'});
 async function agentTask(task,opts){
  setBusy(true);document.body.classList.add('asked','thinking');
- const label='/agent '+task;const d=newCard(label,[]);curCard=d;if(conv.turns.length)d.classList.add('followup');feed.append(d);toBottom(true);
+ const desk=opts.mode==='desktop',label=(desk?'/computer ':'/agent ')+task;const d=newCard(label,[]);curCard=d;if(conv.turns.length)d.classList.add('followup');feed.append(d);toBottom(true);
  const st=d.querySelector('.answer-text');st.textContent='starting the agent…';
  const ul=document.createElement('ul');ul.className='cp-steps';st.after(ul);
- const lv=document.createElement('div');lv.className='cp-live';lv.innerHTML='<button class="btn" type="button">Watch live / take over</button>';lv.querySelector('button').onclick=liveOpen;ul.before(lv);
- const icon={search:'search',open:'file',click:'play',type:'edit',scroll:'file',read:'file',back:'file',screenshot:'image',python:'play',write_file:'edit',ask:'search'};let final=null,last=null;
+ const lv=document.createElement('div');lv.className='cp-live';lv.innerHTML='<button class="btn" type="button">Watch live / take over</button>'+(desk?'<span class="hint"> To stop at once: Stop, or throw the mouse into a screen corner.</span>':'');lv.querySelector('button').onclick=liveOpen;ul.before(lv);
+ const icon={search:'search',open:'file',click:'play',type:'edit',scroll:'file',read:'file',back:'file',screenshot:'image',python:'play',write_file:'edit',ask:'search',key:'edit',drag:'play',open_app:'file',wait:'file',cut_video:'video'};let final=null,last=null;
  const onEv=(ev,data)=>{
   if(ev==='status')st.textContent=quip(data);
   else if(ev==='step'){const li=document.createElement('li');li.innerHTML=`<span class="ic">${Object.prototype.hasOwnProperty.call(icon,data.kind)?uiIcon(icon[data.kind]):'•'}</span><b>${esc(data.title)}</b>`;
@@ -2994,7 +2996,7 @@ async function agentTask(task,opts){
   else if(ev==='answer')final=data;
   else if(ev==='stopped')final=stoppedCard(label,'',[]);
   else if(ev==='error')final={question:label,answer:'That did not work: '+data,kind:'unknown',confidence:0,solver:'error',reasoning:[]}};
- try{await sseRun('/api/agent/run',{task,effort:opts.effort||S.effort,history:conv.turns.map(slim).slice(-4)},onEv,ctrl.signal)}
+ try{await sseRun('/api/agent/run',{task,mode:desk?'desktop':'web',effort:opts.effort||S.effort,history:conv.turns.map(slim).slice(-4)},onEv,ctrl.signal)}
  catch(e){if(e.name==='AbortError')final=stoppedCard(label,'',[]);else final={question:label,answer:'That did not work: '+e.message,kind:'unknown',confidence:0,solver:'error',reasoning:[]}}
  const steps=ul.outerHTML;
  if(final){final.reasoning=(final.reasoning||[]);fill(d,final);const s2=document.createElement('div');s2.innerHTML=steps;const md=d.querySelector('.md,.answer-text');if(md)md.before(s2.firstChild);

@@ -286,7 +286,7 @@ _live = None  # the running agent's browser, for the live view
 def live_frame() -> dict:
     b = _live
     if not b or b.p is None or b.p.poll() is not None:
-        return {"ok": False, "error": "The agent's browser isn't open right now."}
+        return {"ok": False, "error": "The agent isn't running right now."}
     if not b.lock.acquire(timeout=0.25):  # the agent is mid-step: show the last picture
         return dict(b.frame or {"ok": False, "error": "busy"}, busy=True)
     try:
@@ -301,7 +301,7 @@ def live_frame() -> dict:
 def live_input(d: dict) -> dict:
     b = _live
     if not b or b.p is None or b.p.poll() is not None:
-        return {"ok": False, "error": "The agent's browser isn't open right now."}
+        return {"ok": False, "error": "The agent isn't running right now."}
     kind = str(d.get("kind", ""))
     if kind not in ("tap", "text", "key", "scroll", "go", "back"):
         return {"ok": False, "error": "unknown input"}
