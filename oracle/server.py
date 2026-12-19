@@ -1,5 +1,6 @@
 """Local browser interface. Standard library only; binds to 127.0.0.1."""
 import argparse
+from pathlib import Path
 import os
 import json
 import re
@@ -409,6 +410,32 @@ def make_handler(oracle, remote=False, lock=None):
                 except att.AttachmentError as e:
                     return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
                 return self._send(200, json.dumps(info).encode(), "application/json")
+            if self.path == "/api/upload-path":
+                # Files dropped from the desktop on Linux (WebKitGTK) arrive as file:// paths, not bytes.
+                # Only ORACLE's own window on this machine may ask for a local file to be copied in.
+                from . import attachments as att
+                from urllib.parse import urlparse, unquote
+                if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1") or not self._same_origin():
+                    return self._send(403, b'{"error":"refused"}', "application/json")
+                try:
+                    n = int(self.headers.get("Content-Length", 0))
+                    uris = json.loads(self.rfile.read(min(n, 1_000_000)) or b"{}").get("uris") or []
+                except Exception:
+                    return self._send(400, b'{"error":"bad request"}', "application/json")
+                out = []
+                for u in uris[:20]:
+                    try:
+                        u = str(u).strip()
+                        fp = Path(unquote(urlparse(u).path)) if u.startswith("file:") else Path(u)
+                        if not fp.is_file():
+                            out.append({"error": f"{fp.name or u} is not a file"}); continue
+                        with open(fp, "rb") as fh:
+                            out.append(att.save(fp.name, fh, fp.stat().st_size))
+                    except att.AttachmentError as e:
+                        out.append({"error": str(e)})
+                    except Exception as e:
+                        out.append({"error": f"could not read the file: {e}"})
+                return self._send(200, json.dumps({"files": out}).encode(), "application/json")
             if self.path == "/api/setup":
                 start_setup(oracle)
                 return self._send(202, b"{}", "application/json")

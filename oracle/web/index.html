@@ -2774,7 +2774,14 @@ $('#file').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
 q.addEventListener('paste',e=>{const fs=[...(e.clipboardData&&e.clipboardData.files||[])];
  if(fs.length){e.preventDefault();addFiles(fs.map((f,i)=>f.name&&f.name!=='image.png'?f:new File([f],`pasted-${Date.now()}-${i}.png`,{type:f.type})))}});
 let dragDepth=0;
-const MT='application/x-oracle-media',isDrag=e=>{const t=[...e.dataTransfer.types];return t.includes('Files')||t.includes(MT)};
+const MT='application/x-oracle-media',isDrag=e=>{const t=[...(e.dataTransfer?e.dataTransfer.types:[])];return t.includes('Files')||t.includes(MT)||t.includes('text/uri-list')&&!t.includes('text/html')};
+/* a text-only drop into a text field is the one drop the page may handle itself; anything else must never navigate the app away */
+const textDrop=e=>{const t=[...(e.dataTransfer?e.dataTransfer.types:[])];return !isDrag(e)&&e.target.closest&&e.target.closest('textarea,input,[contenteditable]')&&!t.includes('Files')};
+const fileUris=d=>(d.getData('text/uri-list')||'').split(/\r?\n/).map(x=>x.trim()).filter(x=>/^file:\/\//i.test(x));
+async function addPaths(uris){try{const r=await fetch('/api/upload-path',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({uris})});
+ const o=await r.json();if(!r.ok)throw new Error(o.error||'refused');
+ for(const f of o.files||[]){if(f.error){toast(f.error);continue}atts.push(Object.assign({state:'ready',supported:true,preview:f.kind==='image'?`/api/upload/${f.id}/thumb`:null},f))}
+ renderChips();q.focus()}catch(e){toast("Couldn't attach the dropped file")}}
 /* generated pictures and videos can be dragged into the box to use them in the next prompt */
 new MutationObserver(()=>feed.querySelectorAll('video:not([draggable])').forEach(v=>v.draggable=true)).observe(feed,{childList:true,subtree:true});
 feed.addEventListener('dragstart',e=>{const m=e.target.closest&&e.target.closest('img,video');if(!m)return;
@@ -2786,10 +2793,11 @@ async function dropMedia(d){try{const r=await fetch(d.src);if(!r.ok)throw new Er
  addFiles([new File([b],nm+'.'+ext,{type:b.type||(d.kind==='video'?'video/mp4':'image/png')})])}catch(e){toast("Couldn't attach that "+d.kind)}}
 addEventListener('dragenter',e=>{if(isDrag(e)){dragDepth++;$('#drop').classList.add('on')}});
 addEventListener('dragleave',()=>{if(--dragDepth<=0){dragDepth=0;$('#drop').classList.remove('on')}});
-addEventListener('dragover',e=>{if(isDrag(e)){e.preventDefault();e.dataTransfer.dropEffect='copy'}});
-addEventListener('drop',e=>{const m=e.dataTransfer.getData(MT);dragDepth=0;$('#drop').classList.remove('on');
- if(m){e.preventDefault();try{dropMedia(JSON.parse(m))}catch(_){}return}
- if(!e.dataTransfer.files.length)return;e.preventDefault();addFiles([...e.dataTransfer.files])});
+addEventListener('dragover',e=>{if(textDrop(e))return;e.preventDefault();if(e.dataTransfer)e.dataTransfer.dropEffect=isDrag(e)?'copy':'none'});
+addEventListener('drop',e=>{dragDepth=0;$('#drop').classList.remove('on');if(textDrop(e))return;e.preventDefault();const d=e.dataTransfer;if(!d)return;
+ const m=d.getData(MT);if(m){try{dropMedia(JSON.parse(m))}catch(_){}return}
+ if(d.files&&d.files.length){addFiles([...d.files]);return}
+ const u=fileUris(d);if(u.length)addPaths(u)});
 addEventListener('dragend',()=>{dragDepth=0;$('#drop').classList.remove('on')});
 
 async function ask(text,opts){opts=opts||{};

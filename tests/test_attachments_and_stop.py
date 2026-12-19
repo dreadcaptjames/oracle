@@ -5,6 +5,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.parse
 import urllib.request
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -230,5 +231,25 @@ def test_upload_endpoint(tmp_path, monkeypatch):
         assert urllib.request.urlopen(base + info["url"]).read() == b"col\n1\n"
         cancel = json.loads(urllib.request.urlopen(urllib.request.Request(base + "/api/cancel", b"{}")).read())
         assert cancel == {"stopped": 0}
+    finally:
+        srv.shutdown()
+
+
+def test_dropped_desktop_paths_are_copied_in(tmp_path, monkeypatch):
+    monkeypatch.setattr(att.setup, "data_dir", lambda: tmp_path)
+    src = tmp_path / "my notes.txt"
+    src.write_bytes(b"hello")
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), make_handler(Oracle(use_llm=False)))
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    base = f"http://127.0.0.1:{srv.server_port}"
+    try:
+        body = json.dumps({"uris": ["file://" + str(src).replace(" ", "%20"), "file:///nope/x.txt"]}).encode()
+        req = urllib.request.Request(base + "/api/upload-path", body, {"Content-Type": "application/json"})
+        out = json.loads(urllib.request.urlopen(req).read())["files"]
+        assert out[0]["name"] == "my_notes.txt" or out[0]["name"] == "my notes.txt"
+        assert urllib.request.urlopen(base + urllib.parse.quote(out[0]["url"])).read() == b"hello" and "error" in out[1]
+        bad = urllib.request.Request(base + "/api/upload-path", body, {"Content-Type": "text/plain"})
+        with pytest.raises(urllib.error.HTTPError):
+            urllib.request.urlopen(bad)
     finally:
         srv.shutdown()
