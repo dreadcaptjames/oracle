@@ -243,7 +243,7 @@ def test_dropped_desktop_paths_are_copied_in(tmp_path, monkeypatch):
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     base = f"http://127.0.0.1:{srv.server_port}"
     try:
-        body = json.dumps({"uris": ["file://" + str(src).replace(" ", "%20"), "file:///nope/x.txt"]}).encode()
+        body = json.dumps({"uris": [src.as_uri(), "file:///nope/x.txt"]}).encode()
         req = urllib.request.Request(base + "/api/upload-path", body, {"Content-Type": "application/json"})
         out = json.loads(urllib.request.urlopen(req).read())["files"]
         assert out[0]["name"] == "my_notes.txt" or out[0]["name"] == "my notes.txt"

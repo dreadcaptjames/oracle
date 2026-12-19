@@ -414,7 +414,8 @@ def make_handler(oracle, remote=False, lock=None):
                 # Files dropped from the desktop on Linux (WebKitGTK) arrive as file:// paths, not bytes.
                 # Only ORACLE's own window on this machine may ask for a local file to be copied in.
                 from . import attachments as att
-                from urllib.parse import urlparse, unquote
+                from urllib.parse import urlparse
+                from urllib.request import url2pathname
                 if self.client_address[0] not in ("127.0.0.1", "::1", "::ffff:127.0.0.1") or not self._same_origin():
                     return self._send(403, b'{"error":"refused"}', "application/json")
                 try:
@@ -426,7 +427,7 @@ def make_handler(oracle, remote=False, lock=None):
                 for u in uris[:20]:
                     try:
                         u = str(u).strip()
-                        fp = Path(unquote(urlparse(u).path)) if u.startswith("file:") else Path(u)
+                        fp = Path(url2pathname(urlparse(u).path)) if u.startswith("file:") else Path(u)
                         if not fp.is_file():
                             out.append({"error": f"{fp.name or u} is not a file"}); continue
                         with open(fp, "rb") as fh:
