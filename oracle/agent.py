@@ -23,7 +23,9 @@ Reply with exactly ONE JSON object per turn, no other text:
 {"thought": "why this step", "tool": "<name>", ...fields}
 
 Tools:
-- search {"query"}: web search; returns titles, links and snippets.
+- search {"query"}: searches Google in the browser window (Bing if Google blocks it), from the user's location, so
+  local places work ("Joe's Pizza Hoboken menu"). Returns results with links; then open the best one. If the first
+  search misses, try again with different words (add the town, "official site", "menu", etc.).
 - open {"url"}: open a page in the browser window; returns its title, text and numbered links/buttons/fields.
 - click {"ref"} or {"text"}: click an element by its [number] from the last page view, or by its visible text.
 - type {"ref", "text", "enter": true|false}: type into a field.
@@ -112,6 +114,51 @@ def view(page, full=False):
     try: refs = page.evaluate(MARK)
     except Exception: refs = ''
     return {'ok': True, 'url': page.url, 'title': page.title(), 'text': text[:12000 if full else 7000], 'refs': refs}
+import base64, urllib.parse
+def real(url):  # Bing wraps results in bing.com/ck/a?...&u=a1<base64url>
+    if 'bing.com/ck/' in url:
+        u = urllib.parse.parse_qs(urllib.parse.urlsplit(url).query).get('u', [''])[0]
+        if u.startswith('a1'):
+            try: return base64.urlsafe_b64decode(u[2:] + '=' * (-len(u[2:]) % 4)).decode()
+            except Exception: pass
+    return url
+RESULTS = """(sel) => { const out = [], seen = new Set();
+ for (const a of document.querySelectorAll(sel)) {
+  const h = a.closest('a') || a.querySelector('a') || a; const href = h.href || '';
+  if (!href.startsWith('http') || /google\\.|bing\\.com\\/(search|aclick)|microsoft\\.com\\/en-us\\/bing/.test(href) || seen.has(href)) continue;
+  seen.add(href); const box = a.closest('div.g, li.b_algo, div[data-hveid], div.MjjYud') || a.parentElement;
+  let snip = (box ? box.innerText : '').replace(/\\s+/g, ' ').slice(0, 300);
+  out.push({title: (a.innerText || a.textContent || h.textContent || (box && box.querySelector('h2,h3') || {}).textContent || '').trim().slice(0, 150), url: href, snippet: snip}); if (out.length >= 10) break; }
+ return out; }"""
+def search(page, q):
+    qq = urllib.parse.quote_plus(q)
+    for name, url, sel in (('Google', 'https://www.google.com/search?hl=en&q=' + qq, 'a h3'),
+                           ('Bing', 'https://www.bing.com/search?q=' + qq, 'li.b_algo h2 a')):
+        try:
+            for attempt in (1, 2):  # a failed engine can leave an error page that interrupts the next load
+                try:
+                    page.goto(url, wait_until='domcontentloaded', timeout=30000); break
+                except Exception:
+                    if attempt == 2: raise
+                    page.wait_for_timeout(1000)
+            page.wait_for_timeout(900)
+            if '/sorry/' in page.url or 'captcha' in page.content()[:20000].lower():
+                continue
+            for b in ('Accept all', 'Reject all', 'Accept'):  # cookie consent pages
+                try:
+                    page.get_by_role('button', name=b).first.click(timeout=1200); page.wait_for_timeout(800); break
+                except Exception: pass
+            res = page.evaluate(RESULTS, sel)
+            for x in res: x['url'] = real(x['url'])
+            res = [x for x in res if 'bing.com/' not in x['url']]
+            if res:
+                local = ''
+                try: local = page.inner_text('body')[:2500]  # map pack / business panel: names, hours, phone
+                except Exception: pass
+                return {'ok': True, 'engine': name, 'results': res, 'page': local}
+        except Exception:
+            continue
+    return {'ok': False, 'error': 'no results from Google or Bing'}
 with sync_playwright() as p:
     try: b = p.chromium.launch(headless=False)
     except Exception: b = p.chromium.launch()
@@ -147,6 +194,8 @@ with sync_playwright() as p:
                 page.go_back(timeout=20000); r = view(page)
             elif op == 'read':
                 r = view(page, True)
+            elif op == 'search':
+                r = search(page, c['query'])
             elif op == 'shot':
                 page.screenshot(path=c['path']); r = {'ok': True, 'path': c['path']}
             else:
@@ -297,7 +346,20 @@ def run(task: str, llm, model: str, emit, history: list | None = None, effort: s
 
 def _do(tool, a, browser, web, sandbox, emit, files) -> str:
     if tool == "search":
-        res, provider = web.search(str(a["query"]), 8)
+        q = str(a["query"])
+        try:
+            r = browser.do("search", query=q)
+        except jobs.Cancelled:
+            raise
+        except Exception as e:
+            r = {"ok": False, "error": str(e)}
+        if r.get("ok"):
+            res = r["results"]
+            return (f"{r['engine']} results (searched in the browser window, from the user's location):\n" +
+                    "\n".join(f"{i + 1}. {x.get('title', '')}\n   {x.get('url', '')}\n   {x.get('snippet', '')[:250]}"
+                               for i, x in enumerate(res)) +
+                    f"\n\nTop of the results page (maps, business info):\n{r.get('page', '')}")
+        res, provider = web.search(q, 8)
         return "\n".join(f"{i + 1}. {r.get('title', '')}\n   {r.get('url', '')}\n   {r.get('snippet', '')}"
                          for i, r in enumerate(res)) or "no results"
     if tool == "open":
