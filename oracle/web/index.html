@@ -2774,10 +2774,23 @@ $('#file').onchange=e=>{addFiles([...e.target.files]);e.target.value=''};
 q.addEventListener('paste',e=>{const fs=[...(e.clipboardData&&e.clipboardData.files||[])];
  if(fs.length){e.preventDefault();addFiles(fs.map((f,i)=>f.name&&f.name!=='image.png'?f:new File([f],`pasted-${Date.now()}-${i}.png`,{type:f.type})))}});
 let dragDepth=0;
-addEventListener('dragenter',e=>{if([...e.dataTransfer.types].includes('Files')){dragDepth++;$('#drop').classList.add('on')}});
+const MT='application/x-oracle-media',isDrag=e=>{const t=[...e.dataTransfer.types];return t.includes('Files')||t.includes(MT)};
+/* generated pictures and videos can be dragged into the box to use them in the next prompt */
+new MutationObserver(()=>feed.querySelectorAll('video:not([draggable])').forEach(v=>v.draggable=true)).observe(feed,{childList:true,subtree:true});
+feed.addEventListener('dragstart',e=>{const m=e.target.closest&&e.target.closest('img,video');if(!m)return;
+ const src=m.currentSrc||m.src;if(!src||!(/^(blob|data):/.test(src)||new URL(src,location.href).origin===location.origin))return;
+ e.dataTransfer.setData(MT,JSON.stringify({src,kind:m.tagName==='VIDEO'?'video':'image'}));e.dataTransfer.effectAllowed='copy'});
+async function dropMedia(d){try{const r=await fetch(d.src);if(!r.ok)throw new Error();const b=await r.blob();
+ const ext=(b.type.split('/')[1]||(d.kind==='video'?'mp4':'png')).replace('jpeg','jpg').replace(/[^a-z0-9]/g,'');
+ const nm=(decodeURIComponent(new URL(d.src,location.href).pathname.split('/').pop()||'')).replace(/\.[^.]*$/,'')||d.kind;
+ addFiles([new File([b],nm+'.'+ext,{type:b.type||(d.kind==='video'?'video/mp4':'image/png')})])}catch(e){toast("Couldn't attach that "+d.kind)}}
+addEventListener('dragenter',e=>{if(isDrag(e)){dragDepth++;$('#drop').classList.add('on')}});
 addEventListener('dragleave',()=>{if(--dragDepth<=0){dragDepth=0;$('#drop').classList.remove('on')}});
-addEventListener('dragover',e=>{if([...e.dataTransfer.types].includes('Files'))e.preventDefault()});
-addEventListener('drop',e=>{if(!e.dataTransfer.files.length)return;e.preventDefault();dragDepth=0;$('#drop').classList.remove('on');addFiles([...e.dataTransfer.files])});
+addEventListener('dragover',e=>{if(isDrag(e)){e.preventDefault();e.dataTransfer.dropEffect='copy'}});
+addEventListener('drop',e=>{const m=e.dataTransfer.getData(MT);dragDepth=0;$('#drop').classList.remove('on');
+ if(m){e.preventDefault();try{dropMedia(JSON.parse(m))}catch(_){}return}
+ if(!e.dataTransfer.files.length)return;e.preventDefault();addFiles([...e.dataTransfer.files])});
+addEventListener('dragend',()=>{dragDepth=0;$('#drop').classList.remove('on')});
 
 async function ask(text,opts){opts=opts||{};
  let question=(text??q.value).trim();const sending=text==null?readyAtts():(opts.atts||[]);
