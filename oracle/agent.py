@@ -51,8 +51,9 @@ Rules:
 - The ONLY steps that need the user's OK are ones that spend money: buying, paying, checkout, placing an order,
   adding a paid subscription, donating, transferring money. Add "confirm": "what will be bought, for how much"
   to that action and the user is asked first.
-- Never type passwords, card numbers or other secrets. If a site needs a login, ask the user to log in in the
-  browser window themselves (use ask), then continue.
+- Never type passwords, card numbers or other secrets. If a site needs a login, a code, or anything only the user
+  can do, use ask: "Please log in in the live view, then press Answer." The user sees and controls your browser
+  window live (on the computer or their phone); when they answer, use read to see where things stand, then continue.
 - If a page asks "are you human" or shows a robot check, use human {} and keep going with the same task; don't
   give up or switch to another site because of it. If a picture puzzle appears after the tick, use ask to have
   the user solve it in the browser window, then continue.
@@ -244,6 +245,30 @@ with sync_playwright() as p:
                 r = view(page, True)
             elif op == 'search':
                 r = search(page, c['query'])
+            elif op == 'frame':  # live view: a small picture of the window
+                img = page.screenshot(type='jpeg', quality=int(c.get('q', 55)))
+                vs = page.viewport_size or {'width': 1280, 'height': 860}
+                r = {'ok': True, 'img': base64.b64encode(img).decode(), 'w': vs['width'], 'h': vs['height'],
+                     'url': page.url, 'title': page.title()}
+            elif op == 'input':  # live view: the user taps, types and scrolls in the window
+                k = c.get('kind')
+                if k == 'tap':
+                    page.mouse.click(float(c['x']), float(c['y']))
+                elif k == 'text':
+                    page.keyboard.type(str(c.get('text', '')), delay=15)
+                elif k == 'key':
+                    page.keyboard.press(str(c.get('key', 'Enter')))
+                elif k == 'scroll':
+                    page.mouse.move(float(c.get('x', 640)), float(c.get('y', 430)))
+                    page.mouse.wheel(0, float(c.get('dy', 600)))
+                elif k == 'go':
+                    u = str(c.get('url', '')).strip()
+                    page.goto(u if re.match(r'https?://', u) else 'https://' + u, wait_until='domcontentloaded', timeout=45000)
+                elif k == 'back':
+                    page.go_back(timeout=20000)
+                page.wait_for_timeout(350)
+                if len(ctx.pages) > 1: page = ctx.pages[-1]
+                r = {'ok': True}
             elif op == 'shot':
                 page.screenshot(path=c['path']); r = {'ok': True, 'path': c['path']}
             else:
@@ -255,12 +280,46 @@ with sync_playwright() as p:
 '''
 
 
+_live = None  # the running agent's browser, for the live view
+
+
+def live_frame() -> dict:
+    b = _live
+    if not b or b.p is None or b.p.poll() is not None:
+        return {"ok": False, "error": "The agent's browser isn't open right now."}
+    if not b.lock.acquire(timeout=0.25):  # the agent is mid-step: show the last picture
+        return dict(b.frame or {"ok": False, "error": "busy"}, busy=True)
+    try:
+        r = b._do("frame")
+    finally:
+        b.lock.release()
+    if r.get("ok"):
+        b.frame = r
+    return dict(r, busy=False)
+
+
+def live_input(d: dict) -> dict:
+    b = _live
+    if not b or b.p is None or b.p.poll() is not None:
+        return {"ok": False, "error": "The agent's browser isn't open right now."}
+    kind = str(d.get("kind", ""))
+    if kind not in ("tap", "text", "key", "scroll", "go", "back"):
+        return {"ok": False, "error": "unknown input"}
+    keep = {k: d[k] for k in ("x", "y", "text", "key", "dy", "url") if k in d}
+    if kind == "key" and not re.fullmatch(r"[A-Za-z0-9+]{1,24}", str(keep.get("key", ""))):
+        return {"ok": False, "error": "bad key"}
+    with b.lock:  # what the user types here is never shown to the agent
+        return b._do("input", kind=kind, **keep)
+
+
 class Browser:
     """One browser window the agent drives; started on first use."""
 
     def __init__(self, progress=None):
         self.progress = progress
         self.p = None
+        self.lock = threading.Lock()  # the agent and the live view take turns
+        self.frame = None
 
     def _start(self):
         from . import browse, songgen
@@ -275,6 +334,10 @@ class Browser:
             raise RuntimeError("the browser window would not start")
 
     def do(self, op: str, **kw) -> dict:
+        with self.lock:
+            return self._do(op, **kw)
+
+    def _do(self, op: str, **kw) -> dict:
         if self.p is None or self.p.poll() is not None:
             self._start()
         self.p.stdin.write(json.dumps(dict(kw, op=op)) + "\n")
@@ -286,6 +349,10 @@ class Browser:
         return json.loads(line)
 
     def close(self):
+        with self.lock:
+            self._close()
+
+    def _close(self):
         if self.p and self.p.poll() is None:
             try:
                 self.p.stdin.write('{"op":"quit"}\n')
@@ -333,7 +400,9 @@ def run(task: str, llm, model: str, emit, history: list | None = None, effort: s
     """Work on `task` until done. emit(kind, data) reports steps. Returns {summary, files, steps}."""
     from . import sandbox, search as web
     max_steps = {"instant": 15, "think": 35, "deep": 60}.get(effort, 35)
+    global _live
     browser = Browser(lambda m: emit("status", m))
+    _live = browser
     files, last_page = [], ""
     msgs = []
     for h in (history or [])[-4:]:
@@ -390,6 +459,8 @@ def run(task: str, llm, model: str, emit, history: list | None = None, effort: s
         return {"summary": f"I stopped after {max_steps} steps without finishing. Ask me to continue if you'd like.",
                 "files": files, "steps": steps}
     finally:
+        if _live is browser:
+            _live = None
         browser.close()
 
 

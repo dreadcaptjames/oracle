@@ -239,6 +239,9 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/clipboard":  # right-click Paste in the desktop window
                 from . import clipboard
                 return self._send(200, json.dumps({"text": clipboard.read_text()[:1_000_000]}).encode(), "application/json")
+            if self.path.startswith("/api/agent/live"):  # live view of the agent's browser
+                from . import agent
+                return self._send(200, json.dumps(agent.live_frame()).encode(), "application/json")
             if self.path.startswith("/api/agent/file/"):  # files the agent saved
                 from urllib.parse import unquote
                 from . import agent
@@ -1549,6 +1552,9 @@ def make_handler(oracle, remote=False, lock=None):
                     return self._code_agent(body)
                 if self.path == "/api/agent/run":
                     return self._agent(body)
+                if self.path == "/api/agent/input":
+                    from . import agent
+                    return self._send(200, json.dumps(agent.live_input(body)).encode(), "application/json")
                 if self.path == "/api/agent/answer":
                     from . import agent
                     return self._send(200, json.dumps({"ok": agent.answer_approval(

@@ -100,3 +100,10 @@ def test_paint_saves_art(monkeypatch, tmp_path):
     assert seen == {"prompt": "a jay in watercolor", "w": 832, "h": 1216}
     assert res["files"] == ["jay.png"] and (out / "jay.png").read_bytes() == b"png"
     assert any(k == "file" and d["name"] == "jay.png" for k, d in ev)
+
+
+def test_live_view_needs_a_running_agent_and_checks_input():
+    from oracle import agent
+    agent._live = None
+    assert not agent.live_frame()["ok"]
+    assert not agent.live_input({"kind": "tap", "x": 1, "y": 1})["ok"]

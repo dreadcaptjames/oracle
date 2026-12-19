@@ -414,6 +414,20 @@ body.asked .newconv{display:grid}
 #attach{flex-shrink:0;width:2.6rem;height:2.6rem;border-radius:50%;border:1px solid transparent;background:none;color:var(--dim);
  font-size:1.15rem;display:grid;place-items:center}
 #attach:hover{color:var(--accent);border-color:var(--line)}
+#live{position:fixed;inset:0;z-index:200;background:rgba(0,0,0,.92);display:flex;flex-direction:column;color:#eee;font:.9rem var(--sans)}
+#live[hidden]{display:none}
+#live .lbar{display:flex;gap:.4rem;align-items:center;padding:.5rem .6rem;flex-wrap:wrap}
+#live .lbar input{flex:1;min-width:8rem;background:#111;border:1px solid #333;border-radius:.5rem;color:#eee;padding:.45rem .55rem;font:.85rem var(--sans)}
+#live button{background:#1d1d24;border:1px solid #333;color:#eee;border-radius:.5rem;padding:.45rem .7rem;font:.85rem var(--sans);cursor:pointer}
+#live button.on{border-color:var(--accent);color:var(--accent)}
+#live .lscreen{flex:1;min-height:0;overflow:auto;display:flex;align-items:flex-start;justify-content:center;padding:0 .4rem;touch-action:manipulation}
+#live.zoom img{max-width:none;width:220%}
+#live img{max-width:100%;height:auto;border-radius:.4rem;cursor:pointer;user-select:none;-webkit-user-select:none}
+#live .lstat{padding:.2rem .7rem;color:#aaa;font-size:.78rem;min-height:1.2rem}
+#live .lask{margin:.3rem .6rem;padding:.5rem .7rem;border:1px solid var(--accent);border-radius:.6rem;color:var(--accent)}
+#live .ltype{display:flex;gap:.4rem;padding:.5rem .6rem calc(.5rem + env(safe-area-inset-bottom));flex-wrap:wrap}
+#live .ltype input{flex:1;min-width:9rem;background:#111;border:1px solid #333;border-radius:.5rem;color:#eee;padding:.55rem .6rem;font:16px var(--sans)}
+.cp-live{margin:.3rem 0}
 #modesBtn{flex-shrink:0;width:2.6rem;height:2.6rem;border-radius:50%;border:1px solid transparent;background:none;color:var(--dim);display:grid;place-items:center}
 #modesBtn:hover,#modesBtn[aria-expanded=true]{color:var(--accent);border-color:var(--line)}
 #modes{position:absolute;left:0;right:0;bottom:calc(100% + .5rem);z-index:31;max-height:min(34rem,70vh);overflow:auto;background:var(--bg2);
@@ -1028,6 +1042,14 @@ body.code #q::placeholder{color:var(--accent2)}
       <button type="button" data-e="instant" title="Instant: a quick answer from a small fast model (Alt+1)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-instant"></use></svg> Instant</button><button type="button" data-e="think" title="Think: your main model (Alt+2). Reasoning commands like /tot go deeper at higher effort."><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-think"></use></svg> Think</button><button type="button" data-e="deep" title="All in: the biggest model this computer can run; reasoning commands (/sc, /tot, /oracle …) use their largest settings. Slower (Alt+3)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-deep"></use></svg> All in</button></span>
       <button type="button" id="webtoggle" aria-pressed="true"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-web"></use></svg> web search on</button><button type="button" id="styletoggle" aria-pressed="true" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-palette"></use></svg> my style</button><button type="button" id="privtoggle" aria-pressed="false" title="Private conversations aren't used in your other conversations"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-memory"></use></svg> memory</button><span id="hint"></span></span><span class="keys"><kbd>Enter</kbd> ask · <kbd>Shift</kbd>+<kbd>Enter</kbd> new line · <kbd>Esc</kbd> stop</span></div>
   </div></footer>
+<div id="live" role="dialog" aria-label="Agent live view" hidden>
+ <div class="lbar"><b>Agent live view</b><input id="liveurl" aria-label="Address" placeholder="address"><button type="button" id="livego">Go</button><button type="button" id="liveback" aria-label="Back">←</button><button type="button" id="livezoom" aria-pressed="false">Zoom</button><button type="button" id="livex">Close</button></div>
+ <div class="lask" id="liveask" hidden></div>
+ <div class="lstat" id="livestat">connecting…</div>
+ <div class="lscreen"><img id="liveimg" alt="The agent's browser window. Tap to click."></div>
+ <div class="ltype"><input id="livetxt" placeholder="Type into the page (tap a field first)" autocomplete="off" autocapitalize="off" spellcheck="false"><button type="button" id="livesend">Type</button>
+  <button type="button" data-k="Enter">Enter</button><button type="button" data-k="Tab">Tab</button><button type="button" data-k="Backspace">⌫</button><button type="button" data-s="-600">▲</button><button type="button" data-s="600">▼</button></div>
+</div>
  </div>
 </div>
 
@@ -2912,11 +2934,36 @@ async function cpOpenProject(url,body,msg){$('#cpOpenMsg').textContent=msg;$('#c
  catch(e){$('#cpOpenMsg').textContent=e.message}}
 
 /* /agent: ORACLE works through a task on its own */
+/* live view: watch and drive the agent's browser window from any device (phone too) */
+let liveT=null,liveOn=false;
+async function livePoll(){if(!liveOn)return;
+ try{const r=await (await fetch('/api/agent/live',{cache:'no-store'})).json();
+  if(r.ok){const im=$('#liveimg');im.src='data:image/jpeg;base64,'+r.img;im.dataset.w=r.w;im.dataset.h=r.h;
+   if(document.activeElement!==$('#liveurl'))$('#liveurl').value=r.url||'';
+   $('#livestat').textContent=r.busy?'The agent is working… (you can still watch)':'Live. Tap the picture to click, type below. You can help at any time.'}
+  else $('#livestat').textContent=r.error||'not connected'}catch(e){$('#livestat').textContent='reconnecting…'}
+ liveT=setTimeout(livePoll,700)}
+function liveOpen(){$('#live').hidden=false;if(!liveOn){liveOn=true;livePoll()}}
+function liveClose(){$('#live').hidden=true;liveOn=false;clearTimeout(liveT)}
+async function liveIn(d){$('#livestat').textContent='sending…';try{const r=await jpost('/api/agent/input',d);if(r&&!r.ok)$('#livestat').textContent=r.error}catch(e){}
+ clearTimeout(liveT);if(liveOn)livePoll()}
+$('#livex').onclick=liveClose;
+$('#livezoom').onclick=e=>{const z=$('#live').classList.toggle('zoom');e.currentTarget.setAttribute('aria-pressed',z);e.currentTarget.classList.toggle('on',z)};
+$('#liveimg').onclick=e=>{const im=e.currentTarget,b=im.getBoundingClientRect();
+ liveIn({kind:'tap',x:(e.clientX-b.left)*(+im.dataset.w||1280)/b.width,y:(e.clientY-b.top)*(+im.dataset.h||860)/b.height})};
+$('#livesend').onclick=()=>{const t=$('#livetxt');if(!t.value)return;const v=t.value;t.value='';liveIn({kind:'text',text:v})};
+$('#livetxt').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();const t=e.target;if(t.value){const v=t.value;t.value='';liveIn({kind:'text',text:v})}else liveIn({kind:'key',key:'Enter'})}};
+$('#live').querySelectorAll('[data-k]').forEach(b=>b.onclick=()=>liveIn({kind:'key',key:b.dataset.k}));
+$('#live').querySelectorAll('[data-s]').forEach(b=>b.onclick=()=>liveIn({kind:'scroll',dy:+b.dataset.s}));
+$('#livego').onclick=()=>{const u=$('#liveurl').value.trim();if(u)liveIn({kind:'go',url:u})};
+$('#liveurl').onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();$('#livego').click()}};
+$('#liveback').onclick=()=>liveIn({kind:'back'});
 async function agentTask(task,opts){
  setBusy(true);document.body.classList.add('asked','thinking');
  const label='/agent '+task;const d=newCard(label,[]);curCard=d;if(conv.turns.length)d.classList.add('followup');feed.append(d);toBottom(true);
  const st=d.querySelector('.answer-text');st.textContent='starting the agent…';
  const ul=document.createElement('ul');ul.className='cp-steps';st.after(ul);
+ const lv=document.createElement('div');lv.className='cp-live';lv.innerHTML='<button class="btn" type="button">Watch live / take over</button>';lv.querySelector('button').onclick=liveOpen;ul.before(lv);
  const icon={search:'search',open:'file',click:'play',type:'edit',scroll:'file',read:'file',back:'file',screenshot:'image',python:'play',write_file:'edit',ask:'search'};let final=null,last=null;
  const onEv=(ev,data)=>{
   if(ev==='status')st.textContent=quip(data);
@@ -2933,10 +2980,14 @@ async function agentTask(task,opts){
     box.innerHTML=`<span class="hint">${b.dataset.a==='1'?'Allowed':'Declined'}: <code>${esc(data.command)}</code></span>`})}
   else if(ev==='ask'){const box=document.createElement('div');box.className='cp-approve';
    box.innerHTML=`<span>${esc(data.question)}</span><input class="inp" style="width:100%;margin:6px 0"><div class="row"><button class="btn" data-a="1">Answer</button><button class="btn" data-a="0">Skip</button></div>`;
-   ul.after(box);toBottom();const inp=box.querySelector('input');inp.focus();
+   const lb=document.createElement('button');lb.className='btn';lb.type='button';lb.textContent='Open live view';lb.onclick=liveOpen;box.querySelector('.row').prepend(lb);
+   const la=$('#liveask');la.hidden=false;la.innerHTML=`<div>${esc(data.question)}</div><div style="margin-top:.4rem;display:flex;gap:.4rem"><input style="flex:1;background:#111;border:1px solid #333;border-radius:.5rem;color:#eee;padding:.4rem" placeholder="answer (optional)"><button type="button">Done, continue</button></div>`;
+   la.querySelector('button').onclick=()=>{inp.value=la.querySelector('input').value.trim()||'Done';send(true)};
+   ul.after(box);toBottom();const inp=box.querySelector('input');if(!liveOn)inp.focus();
+   if(/live view|log ?in|sign ?in|verif|captcha|code/i.test(data.question))liveOpen();
    const send=async(yes)=>{const t=inp.value.trim();box.querySelectorAll('button,input').forEach(x=>x.disabled=true);
     await jpost('/api/agent/answer',{id:data.id,allow:yes&&!!t,text:t}).catch(()=>{});
-    box.innerHTML=`<span class="hint">${esc(data.question)} → ${yes&&t?esc(t):'skipped'}</span>`};
+    box.innerHTML=`<span class="hint">${esc(data.question)} → ${yes&&t?esc(t):'skipped'}</span>`;$('#liveask').hidden=true};
    inp.onkeydown=e=>{if(e.key==='Enter')send(true)};
    box.querySelectorAll('button').forEach(b=>b.onclick=()=>send(b.dataset.a==='1'))}
   else if(ev==='answer')final=data;
@@ -2947,6 +2998,7 @@ async function agentTask(task,opts){
  const steps=ul.outerHTML;
  if(final){final.reasoning=(final.reasoning||[]);fill(d,final);const s2=document.createElement('div');s2.innerHTML=steps;const md=d.querySelector('.md,.answer-text');if(md)md.before(s2.firstChild);
   if(final.kind!=='stopped')save(final)}
+ $('#liveask').hidden=true;if(liveOn)$('#livestat').textContent='The agent has finished; its window is closed.';
  document.body.classList.remove('thinking');setBusy(false);toBottom();q.focus()}
 
 /* the coding agent: tasks typed while the Code column is open go to the project */
