@@ -599,8 +599,8 @@ class Oracle:
                     break
         need = lambda what: Answer(f"Tell me what {what} after the command, e.g. /{cmd} a fox in the snow.", "command",
                                    0.0, [], meta={"kind": "unknown"})
-        if cmd == "sketch" and re.match(r"\s*boost\b", q or "", re.I):
-            return self._sketch_boost(history, on_status)
+        if cmd == "sketch" and re.match(r"\s*boost\b", q or "", re.I):  # old button: clone the sketch's face
+            cmd, q = "clone", re.sub(r"^\s*boost\b", "", q, flags=re.I).strip()
         if cmd == "sketch":
             return self._sketch(q, images, on_status)
         if cmd == "prompt":
@@ -657,7 +657,10 @@ class Oracle:
                               "should be doing, e.g. /clone having a coffee in a diner.", "command", 0.0, [],
                               meta={"kind": "unknown"})
             from .solvers.image import CloneSolver
-            return CloneSolver(self.llm).solve(q, images[0], on_status=on_status)
+            from . import effort as eff
+            lvl = getattr(self, "_effort", None) or eff.DEFAULT
+            return CloneSolver(self.llm).solve(q, images[0], on_status=on_status,
+                                               tries={"instant": 1, "think": 3}.get(lvl, 5))
         if cmd == "edit":
             if not images:
                 return Answer("Attach a photo (📎) or make a picture first, then use /edit and say what to change.",

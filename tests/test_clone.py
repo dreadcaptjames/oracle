@@ -43,3 +43,25 @@ def test_clone_checks_details(tmp_path, monkeypatch):
         def available(self): return True
     a = CloneSolver(L()).solve("in a forest", str(src))
     assert a.meta["edit"]["mode"] == "clone"
+
+
+def test_clone_face_keeps_best_match(tmp_path, monkeypatch):
+    from oracle import sketch
+    monkeypatch.setattr(imagegen, "images_dir", lambda: tmp_path)
+    src = tmp_path / "up.png"; src.write_bytes(b"x")
+    face = tmp_path / "up.face.jpg"; face.write_bytes(b"f")
+    monkeypatch.setattr(sketch, "face_crop", lambda p, progress=None: face)
+    monkeypatch.setattr(sketch, "is_copy", lambda p, o, limit=8.0: False)
+    monkeypatch.setattr(sketch, "likeness", lambda r, ps, progress=None: [4.0, 8.5, 6.0][:len(ps)])
+    monkeypatch.setattr(CloneSolver, "study", lambda self, i, s: {"subject": "woman", "details": []})
+    monkeypatch.setattr(qwenedit, "usable", lambda: True)
+    calls = []
+
+    def remix(images, prompt, fmt, seed=None, progress=None):
+        calls.append(images)
+        p = tmp_path / f"oracle-{len(calls)}.png"; p.write_bytes(b"y")
+        return {"path": str(p), "seed": seed, "seconds": 1.0, "settings": {"prompt": prompt, "seed": seed}}
+    monkeypatch.setattr(qwenedit, "remix", remix)
+    a = CloneSolver(None).solve("on a beach", str(src), tries=3)
+    assert len(calls) == 3 and calls[0][0] == str(face)
+    assert "8.5/10" in a.answer and a.meta["edit"]["likeness"] == 8.5

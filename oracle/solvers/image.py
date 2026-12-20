@@ -744,8 +744,72 @@ class CloneSolver(EditSolver):
             text += f"Same rendering style as the reference: {seen['style']}. "
         return text + "One single coherent image, no panels, no copies of the subject."
 
-    def solve(self, question, image, on_status=None, seed=None) -> Answer:
-        from .. import imageedit, qwenedit
+    FACE = ("The person is the exact individual shown in the reference photos - the very same face, not a lookalike: "
+            "identical face shape, eyes, brows, nose, mouth, jaw, skin tone and texture, hairline, age and every mark. "
+            "Paint a brand-new photograph, not a copy of the reference: {scene}. {style}One person, sharp focus on the "
+            "eyes, natural skin texture.")
+
+    def solve_face(self, question, image, face, tries, say, on_status, seed, portrait, square, seen) -> Answer | None:
+        """A person: the face crop and the whole photo go in as references; several tries, kept by face match."""
+        from .. import imageedit, qwenedit, sketch
+        import random as _r
+        scene = question.strip().rstrip(".") or "a natural, photorealistic portrait photo"
+        style = f"Style: {seen['style']}. " if seen.get("style") and not re.search(r"\b(style|painting|anime|cartoon|illustration|render)\b", question, re.I) else ""
+        text = self.FACE.format(scene=scene, style=style)
+        if seen.get("details"):
+            text += " Identifying details to keep: " + "; ".join(seen["details"][:10]) + "."
+        fmt = "poster" if portrait else "square" if square else "wide"
+        size = {"poster": (832, 1216), "square": (1024, 1024), "wide": (1216, 832)}[fmt]
+        refs = [str(face), str(image)]
+        engines = ([("qwen", qwenedit.NAME)] if qwenedit.usable() else []) + [("kontext", imageedit.kontext()["name"])]
+        trace = [f"Cloning the face: the face close-up and the whole photo go straight into the model as references "
+                 f"({tries} tr{'y' if tries == 1 else 'ies'}, each scored by face recognition against your photo).",
+                 "Instruction:\n" + text]
+        shots, errs = [], []
+        base = int(seed) if seed not in (None, "", -1) else _r.randint(1, 2**31 - 1)
+        for eng, name in engines:
+            for j in range(tries):
+                say(f"painting clone {j + 1} of {tries} with {name}")
+                try:
+                    if eng == "qwen":
+                        img = qwenedit.remix(refs, text, fmt, seed=base + j, progress=on_status)
+                    else:
+                        img = imageedit.multi_ref(refs, text, *size, seed=base + j, progress=on_status)
+                except Exception as e:
+                    if e.__class__.__name__ == "Cancelled":
+                        raise
+                    errs.append(f"{name}: {str(e)[:200]}")
+                    break
+                if sketch.is_copy(img["path"], [image, face]):
+                    trace.append(f"Try {j + 1} came back as a copy of your photo; discarded.")
+                    continue
+                img.setdefault("settings", {}).update(model=name)
+                shots.append(img)
+            if shots:
+                break
+        if not shots:
+            return Answer("I couldn't clone that face: " + ("; ".join(errs) or "every try came back as a copy of the photo"),
+                          self.name, 0.0, trace, meta={"kind": "unknown"})
+        say("matching the faces")
+        scores = sketch.likeness(face, [x["path"] for x in shots], on_status) or [None] * len(shots)
+        k = max(range(len(shots)), key=lambda n: scores[n] if scores[n] is not None else -1)
+        trace += [f"Try {n + 1} (seed {x['seed']}): " + (f"face match {scores[n]:g}/10" if scores[n] is not None
+                  else "face match not measured") + (" ← kept" if n == k else "") for n, x in enumerate(shots)]
+        for n, x in enumerate(shots):
+            if n != k:
+                Path(x["path"]).unlink(missing_ok=True)
+        img = shots[k]
+        img["settings"].setdefault("width", size[0])
+        img["settings"].setdefault("height", size[1])
+        a = self._answer(img, text, trace, image, {"question": question, "mode": "clone",
+                                                    "clone_source": Path_name(image), "likeness": scores[k]})
+        if scores[k] is not None:
+            a.answer = (f"**Face match: {scores[k]:g}/10** (best of {len(shots)}; 6+ is usually recognisably the same "
+                        f"person)\n\n") + a.answer
+        return a
+
+    def solve(self, question, image, on_status=None, seed=None, tries: int = 3) -> Answer:
+        from .. import imageedit, qwenedit, sketch
         say = on_status or (lambda m: None)
         src = Path(image)
         if src.parent.resolve() != imagegen.images_dir().resolve():  # keep the original so later clones start from it
@@ -756,10 +820,16 @@ class CloneSolver(EditSolver):
                 image = str(keep)
             except OSError:
                 pass
+        say("looking for a face")
+        face = sketch.face_crop(Path(image), on_status)
+        is_face = str(face) != str(image)
         seen = self.study(image, say)
         text = self.instruction(question, seen)
         portrait = bool(re.search(r"\b(portrait|vertical|full[- ]body|standing|phone|story)\b", question, re.I))
         square = bool(re.search(r"\b(square|avatar|profile pic)\b", question, re.I))
+        if is_face:
+            return self.solve_face(question, image, face, max(1, tries), say, on_status, seed,
+                                   portrait or not square, square, seen)
         use_qwen = qwenedit.usable()
         engine = qwenedit.NAME if use_qwen else imageedit.kontext()["name"]
         trace = [f"Cloning the subject with {engine} (the photo is passed in as a reference, not just described)."]
