@@ -20,6 +20,7 @@ from . import imagegen, setup
 
 ADAPTER_REPO = os.environ.get("ORACLE_IPADAPTER_REPO", "h94/IP-Adapter")
 ADAPTER_FILE = "ip-adapter-plus_sdxl_vit-h.safetensors"
+FACE_ADAPTER_FILE = "ip-adapter-plus-face_sdxl_vit-h.safetensors"  # reads only the face: identity, not the photo
 DEFAULT_STRENGTH = 0.6
 
 
@@ -42,7 +43,7 @@ def model_path(m: dict) -> Path:
 
 def generate(prompt: str, negative: str, refs: list, width: int = 1024, height: int = 1024, seed=None,
              model_id: str | None = None, steps: int | None = None, cfg: float | None = None,
-             strength: float = DEFAULT_STRENGTH, loras: list | None = None, progress=None) -> dict:
+             strength: float = DEFAULT_STRENGTH, loras: list | None = None, progress=None, face: bool = False) -> dict:
     """Paint one picture that follows the reference pictures' look. Returns like imagegen.generate."""
     from . import adult, imagemodels, taste_train
     adult.check(prompt)
@@ -71,7 +72,7 @@ def generate(prompt: str, negative: str, refs: list, width: int = 1024, height: 
            "negative": negative, "refs": refs, "width": width, "height": height, "steps": steps, "cfg": cfg,
            "seed": seed, "scale": max(0.1, min(float(strength), 1.0)), "out": str(out),
            "loras": [{"file": l["file"], "weight": l["weight"]} for l in lora_used],
-           "repo": ADAPTER_REPO, "weight_name": ADAPTER_FILE,
+           "repo": ADAPTER_REPO, "weight_name": FACE_ADAPTER_FILE if face else ADAPTER_FILE,
            "cache": str(imagegen.root() / "models" / "hf")}
     work = Path(tempfile.mkdtemp(prefix="oracle-ipa-"))
     (work / "job.json").write_text(json.dumps(job))

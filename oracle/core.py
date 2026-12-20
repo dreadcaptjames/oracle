@@ -250,11 +250,65 @@ class Oracle:
                  + (" — off: " + "; ".join(d["off"][:5]) if d["off"] else "") for d in r["drafts"]]
         trace.append(f"Drafts painted with {m.get('name') or m.get('id') or 'the default model'}.")
         meta = {"kind": "prompt", "prompt": r["prompt"], "negative": r["negative"],
-                "sketch": {"score": r["score"], "seed": r.get("seed"), "scorer": r["scorer"], "model": m.get("id")},
+                "sketch": {"score": r["score"], "seed": r.get("seed"), "scorer": r["scorer"], "model": m.get("id"),
+                           "face": _P(r["face"]).name, "source": src.name,
+                           "full_prompt": r.get("full_prompt", ""), "full_negative": r.get("full_negative", "")},
                 "edit": {"clone_source": src.name}}
         if r["best"]:
             meta["images"] = [{"file": _P(r["best"]).name}]
         return Answer("\n".join(lines), "vision", 0.8, trace, format="markdown", meta=meta)
+
+    def _sketch_boost(self, history, on_status):
+        """Likeness boost: the latest sketch's prompt + the real face (IP-Adapter Face) on its best seed."""
+        from pathlib import Path as _P
+        from . import sketch, imagegen, imagemodels, refpaint, effort as eff
+        bad = lambda t: Answer(t, "command", 0.0, [], meta={"kind": "unknown"})
+        sk = None
+        for turn in reversed(history or []):
+            m_ = turn.get("meta") or {}
+            if m_.get("sketch"):
+                sk = m_
+                break
+        if not sk:
+            return bad("Run /sketch on a photo first, then use Likeness boost.")
+        d = imagegen.images_dir()
+        info = sk["sketch"]
+        face = next((d / _P(str(f)).name for f in (info.get("face"), info.get("source"),
+                                                   (sk.get("edit") or {}).get("clone_source"))
+                     if f and (d / _P(str(f)).name).is_file()), None)
+        if not face:
+            return bad("The reference photo from that sketch is gone. Run /sketch on it again.")
+        try:
+            m = sketch.sdxl_model(imagemodels.listing())
+        except Exception:
+            m = {"id": None, "arch": "sdxl", "preset": "lightning"}
+        prompt, negative = sk.get("prompt") or "", sk.get("negative") or ""
+        if m.get("id") != info.get("model"):  # the short prompt was written for the sketch's painter
+            prompt = sketch.tighten(prompt, 70)
+        level = getattr(self, "_effort", None) or eff.DEFAULT
+        tries = {"instant": 1, "think": 3}.get(level, 6)
+        seed = int(info.get("seed") or 1)
+
+        def paint_ref(p, n, s, strength):
+            return refpaint.generate(p, n or imagegen.DEFAULT_NEGATIVE, [str(face)], width=832, height=1024, seed=s,
+                                     model_id=m.get("id"), strength=strength, progress=on_status, face=True)["path"]
+        try:
+            r = sketch.boost(face, prompt, negative, paint_ref, seed, tries=tries, on_status=on_status)
+        except Exception as e:
+            if e.__class__.__name__ == "Cancelled":
+                raise
+            return bad(f"Likeness boost couldn't paint: {e}")
+        before = info.get("score")
+        how = f"{r['score']:g}/10 (face match)" if r["score"] is not None else "not measured (no face found)"
+        lines = [f"**Likeness boost:** {how}" + (f", up from {before:g}/10 for the prompt alone" if r["score"] is not None and isinstance(before, (int, float))
+                                                  and info.get("scorer") == "face" and r["score"] > before else "") + ".",
+                 "", f"Painted from the sketch's prompt with the real face fed into the model (IP-Adapter Face, strength "
+                 f"{r['strength']}), seed {r['seed']}, with {m.get('name') or 'the default model'}."]
+        trace = [f"Seed {x['seed']}, face strength {x['strength']}: " + (f"{x['score']:g}/10" if x["score"] is not None else "no face found")
+                 for x in r["drafts"]]
+        return Answer(" ".join(x for x in lines if x), "image:" + (m.get("name") or "sdxl"), 0.8, trace, format="image",
+                      meta={"kind": "image", "images": [{"file": _P(r["best"]).name, "seed": r["seed"]}],
+                            "prompt": prompt, "negative": negative, "width": 832, "height": 1024})
 
     def _browse(self, q, on_status):
         """Go to a website and find what was asked (browse.py), with direct links."""
@@ -462,6 +516,8 @@ class Oracle:
                     break
         need = lambda what: Answer(f"Tell me what {what} after the command, e.g. /{cmd} a fox in the snow.", "command",
                                    0.0, [], meta={"kind": "unknown"})
+        if cmd == "sketch" and re.match(r"\s*boost\b", q or "", re.I):
+            return self._sketch_boost(history, on_status)
         if cmd == "sketch":
             return self._sketch(q, images, on_status)
         if cmd == "prompt":

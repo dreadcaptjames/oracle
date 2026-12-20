@@ -302,6 +302,42 @@ def pick_model(listing: dict) -> dict:
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
 
 
+def sdxl_model(listing: dict) -> dict:
+    """The most photoreal installed SDXL model (Likeness boost needs SDXL for the face adapter)."""
+    m = pick_model({**listing, "models": [x for x in listing.get("models", []) if x.get("arch") == "sdxl"]})
+    return m if m.get("arch") == "sdxl" else {"id": None, "arch": "sdxl", "preset": "lightning"}
+
+
+def boost(face, prompt: str, negative: str, paint_ref, seed: int, tries: int = 4, on_status=None,
+          match="default", strengths=(0.55, 0.7, 0.85)) -> dict:
+    """Likeness boost: paint the sketch's prompt with the real face fed straight into the model (IP-Adapter Face),
+    on the best draft's seed, at a few face strengths; keep the draft face recognition rates closest.
+    paint_ref(prompt, negative, seed, strength) -> path. Returns {best, score, strength, drafts}."""
+    say = on_status or (lambda m: None)
+    shots = []
+    for j in range(max(1, tries)):
+        st = strengths[j % len(strengths)]
+        say(f"likeness boost: painting {j + 1} of {tries} with the real face (strength {st})")
+        try:
+            p = paint_ref(prompt, negative, seed + j // len(strengths), st)
+        except Exception as e:
+            if e.__class__.__name__ == "Cancelled":
+                raise
+            say(f"couldn't paint ({str(e)[:120]})")
+            p = None
+        if p:
+            shots.append((str(p), st, seed + j // len(strengths)))
+    if not shots:
+        raise RuntimeError("no picture could be painted from the real face")
+    say("likeness boost: matching the faces")
+    match = likeness if match == "default" else match
+    scores = match(face, [s[0] for s in shots], on_status) if match else None
+    scores = scores or [None] * len(shots)
+    k = max(range(len(shots)), key=lambda n: scores[n] if scores[n] is not None else -1)
+    return {"best": shots[k][0], "score": scores[k], "strength": shots[k][1], "seed": shots[k][2],
+            "drafts": [{"path": s[0], "strength": s[1], "seed": s[2], "score": scores[n]} for n, s in enumerate(shots)]}
+
+
 def find_url(text: str) -> str:
     m = re.search(r"https?://[^\s<>\"']+", text or "")
     return m.group(0).rstrip(").,;]") if m else ""

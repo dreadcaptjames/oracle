@@ -124,3 +124,39 @@ def test_measure():
     assert "facing the camera straight on" in m
     assert any(x.startswith("wide mouth") for x in m)
     assert sketch.measure(None) == [] and sketch.measure([1, 2]) == []
+
+
+def test_boost_keeps_closest_face(tmp_path):
+    face = _img(tmp_path / "f.png", "white")
+    calls = []
+
+    def paint_ref(p, n, seed, st):
+        calls.append((p, seed, st))
+        return str(_img(tmp_path / f"b{len(calls)}.png", "gray"))
+    r = sketch.boost(face, "a man, wide nose", "narrow nose", paint_ref, 100, tries=4,
+                     match=lambda f, d, p=None: [4.0, 8.5, 6.0, 7.0][:len(d)])
+    assert [c[1] for c in calls] == [100, 100, 100, 101] and [c[2] for c in calls][:3] == [0.55, 0.7, 0.85]
+    assert all(c[0] == "a man, wide nose" for c in calls)
+    assert r["score"] == 8.5 and r["strength"] == 0.7 and r["best"].endswith("b2.png")
+
+
+def test_sketch_boost_uses_sketch_prompt_and_face(tmp_path, monkeypatch):
+    from oracle import core, imagegen, refpaint, imagemodels
+    monkeypatch.setattr(imagegen, "images_dir", lambda: tmp_path)
+    _img(tmp_path / "src.face.jpg", "white")
+    monkeypatch.setattr(imagemodels, "listing", lambda: {"models": [{"id": "sdxl-lightning", "arch": "sdxl",
+                                                                       "preset": "lightning", "installed": True}]})
+    seen = {}
+
+    def gen(p, n, refs, width=0, height=0, seed=None, model_id=None, strength=0, progress=None, face=False):
+        seen.update(p=p, refs=refs, seed=seed, face=face)
+        return {"path": str(_img(tmp_path / f"o{seed}{strength}.png", "gray"))}
+    monkeypatch.setattr(refpaint, "generate", gen)
+    monkeypatch.setattr(sketch, "likeness", lambda f, d, p=None: [7.0] * len(d))
+    o = core.Oracle.__new__(core.Oracle)
+    o._effort = "instant"
+    hist = [{"meta": {"prompt": "a man, wide nose", "negative": "x", "sketch": {"seed": 42, "face": "src.face.jpg",
+                                                                                "model": "sdxl-lightning", "score": 4, "scorer": "face"}}}]
+    a = o._sketch_boost(hist, None)
+    assert seen["p"] == "a man, wide nose" and seen["refs"][0].endswith("src.face.jpg") and seen["face"] and seen["seed"] == 42
+    assert a.meta["images"] and "7/10" in a.answer and "up from 4/10" in a.answer
