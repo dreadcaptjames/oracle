@@ -16,6 +16,12 @@ class FakeLLM:
         self.asks = getattr(self, 'asks', []) + [ask]
         if system == sketch.STUDY:
             return SHEET
+        if system == sketch.COMPOSE_FULL:
+            return "PROMPT: full forensic portrait of a man\nNEGATIVE: wrong face"
+        if system.startswith(sketch.REGION[:40]):
+            return "shape: almond, about one eye-width apart\ntilt: not visible\ndistinctive: heavy lids"
+        if system == sketch.AUDIT:
+            return "eyes.shape: almond, hooded\nextra.mole: small mole left of the nose"
         if system == sketch.COMPOSE:
             return "PROMPT: portrait of a man, wide nose\nNEGATIVE: narrow nose"
         s = self.scores.pop(0)
@@ -99,3 +105,22 @@ def test_page_links_find_the_main_picture():
     html = '<html><meta property="og:image" content="/img/face.jpg?x=1&amp;y=2"></html>'
     assert sketch.page_image(html, "https://example.org/p/1") == "https://example.org/img/face.jpg?x=1&y=2"
     assert sketch.find_url("/sketch https://e.org/a.jpg, older") == "https://e.org/a.jpg"
+
+
+def test_forensic_dossier(tmp_path, monkeypatch):
+    monkeypatch.setattr(sketch, "proportions", lambda f, p=None: ["eyes set wide apart"])
+    r = sketch.run(_img(tmp_path / "s.png", "white"), FakeLLM([]), rounds=0, match=None)
+    s = r["sheet"]
+    assert len(s) > len(sketch.FEATURES) + len(sketch.REGIONS)
+    assert s["nose.shape"].startswith("almond") and "nose.tilt" not in s
+    assert s["eyes.shape"] == "almond, hooded" and "mole" in s["extra.mole"]
+    assert s["measured.1"] == "eyes set wide apart"
+    assert r["full_prompt"].startswith("full forensic")
+
+
+def test_measure():
+    # wide mouth, straight on
+    m = sketch.measure([0, 0, 200, 240, 50, 100, 150, 100, 100, 140, 40, 180, 160, 180])
+    assert "facing the camera straight on" in m
+    assert any(x.startswith("wide mouth") for x in m)
+    assert sketch.measure(None) == [] and sketch.measure([1, 2]) == []

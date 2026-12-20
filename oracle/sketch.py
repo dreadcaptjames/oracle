@@ -52,6 +52,7 @@ NEGATIVE: <comma-separated things to avoid, including features that would be wro
 COMPARE = """You are the witness checking a police sketch. LEFT is the real person. RIGHT is the draft painted from
 the prompt below. Compare ONLY the face, feature by feature: face shape, eyes, brows, nose, mouth, jaw and chin,
 hair and hairline, skin, age, marks. Ignore clothes, background and photo quality.
+Check every line of the dossier, not only the big features.
 Then rewrite the prompt so the next draft looks more like LEFT:
 - keep what is right; fix what is off with concrete, comparative words;
 - put the features that are off FIRST, and give each one a weight like (wide flat nose:1.3), from 1.1 for small
@@ -62,6 +63,144 @@ SCORE: <likeness 1-10, 10 = the same person>
 OFF: <each difference as "feature: what is wrong -> what it should be", separated by ; or "nothing">
 PROMPT: <the corrected full prompt>
 NEGATIVE: <the corrected negative prompt, including the wrong versions of the features that are off>"""
+
+COMPOSE_FULL = """You turn a complete forensic dossier into ONE exhaustive prompt for a photorealistic image generator that
+reads long natural-language prompts (FLUX). Every recorded detail must survive: measured proportions, each
+feature's shape and size, asymmetries, every mark with its position, skin, hair, expression, head angle, lighting.
+Write flowing, precise sentences, most distinctive features first. Nothing about clothes or background beyond
+"plain background". Never a name of a real person.
+Reply in exactly this format and nothing else:
+PROMPT: <the prompt>
+NEGATIVE: <comma-separated things to avoid, including the wrong versions of this face's features>"""
+
+# Forensic close-ups: each region is cropped from the face and studied on its own, so nothing is skimmed.
+# box = (left, top, right, bottom) as fractions of the face crop; fields are what the artist must record.
+REGIONS = {
+    "hair": ((0.0, 0.0, 1.0, 0.42), "colour (base, highlights, greys and where), length, texture (straight/wavy/curly/"
+             "coily, strand thickness), density, parting (side and exact position), hairline shape (straight/rounded/M/"
+             "widow's peak), recession at each temple, how it falls over the forehead and ears, styling, sideburns"),
+    "forehead": ((0.1, 0.12, 0.9, 0.45), "height relative to the face, width, slope, brow ridge, horizontal and "
+                 "vertical lines (how many, how deep), temple hollows, skin texture, shine"),
+    "brows": ((0.05, 0.28, 0.95, 0.52), "each brow: start, peak position, tail, thickness at start and tail, arch "
+              "height, angle, density and hair direction, colour vs hair, gap between brows, distance above the eyes, "
+              "asymmetry"),
+    "eyes": ((0.05, 0.33, 0.95, 0.62), "shape (almond/round/hooded/deep-set/protruding/monolid/downturned/upturned), "
+             "canthal tilt, size vs face, spacing in eye-widths, iris colour and pattern, visible white, upper lid "
+             "crease and fold, lower lid, lashes, under-eye bags, dark circles, crow's feet, tear trough, asymmetry"),
+    "nose": ((0.25, 0.38, 0.75, 0.75), "length vs face, bridge (width, straight/convex/concave, bump, deviation), "
+             "depth between the eyes, tip (pointed/rounded/bulbous/upturned/droopy, width, cleft), nostrils (width vs "
+             "eye spacing, flare, shape from the front), columella, alar creases, nasolabial folds beside it"),
+    "mouth": ((0.15, 0.62, 0.85, 0.88), "width vs the distance between the pupils, upper and lower lip fullness and "
+              "ratio, cupid's bow (sharp/soft/flat), philtrum length and depth, lip line, corners (up/down/level), lip "
+              "colour, teeth (visible, shape, gaps, colour), lines around the mouth, marionette lines, asymmetry"),
+    "jaw": ((0.0, 0.6, 1.0, 1.0), "jaw width vs cheekbones, jaw angle (sharp/soft/rounded), jowls, chin (width, "
+            "length, pointed/square/round, projection, cleft, dimple), fullness under the chin, neck"),
+    "cheeks": ((0.0, 0.35, 1.0, 0.8), "cheekbone height and prominence, cheek fullness or hollowness, hollows under "
+               "the cheekbones, dimples, smile lines, redness, pores, freckles and where"),
+    "ears": ((0.0, 0.3, 1.0, 0.72), "each ear: visible or hidden, size vs nose length, protrusion, top level vs "
+             "brows, lobe (attached/free, size), shape, piercings"),
+    "skin": ((0.15, 0.3, 0.85, 0.85), "exact tone (light/medium/dark with warm/cool/olive undertone), evenness, "
+             "texture, pores, wrinkles and where, moles, scars, spots, freckles, stubble shadow, shine, makeup"),
+}
+
+REGION = """You are a forensic composite artist recording ONE region of a face for a police dossier: {region}.
+The picture is a close-up of that region of the person's face. Record EVERY visible detail, so precisely that
+another artist could reproduce this region of this exact person blind. Use measurable, comparative language
+(fractions, "about one eye-width", "slightly wider than", left/right from the person's own point of view).
+Write "not visible" for anything you cannot see; never guess, never write a name.
+Record these, one per line as "field: detail": {fields}
+Then one line "distinctive: <what about this region a witness would remember most>"."""
+
+AUDIT = """You are the senior forensic artist checking a junior's dossier against the photo. Go through the photo
+feature by feature. For every line that is wrong, vague, or missing a visible detail, write a corrected line in the
+same "key: detail" format with the SAME key. Add lines for anything visible that is not recorded (key "extra.<what>").
+Write ONLY the corrected or added lines. If everything is exact, write "none"."""
+
+PROPORTIONS = r"""
+import json, sys
+job = json.load(open(sys.argv[1], encoding="utf-8"))
+import cv2
+det = cv2.FaceDetectorYN.create(job["detector"], "", (320, 320), 0.6, 0.3, 50)
+img = cv2.imread(job["image"])
+out = None
+if img is not None:
+    det.setInputSize((img.shape[1], img.shape[0]))
+    _, f = det.detect(img)
+    if f is not None and len(f):
+        f = max(f, key=lambda r: r[2] * r[3])
+        out = [float(x) for x in f[:14]]
+json.dump(out, open(job["out"], "w"))
+"""
+
+
+def measure(lm) -> list:
+    """Face proportions measured from YuNet's box and 5 landmarks [x, y, w, h, eye, eye, nose, mouth, mouth]
+    -> plain phrases a prompt can use. Ratios, so they hold at any photo size."""
+    import math
+    if not lm or len(lm) < 14:
+        return []
+    e1, e2, no, m1, m2 = [(lm[i], lm[i + 1]) for i in range(4, 14, 2)]
+    eyes = math.dist(e1, e2)
+    if eyes < 1:
+        return []
+    mid_e = ((e1[0] + e2[0]) / 2, (e1[1] + e2[1]) / 2)
+    out = []
+    roll = math.degrees(math.atan2(e2[1] - e1[1], e2[0] - e1[0]))
+    if abs(roll) > 4:
+        out.append(f"head tilted about {abs(round(roll))} degrees")
+    off = (no[0] - mid_e[0]) / eyes
+    out.append("facing the camera straight on" if abs(off) < 0.08 else
+               f"head turned {'slightly ' if abs(off) < 0.2 else ''}to one side")
+    # Only landmark-to-landmark ratios: the face box is too loose to measure width or chin length reliably.
+    mw = math.dist(m1, m2) / eyes
+    out.append("wide mouth, wider than the distance between the pupils" if mw > 1.02 else
+               "small, narrow mouth" if mw < 0.78 else "")
+    nl = math.dist(mid_e, no) / eyes
+    out.append("long nose" if nl > 0.68 else "short nose" if nl < 0.46 else "")
+    return [t for t in out if t]
+
+
+def proportions(face, progress=None) -> list:
+    """Measure the face from landmarks; [] if the measurer can't run here."""
+    try:
+        from . import enhance, imagegen
+        det = enhance._ensure_detector(progress)
+        if not det.exists():
+            imagegen.download(YUNET_HF, det, progress, "downloading the face finder")
+        out = imagegen.images_dir() / "work" / f"measure-{time.time_ns()}.json"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        enhance._run_worker(PROPORTIONS, "measure", {"detector": str(det), "image": str(face), "out": str(out)},
+                            progress, "measuring the face")
+        lm = json.loads(out.read_text())
+        out.unlink(missing_ok=True)
+        return measure(lm)
+    except Exception:
+        return []
+
+
+def region_crop(face: Path, box: tuple, name: str) -> Path:
+    from PIL import Image, ImageOps
+    im = ImageOps.exif_transpose(Image.open(face)).convert("RGB")
+    W, H = im.size
+    l, t = int(box[0] * W), int(box[1] * H)
+    c = im.crop((l, t, max(l + 8, int(box[2] * W)), max(t + 8, int(box[3] * H))))
+    if c.width < 768:
+        c = c.resize((768, round(768 * c.height / c.width)), Image.LANCZOS)
+    out = face.parent / f"{face.stem}.{name}.jpg"
+    c.save(out, quality=94)
+    return out
+
+
+def parse_lines(raw: str, prefix: str = "") -> dict:
+    """'field: detail' lines -> {prefix.field: detail}, skipping what wasn't visible."""
+    out = {}
+    for line in (raw or "").splitlines():
+        m = re.match(r"\s*[-*]?\s*\**([A-Za-z][A-Za-z_. ()'/-]{1,40}?)\**\s*:\s*(.+)", line)
+        if m and not re.match(r"(not visible|n/?a|none visible|unknown)\.?$", m.group(2).strip(), re.I):
+            k = m.group(1).strip().lower().replace(" ", "_")
+            out[f"{prefix}.{k}" if prefix and not k.startswith(prefix + ".") else k] = m.group(2).strip()
+    return out
+
 
 LIKENESS_WORKER = r'''
 import json, sys
@@ -265,8 +404,39 @@ def sheet_text(sheet: dict) -> str:
     return "\n".join(f"{k}: {v}" for k, v in sheet.items())
 
 
+def study(face, llm, model, hint: str = "", say=lambda m: None, deep: bool = True) -> dict:
+    """The forensic dossier: the overview sheet, a close-up study of every region, measured proportions,
+    and (deep) a senior artist's audit that corrects and fills it in."""
+    from . import attachments
+    extra = f" The user adds: {hint}" if hint else ""
+    sheet = parse_sheet(llm.generate("Fill in the feature sheet for this face." + extra, system=STUDY, model=model,
+                                     temperature=0.1, images=[attachments.vision_image(face)]))
+    if len(sheet) < 5:
+        return sheet
+    for n, (name, (box, fields)) in enumerate(REGIONS.items(), 1):
+        say(f"close-up {n} of {len(REGIONS)}: studying the {name}")
+        try:
+            crop = region_crop(Path(face), box, name)
+            sheet.update(parse_lines(llm.generate(f"Record the {name} of this person." + extra,
+                                                  system=REGION.format(region=name, fields=fields), model=model,
+                                                  temperature=0.1, images=[attachments.vision_image(crop)]), name))
+        except Exception as e:
+            if e.__class__.__name__ == "Cancelled":
+                raise
+    say("measuring the proportions")
+    for i, t in enumerate(proportions(face)):
+        sheet[f"measured.{i + 1}"] = t
+    if deep:
+        say("auditing the dossier against the photo")
+        fix = llm.generate("Dossier:\n" + sheet_text(sheet), system=AUDIT, model=model, temperature=0.1,
+                           images=[attachments.vision_image(face)])
+        if fix and fix.strip().lower() not in ("none", "none."):
+            sheet.update(parse_lines(fix))
+    return sheet
+
+
 def run(path, llm, hint: str = "", rounds: int = 2, paint=None, on_status=None, per_round: int = 1,
-        words: int = 70, weights: bool = True, match=likeness) -> dict:
+        words: int = 70, weights: bool = True, match=likeness, deep: bool = True) -> dict:
     """paint(prompt, negative, seed) -> path of a test painting (None/0 rounds: just write the prompt).
     Every round paints per_round drafts on the SAME seeds, so a better score means a better prompt, not luck.
     Drafts are scored by face recognition when it can run here, else by the vision model.
@@ -283,9 +453,7 @@ def run(path, llm, hint: str = "", rounds: int = 2, paint=None, on_status=None, 
     say("finding the face")
     face = face_crop(path, on_status)
     say("studying the face feature by feature")
-    ask = "Fill in the feature sheet for this face." + (f" The user adds: {hint}" if hint else "")
-    sheet = parse_sheet(llm.generate(ask, system=STUDY, model=model, temperature=0.1,
-                                     images=[attachments.vision_image(face)]))
+    sheet = study(face, llm, model, hint, say, deep=deep)
     if len(sheet) < 5:
         raise ValueError("I couldn't make out a face in that picture. Try a clearer, closer photo.")
     if sheet.get("age") and re.search(r"\b(child|kid|teen|minor|infant|baby|toddler|boy|girl|1[0-7]\b|[1-9]\s*-\s*1[0-7])",
@@ -295,9 +463,10 @@ def run(path, llm, hint: str = "", rounds: int = 2, paint=None, on_status=None, 
     from .reprompt import parse
     fit = (lambda p: tighten(p, words)) if words else (lambda p: p)
     style = (lambda p: p) if weights else unweight
-    cur = parse(llm.generate("Feature sheet:\n" + sheet_text(sheet) + (f"\n\nKeep the prompt under {words} words."
-                                                                      if words else ""),
-                             system=COMPOSE, model=model, temperature=0.2))
+    full = parse(llm.generate("Forensic dossier:\n" + sheet_text(sheet), system=COMPOSE_FULL, model=model,
+                              temperature=0.2))
+    cur = parse(llm.generate("Forensic dossier:\n" + sheet_text(sheet) + f"\n\nKeep the prompt under {words} words.",
+                             system=COMPOSE, model=model, temperature=0.2)) if words else dict(full)
     cur["prompt"] = fit(style(cur["prompt"]))
     seed = random.randint(1, 2**31 - 1)
     best, drafts, misses, scorer = {**cur, "score": 0.0, "off": []}, [], {}, "vision"
@@ -328,7 +497,7 @@ def run(path, llm, hint: str = "", rounds: int = 2, paint=None, on_status=None, 
         pair = side_by_side(face, Path(top), Path(top).with_suffix(".compare.jpg"))
         still = "; ".join(f"{f} (wrong {n} times)" for f, n in sorted(misses.items(), key=lambda x: -x[1]) if n)
         res = parse_compare(llm.generate(
-            f"Prompt used for RIGHT:\n{cur['prompt']}\n\nFeature sheet of LEFT:\n" + sheet_text(sheet)
+            f"Prompt used for RIGHT:\n{cur['prompt']}\n\nForensic dossier of LEFT:\n" + sheet_text(sheet)
             + (f"\n\nStill wrong in earlier drafts: {still}" if still else ""),
             system=COMPARE.replace("{words}", str(words or 200)), model=model, temperature=0.1, images=[str(pair)]))
         score = scores[k] if scores else res["score"]
@@ -348,4 +517,5 @@ def run(path, llm, hint: str = "", rounds: int = 2, paint=None, on_status=None, 
         adult.check(best["prompt"])
     return {"sheet": sheet, "prompt": best["prompt"], "negative": best["negative"], "score": best.get("score", 0.0),
             "off": best.get("off", []), "best": best.get("path"), "drafts": drafts, "face": str(face),
-            "seed": best.get("seed"), "scorer": scorer}
+            "seed": best.get("seed"), "scorer": scorer,
+            "full_prompt": full.get("prompt", ""), "full_negative": full.get("negative", "")}

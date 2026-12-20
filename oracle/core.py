@@ -216,7 +216,7 @@ class Oracle:
                                      model_id=m.get("id"), progress=on_status)["path"]
         try:
             r = sketch.run(src, self.llm, hint, rounds=rounds, paint=paint, on_status=on_status, per_round=per_round,
-                           words=70 if sd else 0, weights=sd)
+                           words=70 if sd else 0, weights=sd, deep=level != "instant")
         except adult.Refused as e:
             return bad(str(e))
         except ValueError as e:
@@ -235,7 +235,16 @@ class Oracle:
                       + (f", seed {r['seed']}" if r.get("seed") else "") + "."]
             if r["off"]:
                 lines += ["Still not quite right: " + "; ".join(r["off"][:6])]
-        lines += ["", "**Feature sheet:**", ""] + [f"- **{k.replace('_', ' ')}:** {v}" for k, v in r["sheet"].items()]
+        if r.get("full_prompt") and r["full_prompt"] != r["prompt"]:
+            lines += ["", "**Full forensic prompt** (every recorded detail, for FLUX or other long-prompt models):", "",
+                      "```", r["full_prompt"], "```"]
+        groups = {}
+        for k, v in r["sheet"].items():
+            g, _, f = k.partition(".")
+            groups.setdefault(g if f else "overview", []).append((f or k, v))
+        lines += ["", f"**Forensic dossier** ({len(r['sheet'])} recorded details):"]
+        for g, items in groups.items():
+            lines += ["", f"*{g.replace('_', ' ').capitalize()}*"] + [f"- **{f.replace('_', ' ')}:** {v}" for f, v in items]
         trace = [f"Round {d['round']}, seed {d['seed']}: likeness "
                  + (f"{d['score']:g}/10" if d["score"] is not None else "not measured (no face found)")
                  + (" — off: " + "; ".join(d["off"][:5]) if d["off"] else "") for d in r["drafts"]]
