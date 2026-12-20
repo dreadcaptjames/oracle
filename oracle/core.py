@@ -212,22 +212,37 @@ class Oracle:
             on_status(f"painting the drafts with {m.get('name') or 'the default model'}"
                       + ("" if m.get("installed", True) else " (it downloads once)"))
         fell = {}
+        # FLUX/Qwen first; if the chosen one fails, the other long-prompt models, and SDXL only after all of them.
+        try:
+            lst = imagemodels.listing()
+            chain = [m] + [x for k in sketch.LONG_PROMPT for x in lst.get("models", [])
+                           if x["id"] == k and x["id"] != m.get("id")]
+        except Exception:
+            lst, chain = {}, [m]
+        why = []
 
         def paint(prompt, negative, seed=None):
-            if not fell:
+            while chain:
+                cur = chain[0]
+                long_ = sketch.long_prompt(cur)
                 try:
-                    return imagegen.generate(prompt, negative or imagegen.DEFAULT_NEGATIVE, width=832, height=1024,
-                                             seed=seed, model_id=m.get("id"), progress=on_status)["path"]
+                    return imagegen.generate(prompt if long_ else sketch.tighten(prompt, 70),
+                                             negative or imagegen.DEFAULT_NEGATIVE, width=832, height=1024, seed=seed,
+                                             model_id=cur.get("id"), progress=on_status)["path"]
                 except Exception as e:
-                    if e.__class__.__name__ == "Cancelled" or sd:
+                    if e.__class__.__name__ == "Cancelled" or not long_:
                         raise
-                    fell["m"] = sketch.short_model(imagemodels.listing())
-                    fell["why"] = str(e)[:160]
+                    why.append(f"{cur.get('name') or cur.get('id')}: {str(e)[:200]}")
+                    chain.pop(0)
+                    if not chain:
+                        fell["m"] = sketch.short_model(lst)
+                        chain.append(fell["m"])
+                    fell["why"] = "; ".join(why)
                     if on_status:
-                        on_status(f"{m.get('name')} couldn't paint ({fell['why']}); falling back to SDXL, which only "
-                                  "reads the first ~70 words")
-            return imagegen.generate(sketch.tighten(prompt, 70), negative or imagegen.DEFAULT_NEGATIVE, width=832,
-                                     height=1024, seed=seed, model_id=fell["m"].get("id"), progress=on_status)["path"]
+                        on_status(f"{cur.get('name')} couldn't paint ({str(e)[:160]}); trying "
+                                  f"{chain[0].get('name') or 'SDXL'}")
+            raise RuntimeError("no painter could run")
+
         try:
             r = sketch.run(src, self.llm, hint, rounds=rounds, paint=paint, on_status=on_status, per_round=per_round,
                            words=70 if sd else 0, weights=sd, deep=level != "instant")
@@ -262,15 +277,16 @@ class Oracle:
         trace = [f"Round {d['round']}, seed {d['seed']}: likeness "
                  + (f"{d['score']:g}/10" if d["score"] is not None else "not measured (no face found)")
                  + (" — off: " + "; ".join(d["off"][:5]) if d["off"] else "") for d in r["drafts"]]
-        trace.append(f"Drafts painted with {m.get('name') or m.get('id') or 'the default model'}."
-                     + (f" It failed ({fell['why']}), so they fell back to SDXL with the prompt cut to 70 words."
-                        if fell else ""))
-        if fell:
-            lines += ["", f"⚠️ {m.get('name')} couldn't run here, so the drafts fell back to SDXL, which reads only "
-                      "~70 words: the likeness is limited. The full forensic prompt above is the one to use with FLUX "
-                      "or Qwen-Image."]
+        used = chain[0] if chain else m
+        trace.append(f"Drafts painted with {used.get('name') or used.get('id') or 'the default model'}."
+                     + (f" Failed first: {fell['why']}" if fell else ""))
+        if fell and "m" in fell:
+            lines += ["", f"⚠️ No long-prompt model could run, so the drafts fell back to SDXL, which reads only ~70 "
+                      f"words. Why: {fell['why']}"]
+        elif fell:
+            lines += ["", f"ℹ️ Drafts painted with {used.get('name')} after: {fell['why']}"]
         meta = {"kind": "prompt", "prompt": r["prompt"], "negative": r["negative"],
-                "sketch": {"score": r["score"], "seed": r.get("seed"), "scorer": r["scorer"], "model": m.get("id"),
+                "sketch": {"score": r["score"], "seed": r.get("seed"), "scorer": r["scorer"], "model": (chain[0] if chain else m).get("id"),
                            "face": _P(r["face"]).name, "source": src.name,
                            "full_prompt": r.get("full_prompt", ""), "full_negative": r.get("full_negative", "")},
                 "edit": {"clone_source": src.name}}
