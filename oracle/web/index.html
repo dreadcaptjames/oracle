@@ -1441,8 +1441,9 @@ function fill(d,r){
  d.querySelector('.again').onclick=()=>ask(r.question);
  d.querySelector('.rmturn').onclick=()=>removeTurn(d);
  if(r.meta&&r.meta.sketch){const mdv=d.querySelector('.md');if(mdv){const box=document.createElement('div');box.className='sketch-box';
-  const im=(r.meta.images||[])[0];box.innerHTML=(im?`<figure><img src="${imgUrl(im.file)}" alt="Best draft"><figcaption>Best draft · likeness ${esc(String(r.meta.sketch.score))}/10</figcaption></figure>`:'')+
-   '<button class="btn sk-paint">Paint it</button>';mdv.before(box);
+  const im=(r.meta.images||[])[0];box.innerHTML=(im?`<figure><img src="${imgUrl(im.file)}" alt="Best draft"><figcaption>Best draft · likeness ${esc(String(r.meta.sketch.score))}/10${r.meta.sketch.scorer==='face'?' (face match)':''}</figcaption></figure>`:'')+
+   '<button class="btn sk-paint">Paint it</button> <button class="btn sk-boost" title="Repaint using the real face as a reference (Qwen-Image-Edit / FLUX Kontext): far closer likeness">Likeness boost</button>';mdv.before(box);
+  box.querySelector('.sk-boost').onclick=()=>ask('/clone a close-up portrait photo of them facing the camera, natural soft light, plain background, photorealistic, sharp focus on the eyes');
   box.querySelector('.sk-paint').onclick=()=>ask('/image '+r.meta.prompt);}}
  const kb=d.querySelector('.know');if(kb)kb.onclick=()=>{r.meta.knowledge=r.meta.knowledge===false;fill(d,r);persistConv();
   toast(r.meta.knowledge?'This research is part of the conversation’s knowledge again':'Later answers won’t draw on this research')};

@@ -13,6 +13,7 @@ class FakeLLM:
 
     def generate(self, ask, system="", model=None, images=None, temperature=0.2, **k):
         self.calls.append(system)
+        self.asks = getattr(self, 'asks', []) + [ask]
         if system == sketch.STUDY:
             return SHEET
         if system == sketch.COMPOSE:
@@ -32,22 +33,65 @@ def test_sheet_parsing_keeps_only_known_features():
     assert s == {"eyes": "almond, wide set", "nose": "long", "jaw_chin": "square"}
 
 
-def test_witness_rounds_keep_the_best_draft(tmp_path, monkeypatch):
+def _setup(monkeypatch):
     monkeypatch.setattr(sketch, "face_crop", lambda p, prog=None: p)
     monkeypatch.setattr("oracle.attachments.vision_image", lambda p: str(p))
+
+
+def test_witness_rounds_keep_the_best_draft(tmp_path, monkeypatch):
+    _setup(monkeypatch)
     src = _img(tmp_path / "src.png", "white")
     n = iter(range(10))
-    paint = lambda pr, ng: str(_img(tmp_path / f"d{next(n)}.png", "gray"))
-    r = sketch.run(src, FakeLLM([6, 8, 7]), rounds=3, paint=paint)
+    paint = lambda pr, ng, seed: str(_img(tmp_path / f"d{next(n)}.png", "gray"))
+    r = sketch.run(src, FakeLLM([6, 8, 7]), rounds=3, paint=paint, match=None)
     assert r["score"] == 8 and r["prompt"] == "fixed 6"  # draft 2 was painted from round 1's correction
-    assert len(r["drafts"]) == 3 and r["best"].endswith("d1.png")
+    assert len(r["drafts"]) == 3 and r["best"].endswith("d1.png") and r["scorer"] == "vision"
     assert "nose: too narrow -> wider" in r["off"]
+
+
+def test_every_round_uses_the_same_seeds_and_face_match_picks_the_draft(tmp_path, monkeypatch):
+    _setup(monkeypatch)
+    seeds, n = [], iter(range(20))
+
+    def paint(pr, ng, seed):
+        seeds.append(seed)
+        return str(_img(tmp_path / f"d{next(n)}.png", "gray"))
+    face = iter([[3.0, 5.5], [7.5, 4.0]])
+    llm = FakeLLM([2, 2])
+    r = sketch.run(_img(tmp_path / "s.png", "white"), llm, rounds=2, per_round=2, paint=paint,
+                   match=lambda ref, shots, prog=None: next(face))
+    assert seeds[:2] == seeds[2:] and seeds[1] == seeds[0] + 1  # same two seeds each round
+    assert r["scorer"] == "face" and r["score"] == 7.5 and r["best"].endswith("d2.png") and r["seed"] == seeds[0]
+    assert [d["score"] for d in r["drafts"]] == [3.0, 5.5, 7.5, 4.0]
+    assert "nose (wrong 1 times)" in llm.asks[-1]  # a repeated miss is flagged so it gets a heavier weight
+
+
+def test_prompts_are_trimmed_and_unweighted_where_needed():
+    p = "a man, " + ", ".join(f"feature number {i}" for i in range(40))
+    assert len(sketch.tighten(p, 20).split()) <= 20 and sketch.tighten(p, 20).startswith("a man, feature number 0")
+    assert sketch.unweight("(wide flat nose:1.3), (blue eyes: 1.15), smile") == "wide flat nose, blue eyes, smile"
+
+
+def test_face_similarity_maps_to_a_score():
+    assert sketch.sim_to_score(None) is None
+    assert sketch.sim_to_score(0.8) == 10 and sketch.sim_to_score(-0.1) == 0
+    assert 5.5 < sketch.sim_to_score(sketch.SAME_PERSON) < 6.5
+
+
+def test_the_most_photoreal_installed_model_paints_the_drafts():
+    L = lambda ms, d="sdxl-lightning": {"default": d, "models": [dict(m, installed=True) for m in ms]}
+    base = {"id": "sdxl-lightning", "arch": "sdxl", "preset": "lightning", "builtin": True}
+    anime = {"id": "waifu", "name": "Waifu XL", "arch": "sdxl", "preset": "illustrious"}
+    real = {"id": "jugg", "name": "Juggernaut XL", "arch": "sdxl", "preset": "sdxl"}
+    assert sketch.pick_model(L([base, anime], "waifu"))["id"] == "sdxl-lightning"
+    assert sketch.pick_model(L([base, anime, real], "waifu"))["id"] == "jugg"
+    assert sketch.pick_model(L([base, real, {"id": "flux-dev", "arch": "flux"}]))["id"] == "flux-dev"
 
 
 def test_without_painting_the_composed_prompt_is_returned(tmp_path, monkeypatch):
     monkeypatch.setattr(sketch, "face_crop", lambda p, prog=None: p)
     monkeypatch.setattr("oracle.attachments.vision_image", lambda p: str(p))
-    r = sketch.run(_img(tmp_path / "s.png", "white"), FakeLLM([]), rounds=0)
+    r = sketch.run(_img(tmp_path / "s.png", "white"), FakeLLM([]), rounds=0, match=None)
     assert r["prompt"] == "portrait of a man, wide nose" and r["drafts"] == [] and r["sheet"]["age"] == "35-45"
 
 

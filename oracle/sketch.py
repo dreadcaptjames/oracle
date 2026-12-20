@@ -6,6 +6,8 @@ a test painting with the original side by side, lists what is off ("nose too nar
 and the prompt is corrected. The best-scoring draft is kept."""
 from __future__ import annotations
 
+import json
+import os
 import re
 import time
 from pathlib import Path
@@ -50,11 +52,113 @@ NEGATIVE: <comma-separated things to avoid, including features that would be wro
 COMPARE = """You are the witness checking a police sketch. LEFT is the real person. RIGHT is the draft painted from
 the prompt below. Compare ONLY the face, feature by feature: face shape, eyes, brows, nose, mouth, jaw and chin,
 hair and hairline, skin, age, marks. Ignore clothes, background and photo quality.
+Then rewrite the prompt so the next draft looks more like LEFT:
+- keep what is right; fix what is off with concrete, comparative words;
+- put the features that are off FIRST, and give each one a weight like (wide flat nose:1.3), from 1.1 for small
+  misses up to 1.5 for features listed as still wrong in earlier drafts;
+- keep it under {words} words: drop filler and anything that is not about the face.
 Reply in exactly this format:
 SCORE: <likeness 1-10, 10 = the same person>
 OFF: <each difference as "feature: what is wrong -> what it should be", separated by ; or "nothing">
-PROMPT: <the corrected full prompt, keeping what is right and fixing what is off>
-NEGATIVE: <the corrected negative prompt>"""
+PROMPT: <the corrected full prompt>
+NEGATIVE: <the corrected negative prompt, including the wrong versions of the features that are off>"""
+
+LIKENESS_WORKER = r'''
+import json, sys
+job = json.load(open(sys.argv[1], encoding="utf-8"))
+import cv2
+det = cv2.FaceDetectorYN.create(job["detector"], "", (320, 320), 0.6, 0.3, 50)
+rec = cv2.FaceRecognizerSF.create(job["recognizer"], "")
+def feat(path):
+    img = cv2.imread(path)
+    if img is None:
+        return None
+    s = 1024 / max(img.shape[:2])
+    if s < 1:
+        img = cv2.resize(img, None, fx=s, fy=s)
+    det.setInputSize((img.shape[1], img.shape[0]))
+    _, f = det.detect(img)
+    if f is None or not len(f):
+        return None
+    f = max(f, key=lambda r: r[2] * r[3])
+    return rec.feature(rec.alignCrop(img, f))
+ref = feat(job["ref"])
+sims = []
+for p in job["drafts"]:
+    d = feat(p) if ref is not None else None
+    sims.append(None if d is None else float(rec.match(ref, d, cv2.FaceRecognizerSF_FR_COSINE)))
+json.dump({"ref": ref is not None, "sims": sims}, open(job["out"], "w"))
+'''
+SFACE_URL = os.environ.get("ORACLE_SFACE_URL", "https://huggingface.co/opencv/face_recognition_sface/resolve/main/"
+                           "face_recognition_sface_2021dec.onnx")
+YUNET_HF = "https://huggingface.co/opencv/face_detection_yunet/resolve/main/face_detection_yunet_2023mar.onnx"
+SAME_PERSON = 0.363  # SFace's cosine threshold for "same person"
+
+
+def sim_to_score(sim):
+    """Face-recognition cosine similarity -> likeness out of 10 (0.36, the same-person line, is about 6)."""
+    return None if sim is None else round(max(0.0, min(10.0, sim / 0.6 * 10)), 1)
+
+
+def likeness(ref, drafts: list, progress=None):
+    """Face-recognition likeness of each draft to the reference face, out of 10 (None where no face was found).
+    Returns None if the face matcher can't run here."""
+    try:
+        from . import enhance, imagegen
+        det = enhance._ensure_detector(progress)
+        if not det.exists():
+            imagegen.download(YUNET_HF, det, progress, "downloading the face finder")
+        rec = enhance._assets() / "face_recognition_sface_2021dec.onnx"
+        if not rec.exists():
+            imagegen.download(SFACE_URL, rec, progress, "downloading the face matcher (one time)")
+        out = imagegen.images_dir() / "work" / f"likeness-{time.time_ns()}.json"
+        enhance._run_worker(LIKENESS_WORKER, "likeness", {"detector": str(det), "recognizer": str(rec), "ref": str(ref),
+                                                          "drafts": [str(d) for d in drafts], "out": str(out)},
+                            progress, "matching faces")
+        r = json.loads(out.read_text())
+        out.unlink(missing_ok=True)
+        return [sim_to_score(x) for x in r["sims"]] if r["ref"] else None
+    except Exception:
+        return None
+
+
+WEIGHT = re.compile(r"\(([^():]+):\s*\d+(?:\.\d+)?\)")
+
+
+def unweight(prompt: str) -> str:
+    """(wide nose:1.3) -> wide nose, for models that read weights as words (FLUX, Qwen)."""
+    return WEIGHT.sub(r"\1", prompt)
+
+
+def tighten(prompt: str, words: int) -> str:
+    """Keep whole comma phrases, in order, up to the word budget (SDXL reads ~75 tokens clearly)."""
+    out, n = [], 0
+    for ph in [x.strip() for x in prompt.split(",") if x.strip()]:
+        k = len(ph.split())
+        if n + k > words and out:
+            break
+        out.append(ph)
+        n += k
+    return ", ".join(out)
+
+
+def pick_model(listing: dict) -> dict:
+    """The model that paints real faces best of those installed: FLUX dev, then FLUX schnell, then a photoreal
+    SDXL checkpoint, then the default unless it is an anime/tag model, then the built-in."""
+    ms = [m for m in listing.get("models", []) if m.get("installed")]
+    by = {m["id"]: m for m in ms}
+    for k in ("flux-dev", "flux-schnell"):
+        if k in by:
+            return by[k]
+    real = re.compile(r"real|photo|juggernaut|epic|lustify|cyberreal|dreamshaper|zavy|halcyon|copax|ultra", re.I)
+    for m in ms:
+        if m.get("arch") == "sdxl" and m.get("preset") in ("sdxl", "lightning") and real.search(m.get("name", "") + m["id"]) and not m.get("builtin"):
+            return m
+    d = by.get(listing.get("default"))
+    if d and d.get("preset") not in ("illustrious", "pony"):
+        return d
+    return by.get("sdxl-lightning") or (ms[0] if ms else {"id": None, "arch": "sdxl", "preset": "lightning"})
+
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
 
@@ -161,9 +265,13 @@ def sheet_text(sheet: dict) -> str:
     return "\n".join(f"{k}: {v}" for k, v in sheet.items())
 
 
-def run(path, llm, hint: str = "", rounds: int = 2, paint=None, on_status=None) -> dict:
-    """paint(prompt, negative) -> path of a test painting, or None to skip the witness rounds.
-    Returns {sheet, prompt, negative, score, drafts: [{path, score, off}], best}."""
+def run(path, llm, hint: str = "", rounds: int = 2, paint=None, on_status=None, per_round: int = 1,
+        words: int = 70, weights: bool = True, match=likeness) -> dict:
+    """paint(prompt, negative, seed) -> path of a test painting (None/0 rounds: just write the prompt).
+    Every round paints per_round drafts on the SAME seeds, so a better score means a better prompt, not luck.
+    Drafts are scored by face recognition when it can run here, else by the vision model.
+    Returns {sheet, prompt, negative, score, off, best, drafts, face, seed, scorer}."""
+    import random
     from . import attachments, setup, adult
     say = on_status or (lambda m: None)
     if llm is None:
@@ -185,33 +293,59 @@ def run(path, llm, hint: str = "", rounds: int = 2, paint=None, on_status=None) 
         raise adult.Refused("This looks like someone under 18, so ORACLE won't sketch them with adult content on.")
     say("writing the prompt")
     from .reprompt import parse
-    cur = parse(llm.generate("Feature sheet:\n" + sheet_text(sheet), system=COMPOSE, model=model, temperature=0.2))
-    cur["score"], cur["off"] = 0.0, []
-    best, drafts = dict(cur), []
+    fit = (lambda p: tighten(p, words)) if words else (lambda p: p)
+    style = (lambda p: p) if weights else unweight
+    cur = parse(llm.generate("Feature sheet:\n" + sheet_text(sheet) + (f"\n\nKeep the prompt under {words} words."
+                                                                      if words else ""),
+                             system=COMPOSE, model=model, temperature=0.2))
+    cur["prompt"] = fit(style(cur["prompt"]))
+    seed = random.randint(1, 2**31 - 1)
+    best, drafts, misses, scorer = {**cur, "score": 0.0, "off": []}, [], {}, "vision"
     for i in range(rounds if paint else 0):
-        say(f"painting draft {i + 1} of {rounds}")
-        try:
-            drawn = paint(cur["prompt"], cur["negative"])
-        except Exception as e:
-            say(f"couldn't paint a draft ({str(e)[:100]}); keeping the prompt as written")
+        shots = []
+        for j in range(max(1, per_round)):
+            say(f"round {i + 1} of {rounds}: painting draft {j + 1} of {per_round}")
+            try:
+                p = paint(cur["prompt"], cur["negative"], seed + j)
+            except Exception as e:
+                if e.__class__.__name__ == "Cancelled":
+                    raise
+                say(f"couldn't paint a draft ({str(e)[:100]})")
+                p = None
+            if p:
+                shots.append(str(p))
+        if not shots:
             break
-        if not drawn:
+        say(f"round {i + 1}: matching the faces")
+        scores = match(face, shots, on_status) if match else None
+        if scores and any(x is not None for x in scores):
+            scorer = "face"
+            k = max(range(len(shots)), key=lambda n: scores[n] if scores[n] is not None else -1)
+        else:
+            scores, k = None, 0
+        top = shots[k]
+        say(f"round {i + 1}: comparing the best draft with the photo")
+        pair = side_by_side(face, Path(top), Path(top).with_suffix(".compare.jpg"))
+        still = "; ".join(f"{f} (wrong {n} times)" for f, n in sorted(misses.items(), key=lambda x: -x[1]) if n)
+        res = parse_compare(llm.generate(
+            f"Prompt used for RIGHT:\n{cur['prompt']}\n\nFeature sheet of LEFT:\n" + sheet_text(sheet)
+            + (f"\n\nStill wrong in earlier drafts: {still}" if still else ""),
+            system=COMPARE.replace("{words}", str(words or 200)), model=model, temperature=0.1, images=[str(pair)]))
+        score = scores[k] if scores else res["score"]
+        for o in res["off"]:
+            f = o.split(":")[0].strip().lower()
+            misses[f] = misses.get(f, 0) + 1
+        for n, sh in enumerate(shots):
+            drafts.append({"path": sh, "round": i + 1, "seed": seed + n, "prompt": cur["prompt"], "negative": cur["negative"],
+                           "score": (scores[n] if scores else (score if n == k else None)),
+                           "off": res["off"] if n == k else []})
+        if score is not None and (score > best["score"] or not best.get("path")):
+            best = {**cur, "score": score, "off": res["off"], "path": top, "seed": seed + k}
+        if (score or 0) >= 9.5 or not res["prompt"]:
             break
-        say(f"comparing draft {i + 1} with the photo")
-        pair = side_by_side(face, Path(drawn), Path(drawn).with_suffix(".compare.jpg"))
-        res = parse_compare(llm.generate(f"Prompt used for RIGHT:\n{cur['prompt']}\n\nFeature sheet of LEFT:\n"
-                                         + sheet_text(sheet), system=COMPARE, model=model, temperature=0.1,
-                                         images=[str(pair)]))
-        drafts.append({"path": str(drawn), "score": res["score"], "off": res["off"], "prompt": cur["prompt"],
-                       "negative": cur["negative"]})
-        if res["score"] > best["score"] or not best.get("path"):
-            best = dict(cur, score=res["score"], off=res["off"], path=str(drawn))
-        if res["score"] >= 9 or not res["prompt"]:
-            break
-        cur = {"prompt": res["prompt"], "negative": res["negative"] or cur["negative"], "score": 0.0, "off": []}
-    if not drafts:  # no painting: the prompt as composed
-        best = cur
+        cur = {"prompt": fit(style(res["prompt"])), "negative": res["negative"] or cur["negative"]}
     if adult.enabled():
         adult.check(best["prompt"])
     return {"sheet": sheet, "prompt": best["prompt"], "negative": best["negative"], "score": best.get("score", 0.0),
-            "off": best.get("off", []), "best": best.get("path"), "drafts": drafts, "face": str(face)}
+            "off": best.get("off", []), "best": best.get("path"), "drafts": drafts, "face": str(face),
+            "seed": best.get("seed"), "scorer": scorer}

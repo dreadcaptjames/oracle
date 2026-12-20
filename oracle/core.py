@@ -192,13 +192,31 @@ class Oracle:
             return bad(str(e))
         except Exception as e:
             return bad(f"I couldn't download that picture: {e}")
-        rounds = {"instant": 0, "think": 2}.get(getattr(self, "_effort", None) or eff.DEFAULT, 4)
-
-        def paint(prompt, negative):
-            return imagegen.generate(prompt, negative or imagegen.DEFAULT_NEGATIVE, width=832, height=1024,
-                                     progress=on_status)["path"]
+        level = getattr(self, "_effort", None) or eff.DEFAULT
+        rounds, per_round = {"instant": (0, 1), "think": (3, 2)}.get(level, (4, 4))
+        import shutil, time as _t
+        from . import imagemodels
+        keep = imagegen.images_dir() / f"oracle-sketch-source-{_t.strftime('%Y%m%d-%H%M%S')}{src.suffix.lower() or '.jpg'}"
+        try:  # kept with the pictures so Likeness boost (/clone) can start from the real face
+            if src.resolve().parent != imagegen.images_dir().resolve():
+                shutil.copyfile(src, keep)
+                src = keep
+        except OSError:
+            pass
         try:
-            r = sketch.run(src, self.llm, hint, rounds=rounds, paint=paint, on_status=on_status)
+            m = sketch.pick_model(imagemodels.listing())
+        except Exception:
+            m = {"id": None, "arch": "sdxl", "preset": "lightning"}
+        sd = m.get("arch") in ("sdxl", "sd15")
+        if on_status:
+            on_status(f"painting the drafts with {m.get('name') or 'the default model'}")
+
+        def paint(prompt, negative, seed=None):
+            return imagegen.generate(prompt, negative or imagegen.DEFAULT_NEGATIVE, width=832, height=1024, seed=seed,
+                                     model_id=m.get("id"), progress=on_status)["path"]
+        try:
+            r = sketch.run(src, self.llm, hint, rounds=rounds, paint=paint, on_status=on_status, per_round=per_round,
+                           words=70 if sd else 0, weights=sd)
         except adult.Refused as e:
             return bad(str(e))
         except ValueError as e:
@@ -212,13 +230,19 @@ class Oracle:
         if r["negative"]:
             lines += ["", "**Negative prompt:**", "", "```", r["negative"], "```"]
         if r["drafts"]:
-            lines += ["", f"**Likeness of the best draft:** {r['score']:g}/10 after {len(r['drafts'])} draft(s)."]
+            how = "face-recognition match" if r["scorer"] == "face" else "the vision model's judgement"
+            lines += ["", f"**Likeness of the best draft:** {r['score']:g}/10 ({how}) after {len(r['drafts'])} draft(s)"
+                      + (f", seed {r['seed']}" if r.get("seed") else "") + "."]
             if r["off"]:
                 lines += ["Still not quite right: " + "; ".join(r["off"][:6])]
         lines += ["", "**Feature sheet:**", ""] + [f"- **{k.replace('_', ' ')}:** {v}" for k, v in r["sheet"].items()]
-        trace = [f"Draft {i}: likeness {d['score']:g}/10" + (" — off: " + "; ".join(d["off"][:5]) if d["off"] else "")
-                 for i, d in enumerate(r["drafts"], 1)]
-        meta = {"kind": "prompt", "prompt": r["prompt"], "negative": r["negative"], "sketch": {"score": r["score"]}}
+        trace = [f"Round {d['round']}, seed {d['seed']}: likeness "
+                 + (f"{d['score']:g}/10" if d["score"] is not None else "not measured (no face found)")
+                 + (" — off: " + "; ".join(d["off"][:5]) if d["off"] else "") for d in r["drafts"]]
+        trace.append(f"Drafts painted with {m.get('name') or m.get('id') or 'the default model'}.")
+        meta = {"kind": "prompt", "prompt": r["prompt"], "negative": r["negative"],
+                "sketch": {"score": r["score"], "seed": r.get("seed"), "scorer": r["scorer"], "model": m.get("id")},
+                "edit": {"clone_source": src.name}}
         if r["best"]:
             meta["images"] = [{"file": _P(r["best"]).name}]
         return Answer("\n".join(lines), "vision", 0.8, trace, format="markdown", meta=meta)
