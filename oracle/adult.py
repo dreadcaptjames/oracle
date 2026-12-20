@@ -58,8 +58,7 @@ def set_enabled(on: bool) -> bool:
 
 
 # Words that look young but aren't about age: "baby hairs" at a hairline, "baby blue", "kid gloves", ...
-_BENIGN = re.compile(r"\bbaby[- ]?(?:hairs?|blue|pink|powder|oil|breath|fat|teeth|face[d]?|smooth)\b|\bkid[- ]gloves?\b|"
-                     r"\b(?:his|her|their|a)\s+(?:adult\s+)?(?:son|daughter|kids?|children)\b", re.I)
+_BENIGN = re.compile(r"\bbaby[- ]?(?:hairs?|blue|pink|powder|oil|breath)\b|\bkid[- ]gloves?\b|\bkid(?:skin|ney)\b", re.I)
 
 
 def check(text: str):
