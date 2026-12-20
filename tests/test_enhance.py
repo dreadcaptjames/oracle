@@ -75,3 +75,26 @@ def test_torchvision_for():
                                                         "https://download.pytorch.org/whl/rocm6.4")
     assert enhance.torchvision_for("2.5.0") == (["torchvision", "torch==2.5.0"], None)
     assert enhance.torchvision_for("garbage") == (None, None)
+
+
+def test_each_face_keeps_its_own_gender(tmp_path, monkeypatch):
+    monkeypatch.setattr(imagegen, "images_dir", lambda: tmp_path)
+    src = tmp_path / "pic.png"
+    Image.new("RGB", (1024, 1024), (10, 10, 10)).save(src)
+    monkeypatch.setattr(enhance, "find_faces", lambda *a, **k: [
+        {"x": 100, "y": 300, "w": 120, "h": 150, "score": .9, "gender": "male"},
+        {"x": 700, "y": 300, "w": 120, "h": 150, "score": .9, "gender": "female"},
+        {"x": 450, "y": 700, "w": 60, "h": 60, "score": .9, "gender": None}])
+    calls = []
+
+    def fake_generate(prompt, negative, w, h, **kw):
+        calls.append((prompt, negative))
+        out = tmp_path / "gen.png"
+        Image.new("RGB", (w, h)).save(out)
+        return {"path": str(out), "seed": 1, "seconds": 0, "settings": {}}
+    monkeypatch.setattr(imagegen, "generate", fake_generate)
+    enhance.fix_faces(src, "a man and a woman at their wedding", "", {"model_id": None})
+    (him, n1), (her, n2), (other, n3) = calls
+    assert him.startswith("a man's face") and "woman" not in him and "feminine" in n1
+    assert her.startswith("a woman's face") and " man " not in f" {her} ".replace("a man's", "") and "beard" in n2
+    assert "a man and a woman" in other and "beard" not in n3

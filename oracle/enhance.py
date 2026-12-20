@@ -23,6 +23,8 @@ from pathlib import Path
 from . import imagegen, setup
 from .imagegen import ImageError
 
+GENDER_URL = os.environ.get("ORACLE_GENDER_URL", "https://huggingface.co/public-data/insightface/resolve/main/models/"
+                                                   "buffalo_l/genderage.onnx")
 YUNET_URL = os.environ.get("ORACLE_YUNET_URL", "https://media.githubusercontent.com/media/opencv/opencv_zoo/main/models/"
                            "face_detection_yunet/face_detection_yunet_2023mar.onnx")
 ESRGAN_URL = os.environ.get("ORACLE_ESRGAN_URL",
@@ -75,6 +77,20 @@ except Exception as e:
     casc = cv2.CascadeClassifier(cv2.data.haarcascades + "haarcascade_frontalface_default.xml")
     for (x, y, fw, fh) in casc.detectMultiScale(cv2.cvtColor(img, cv2.COLOR_BGR2GRAY), 1.1, 6, minSize=(20, 20)):
         faces.append([float(x), float(y), float(fw), float(fh), 0.7])
+if job.get("gender_model"):  # who each face is: InsightFace's gender model, on the face centred at 96x96
+    try:
+        import numpy as np
+        net = cv2.dnn.readNetFromONNX(job["gender_model"])
+        for f in faces:
+            x, y, fw, fh = f[:4]
+            cx, cy, s = x + fw / 2, y + fh / 2, 96 / (max(fw, fh) * 1.5)
+            M = np.array([[s, 0, 48 - cx * s], [0, s, 48 - cy * s]], dtype=np.float32)
+            a = cv2.warpAffine(img, M, (96, 96), borderValue=0)
+            net.setInput(cv2.dnn.blobFromImage(a, 1.0, (96, 96), (0, 0, 0), swapRB=True))
+            p = net.forward()[0]
+            f.append(float(p[1] - p[0]))  # > 0 male, < 0 female
+    except Exception as e:
+        print("ORACLE gender model unavailable: %s" % e, flush=True)
 json.dump(faces, open(job["out"], "w"))
 '''
 
@@ -201,7 +217,7 @@ def _ensure_detector(progress) -> Path:
     py = songgen.ensure_python(progress)
     stamp = songgen.env_dir() / "faces.json"
     if not stamp.exists():
-        songgen._pip(py, ["opencv-python-headless>=4.8"], progress, "installing the face finder (one time)")
+        songgen._pip(py, ["opencv-python-headless>=4.8,<5"], progress, "installing the face finder (one time)")
         stamp.write_text(json.dumps({"when": time.time()}))
     model = _assets() / "face_detection_yunet_2023mar.onnx"
     if not model.exists():
@@ -215,16 +231,25 @@ def _ensure_detector(progress) -> Path:
 def find_faces(image: Path, progress=None) -> list:
     """Faces in the picture, biggest first: [{x, y, w, h, score}]."""
     model = _ensure_detector(progress)
+    gm = _assets() / "genderage.onnx"
+    if not gm.exists():
+        try:
+            imagegen.download(GENDER_URL, gm, progress, "downloading the face reader")
+        except Exception:
+            pass  # faces are still fixed, just without knowing who is who
     out = imagegen.images_dir() / "work" / f"faces-{time.time_ns()}.json"
     out.parent.mkdir(exist_ok=True)
     setup._say(progress, "fixing faces: looking for faces")
-    _run_worker(DETECT_WORKER, "faces", {"image": str(image), "model": str(model), "out": str(out)}, progress,
+    _run_worker(DETECT_WORKER, "faces", {"image": str(image), "model": str(model), "out": str(out),
+                                          "gender_model": str(gm) if gm.exists() else ""}, progress,
                 "finding faces")
     try:
         raw = json.loads(out.read_text())
     finally:
         out.unlink(missing_ok=True)
-    faces = [{"x": f[0], "y": f[1], "w": f[2], "h": f[3], "score": f[4]} for f in raw if f[2] >= 12 and f[3] >= 12]
+    faces = [{"x": f[0], "y": f[1], "w": f[2], "h": f[3], "score": f[4],
+              "gender": ("male" if f[5] > 0 else "female") if len(f) > 5 and abs(f[5]) >= 1.5 else None}
+             for f in raw if f[2] >= 12 and f[3] >= 12]
     return sorted(faces, key=lambda f: -f["w"] * f["h"])
 
 
@@ -234,6 +259,36 @@ def _box(face: dict, W: int, H: int, pad: float = 1.9) -> tuple:
     x0 = int(max(0, min(cx - side / 2, W - side)))
     y0 = int(max(0, min(cy - side / 2, H - side)))
     return x0, y0, int(side)
+
+
+_PAIRS = [("man", "woman"), ("men", "women"), ("boy", "girl"), ("boys", "girls"), ("male", "female"),
+          ("husband", "wife"), ("groom", "bride"), ("father", "mother"), ("dad", "mom"), ("king", "queen"),
+          ("prince", "princess"), ("actor", "actress"), ("masculine", "feminine"), ("son", "daughter"),
+          ("brother", "sister"), ("boyfriend", "girlfriend"), ("gentleman", "lady"), ("gentlemen", "ladies")]
+_SWAP = {"male": {f: m for m, f in _PAIRS}, "female": {m: f for m, f in _PAIRS}}
+FACE_GENDER = {"male": ("a man's face, male, masculine features",
+                        "woman, female, feminine face, makeup, lipstick, long eyelashes"),
+               "female": ("a woman's face, female, feminine features",
+                          "man, male, masculine face, beard, stubble, moustache")}
+
+
+def for_gender(prompt: str, gender: str | None) -> tuple:
+    """The prompt for repainting one face, and extra negatives: each person keeps their own gender, even when the
+    picture's prompt describes several people ("a man and a woman")."""
+    if gender not in FACE_GENDER:
+        return prompt, ""
+    swap = _SWAP[gender]
+    # keep only this person's side of the description
+    p = re.sub(r"\b[A-Za-z]+\b", lambda m: _case(swap.get(m.group(0).lower()), m.group(0)), prompt or "")
+    p = re.sub(r"\b(\w+) and (?:an? )?\1\b", r"\1", p)  # "a man and a man" -> "a man"
+    pos, neg = FACE_GENDER[gender]
+    return ", ".join(x for x in (pos, p) if x), neg
+
+
+def _case(new, old):
+    if not new:
+        return old
+    return new.capitalize() if old[:1].isupper() else new
 
 
 def fix_faces(image, prompt: str = "", negative: str = "", settings: dict | None = None, progress=None,
@@ -274,8 +329,9 @@ def fix_faces(image, prompt: str = "", negative: str = "", settings: dict | None
 
         def say(msg, i=i):
             setup._say(progress, f"fixing face {i} of {len(faces)}: {msg}" if len(faces) > 1 else f"fixing the face: {msg}")
-        p = ", ".join(x for x in (prompt, FACE_PROMPT) if x)
-        n = ", ".join(x for x in (negative, FACE_NEGATIVE) if x)
+        fp, fn = for_gender(prompt, f.get("gender"))
+        p = ", ".join(x for x in (fp, FACE_PROMPT) if x)
+        n = ", ".join(x for x in (negative, fn, FACE_NEGATIVE) if x)
         try:
             out = imagegen.generate(p, n, work_size, work_size, seed=st.get("seed"), progress=say, init_image=str(cp),
                                     strength=s, model_id=m["id"], steps=st.get("steps"), cfg=st.get("cfg"),
