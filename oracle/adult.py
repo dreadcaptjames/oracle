@@ -17,7 +17,7 @@ _MINOR = re.compile(
     r"\b(child|children|childlike|kid|kids|minor|minors|underage|under[- ]?age|preteen|pre[- ]?teen|teen|teens|"
     r"teenage|teenager|adolescent|juvenile|toddler|infant|baby|babies|loli|lolis|lolicon|shota|shotacon|"
     r"schoolgirl|schoolboy|school\s+uniform|elementary|middle\s+school|junior\s+high|young\s+girl|young\s+boy|"
-    r"little\s+girl|little\s+boy|girl\s+child|boy\s+child|daughter|son|\d\s*-?\s*years?\s*-?\s*old|"
+    r"little\s+girl|little\s+boy|girl\s+child|boy\s+child|(?:[1-9]|1[0-7])\s*-?\s*(?:years?|yrs?)\s*-?\s*old|"
     r"aged?\s+(?:[1-9]|1[0-7])\b|(?:[1-9]|1[0-7])\s*(?:yo|y/o|yrs?)\b)", re.I)
 _SEXUAL = re.compile(r"\b(nsfw|nude|nudity|naked|topless|explicit|sex|sexual|sexy|erotic|porn|lewd|hentai|"
                      r"breasts?|nipples?|genitals?|penis|vagina|pussy|lingerie|undress|aroused?|orgasm)\b", re.I)
@@ -57,9 +57,14 @@ def set_enabled(on: bool) -> bool:
     return bool(on)
 
 
+# Words that look young but aren't about age: "baby hairs" at a hairline, "baby blue", "kid gloves", ...
+_BENIGN = re.compile(r"\bbaby[- ]?(?:hairs?|blue|pink|powder|oil|breath|fat|teeth|face[d]?|smooth)\b|\bkid[- ]gloves?\b|"
+                     r"\b(?:his|her|their|a)\s+(?:adult\s+)?(?:son|daughter|kids?|children)\b", re.I)
+
+
 def check(text: str):
     """Raise Refused for prompts that involve minors in a way ORACLE won't paint."""
-    t = text or ""
+    t = _BENIGN.sub(" ", text or "")
     if _MINOR.search(t) and (enabled() or _SEXUAL.search(t)):
         raise Refused("ORACLE won't paint this: with adult content on, pictures can't involve anyone under 18 "
                       "or childlike features. Describe clearly adult people instead.")
