@@ -246,12 +246,25 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path.startswith("/api/agent/file/"):  # files the agent saved
                 from urllib.parse import unquote
                 from . import agent
-                name = unquote(self.path.rsplit("/", 1)[-1])
+                import mimetypes
+                raw, _, qs = self.path.partition("?")
+                name = unquote(raw.rsplit("/", 1)[-1])
                 f = agent.out_dir() / name
                 if "/" in name or "\\" in name or name.startswith(".") or not f.is_file():
                     return self._send(404, b"not found", "text/plain")
-                ctype = "image/png" if name.endswith(".png") else "text/plain; charset=utf-8"
-                return self._send(200, f.read_bytes(), ctype)
+                ctype = mimetypes.guess_type(name)[0] or "application/octet-stream"
+                if ctype.startswith("text/") or name.endswith((".md", ".py", ".json", ".csv", ".log")):
+                    ctype = (ctype if ctype.startswith("text/") else "text/plain") + "; charset=utf-8"
+                data = f.read_bytes()
+                if "download=1" in qs:
+                    self.send_response(200)
+                    self.send_header("Content-Type", ctype)
+                    self.send_header("Content-Length", str(len(data)))
+                    self.send_header("Content-Disposition", 'attachment; filename="%s"' % name.replace('"', ""))
+                    self.end_headers()
+                    self.wfile.write(data)
+                    return
+                return self._send(200, data, ctype)
             if self.path.startswith("/api/code/"):
                 return self._code_get()
             if self.path == "/api/logos":

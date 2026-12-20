@@ -781,6 +781,7 @@ body.code #q::placeholder{color:var(--accent2)}
 .cp-work>summary{cursor:pointer;opacity:.85}
 .cp-after{margin:.6em 0;display:flex;flex-direction:column;gap:.5em}
 .cp-files,.cp-sugg{display:flex;flex-wrap:wrap;gap:.4em;align-items:center}
+.agent-files{margin:10px 0}.agent-files .af-h{font-weight:600;margin-bottom:6px}.agent-files .af{margin:6px 0}.agent-files img{max-width:100%;max-height:420px;border-radius:8px;display:block;margin-bottom:4px}.agent-files .af-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.agent-files .btn{padding:3px 10px;border:1px solid currentColor;border-radius:6px;text-decoration:none;opacity:.85}
 </style>
 </head>
 <body>
@@ -1204,7 +1205,10 @@ function hl(code,lang){
   else if(KW.has(t)||(lang==='sql'&&KW.has(t.toLowerCase())))cls='k';else if(code[re.lastIndex]==='(')cls='f';
   out+=cls?`<span class="tk-${cls}">${esc(t)}</span>`:esc(t)}
  return out+esc(code.slice(last))}
-function inline(t){return esc(t).replace(/`([^`\n]+)`/g,'<code class="inl">$1</code>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>')}
+function inline(t){return esc(t).replace(/`([^`\n]+)`/g,'<code class="inl">$1</code>').replace(/\[([^\]\n]+)\]\(((?:https?:\/\/|\/api\/)[^\s)"'<>]+)\)/g,'<a href="$2" target="_blank" rel="noopener">$1</a>').replace(/\*\*([^*\n]+)\*\*/g,'<b>$1</b>')}
+function agentFiles(files){if(!files||!files.length)return null;const g=document.createElement('div');g.className='agent-files';
+ g.innerHTML='<div class="af-h">Saved files</div>'+files.map(f=>{const u='/api/agent/file/'+encodeURIComponent(f),img=/\.(png|jpe?g|gif|webp)$/i.test(f);
+  return `<div class="af">${img?`<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="${esc(f)}"></a>`:''}<div class="af-row"><span>${esc(f)}</span><a class="btn" href="${u}" target="_blank" rel="noopener">Open</a><a class="btn" href="${u}?download=1" download="${esc(f)}">Download</a></div></div>`}).join('');return g}
 function md(text){
  let html='',last=0,m;const re=/```([\w#+.-]*)[^\n]*\n([\s\S]*?)```/g;
  const para=t=>t.trim()?t.trim().split(/\n{2,}/).map(p=>{const ls=p.split('\n');
@@ -3026,6 +3030,7 @@ async function agentTask(task,opts){
  catch(e){if(e.name==='AbortError')final=stoppedCard(label,'',[]);else final={question:label,answer:'That did not work: '+e.message,kind:'unknown',confidence:0,solver:'error',reasoning:[]}}
  const steps=ul.outerHTML;
  if(final){final.reasoning=(final.reasoning||[]);fill(d,final);const s2=document.createElement('div');s2.innerHTML=steps;const md=d.querySelector('.md,.answer-text');if(md)md.before(s2.firstChild);
+  const fg=agentFiles(final.meta&&final.meta.agent&&final.meta.agent.files);if(fg)(d.querySelector('.md,.answer-text')||d).after(fg);
   if(final.kind!=='stopped')save(final)}
  $('#liveask').hidden=true;if(liveOn)$('#livestat').textContent='The agent has finished; its window is closed.';
  document.body.classList.remove('thinking');setBusy(false);toBottom();q.focus()}
