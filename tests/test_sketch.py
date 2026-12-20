@@ -160,3 +160,26 @@ def test_sketch_boost_uses_sketch_prompt_and_face(tmp_path, monkeypatch):
     a = o._sketch_boost(hist, None)
     assert seen["p"] == "a man, wide nose" and seen["refs"][0].endswith("src.face.jpg") and seen["face"] and seen["seed"] == 42
     assert a.meta["images"] and "7/10" in a.answer and "up from 4/10" in a.answer
+
+
+def test_sketch_boost_flux_uses_draft_and_face(tmp_path, monkeypatch):
+    from oracle import core, imagegen, imageedit
+    monkeypatch.setattr(imagegen, "images_dir", lambda: tmp_path)
+    _img(tmp_path / "src.face.jpg", "white")
+    _img(tmp_path / "draft.png", "gray")
+    seen = {}
+
+    def comp(images, instruction, aspect="", seed=None, guidance=None, progress=None, **k):
+        seen.update(images=images, instruction=instruction, seed=seed, guidance=guidance)
+        return {"path": str(_img(tmp_path / f"k{seed}{guidance}.png", "gray"))}
+    monkeypatch.setattr(imageedit, "compose", comp)
+    monkeypatch.setattr(sketch, "likeness", lambda f, d, p=None: [8.0] * len(d))
+    o = core.Oracle.__new__(core.Oracle)
+    o._effort = "instant"
+    hist = [{"meta": {"prompt": "a man", "images": [{"file": "draft.png"}],
+                      "sketch": {"seed": 7, "face": "src.face.jpg", "model": "flux-dev", "score": 5, "scorer": "face",
+                                 "full_prompt": "a man with a (wide nose:1.3)"}}}]
+    a = o._sketch_boost(hist, None)
+    assert seen["images"][0].endswith("draft.png") and seen["images"][1].endswith("src.face.jpg")
+    assert "wide nose" in seen["instruction"] and ":1.3" not in seen["instruction"] and seen["seed"] == 7
+    assert "Kontext" in a.answer and "8/10" in a.answer

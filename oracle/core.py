@@ -278,37 +278,69 @@ class Oracle:
                      if f and (d / _P(str(f)).name).is_file()), None)
         if not face:
             return bad("The reference photo from that sketch is gone. Run /sketch on it again.")
-        try:
-            m = sketch.sdxl_model(imagemodels.listing())
-        except Exception:
-            m = {"id": None, "arch": "sdxl", "preset": "lightning"}
-        prompt, negative = sk.get("prompt") or "", sk.get("negative") or ""
-        if m.get("id") != info.get("model"):  # the short prompt was written for the sketch's painter
-            prompt = sketch.tighten(prompt, 70)
         level = getattr(self, "_effort", None) or eff.DEFAULT
         tries = {"instant": 1, "think": 3}.get(level, 6)
         seed = int(info.get("seed") or 1)
+        prompt, negative = sk.get("prompt") or "", sk.get("negative") or ""
+        draft = next((d / _P(str(i.get("file", ""))).name for i in (sk.get("images") or [])
+                      if (d / _P(str(i.get("file", ""))).name).is_file()), None)
+        flux_first = str(info.get("model") or "").startswith("flux")
+        say = on_status or (lambda m_: None)
 
-        def paint_ref(p, n, s, strength):
-            return refpaint.generate(p, n or imagegen.DEFAULT_NEGATIVE, [str(face)], width=832, height=1024, seed=s,
-                                     model_id=m.get("id"), strength=strength, progress=on_status, face=True)["path"]
-        try:
-            r = sketch.boost(face, prompt, negative, paint_ref, seed, tries=tries, on_status=on_status)
-        except Exception as e:
-            if e.__class__.__name__ == "Cancelled":
-                raise
-            return bad(f"Likeness boost couldn't paint: {e}")
+        def via_flux():
+            """FLUX: Kontext takes the best draft and the real face together and repaints the draft's face to match."""
+            from . import imageedit
+            desc = info.get("full_prompt") or prompt
+            base = draft or face
+
+            def paint_ref(p, n, s, guidance):
+                return imageedit.compose([str(base), str(face)], sketch.KONTEXT_BOOST.format(desc=sketch.unweight(desc)),
+                                         aspect="portrait", seed=s, guidance=guidance, progress=on_status)["path"]
+            r = sketch.boost(face, desc, negative, paint_ref, seed, tries=tries, on_status=on_status,
+                             strengths=(2.5, 3.5, 4.5))
+            r["how"] = (f"FLUX Kontext repainted the best draft's face from the real photo (guidance {r['strength']}), "
+                        f"seed {r['seed']}")
+            return r, {"name": "FLUX.1 Kontext"}
+
+        def via_sdxl():
+            try:
+                m = sketch.sdxl_model(imagemodels.listing())
+            except Exception:
+                m = {"id": None, "arch": "sdxl", "preset": "lightning"}
+            pr = prompt if m.get("id") == info.get("model") else sketch.tighten(prompt, 70)
+
+            def paint_ref(p, n, s, strength):
+                return refpaint.generate(p, n or imagegen.DEFAULT_NEGATIVE, [str(face)], width=832, height=1024, seed=s,
+                                         model_id=m.get("id"), strength=strength, progress=on_status, face=True)["path"]
+            r = sketch.boost(face, pr, negative, paint_ref, seed, tries=tries, on_status=on_status)
+            r["how"] = (f"Painted from the sketch's prompt with the real face fed into the model (IP-Adapter Face, "
+                        f"strength {r['strength']}), seed {r['seed']}")
+            return r, m
+
+        order = (via_flux, via_sdxl) if flux_first else (via_sdxl, via_flux)
+        r, err = None, None
+        for way in order:
+            try:
+                r, m = way()
+                break
+            except Exception as e:
+                if e.__class__.__name__ == "Cancelled":
+                    raise
+                err = e
+                if way is order[0]:
+                    say(f"that way didn't work ({str(e)[:100]}); trying the other painter")
+        if r is None:
+            return bad(f"Likeness boost couldn't paint: {err}")
         before = info.get("score")
         how = f"{r['score']:g}/10 (face match)" if r["score"] is not None else "not measured (no face found)"
         lines = [f"**Likeness boost:** {how}" + (f", up from {before:g}/10 for the prompt alone" if r["score"] is not None and isinstance(before, (int, float))
                                                   and info.get("scorer") == "face" and r["score"] > before else "") + ".",
-                 "", f"Painted from the sketch's prompt with the real face fed into the model (IP-Adapter Face, strength "
-                 f"{r['strength']}), seed {r['seed']}, with {m.get('name') or 'the default model'}."]
-        trace = [f"Seed {x['seed']}, face strength {x['strength']}: " + (f"{x['score']:g}/10" if x["score"] is not None else "no face found")
+                 "", f"{r['how']}, with {m.get('name') or 'the default model'}."]
+        trace = [f"Seed {x['seed']}, strength {x['strength']}: " + (f"{x['score']:g}/10" if x["score"] is not None else "no face found")
                  for x in r["drafts"]]
         return Answer(" ".join(x for x in lines if x), "image:" + (m.get("name") or "sdxl"), 0.8, trace, format="image",
                       meta={"kind": "image", "images": [{"file": _P(r["best"]).name, "seed": r["seed"]}],
-                            "prompt": prompt, "negative": negative, "width": 832, "height": 1024})
+                            "prompt": r["prompt"], "negative": negative, "width": 832, "height": 1024})
 
     def _browse(self, q, on_status):
         """Go to a website and find what was asked (browse.py), with direct links."""

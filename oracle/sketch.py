@@ -302,6 +302,12 @@ def pick_model(listing: dict) -> dict:
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
 
 
+KONTEXT_BOOST = ("Repaint the person in the left image so their face is exactly the person in the right image: the same "
+                 "face shape, eyes, brows, nose, mouth, jaw, skin, hairline and every mark. Keep the left image's pose, "
+                 "framing, lighting and photo style; output only the left image, one person, photorealistic, sharp "
+                 "focus on the eyes. The face, for reference: {desc}")
+
+
 def sdxl_model(listing: dict) -> dict:
     """The most photoreal installed SDXL model (Likeness boost needs SDXL for the face adapter)."""
     m = pick_model({**listing, "models": [x for x in listing.get("models", []) if x.get("arch") == "sdxl"]})
@@ -334,7 +340,7 @@ def boost(face, prompt: str, negative: str, paint_ref, seed: int, tries: int = 4
     scores = match(face, [s[0] for s in shots], on_status) if match else None
     scores = scores or [None] * len(shots)
     k = max(range(len(shots)), key=lambda n: scores[n] if scores[n] is not None else -1)
-    return {"best": shots[k][0], "score": scores[k], "strength": shots[k][1], "seed": shots[k][2],
+    return {"best": shots[k][0], "score": scores[k], "prompt": prompt, "strength": shots[k][1], "seed": shots[k][2],
             "drafts": [{"path": s[0], "strength": s[1], "seed": s[2], "score": scores[n]} for n, s in enumerate(shots)]}
 
 
