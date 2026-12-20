@@ -1003,6 +1003,8 @@ body.code #q::placeholder{color:var(--accent2)}
       <path d="M20 80 H38 V72 A30 30 0 1 1 62 72 V80 H80" fill="none" stroke="var(--accent2)" stroke-width="8" stroke-linejoin="round" stroke-linecap="round"/>
       <circle cx="50" cy="44.5" r="12" fill="var(--accent)"/></svg><b>ORACLE</b></div>
     <div class="status" id="status" title=""><span class="dot" id="dot"></span><span id="stext">connecting…</span></div>
+    <div id="busy" role="status" aria-live="polite" style="display:none;position:fixed;left:50%;transform:translateX(-50%);top:8px;z-index:60;max-width:min(560px,94vw);background:var(--panel,#1c1c22);color:inherit;border:1px solid rgba(255,190,80,.55);border-radius:12px;padding:7px 12px;font-size:13px;box-shadow:0 4px 18px rgba(0,0,0,.35)"><div style="display:flex;gap:8px;align-items:center"><span style="width:8px;height:8px;border-radius:50%;background:#ffb347;flex:none;animation:busyp 1.2s infinite"></span><b id="busyT" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></b><span id="busyM" style="opacity:.7;white-space:nowrap;margin-left:auto"></span></div><div id="busyS" style="opacity:.8;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div><div id="busyB" style="height:4px;background:rgba(255,255,255,.12);border-radius:3px;margin-top:5px;overflow:hidden;display:none"><i style="display:block;height:100%;width:0;background:#ffb347;transition:width .6s"></i></div></div>
+    <style>@keyframes busyp{50%{opacity:.25}}</style>
     <button class="iconbtn" id="codeBtn" aria-pressed="false" aria-label="Code workspace" title="Code: work on a project (GitHub repo or folder)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-code"></use></svg></button>
     <span id="convMenuWrap"><button class="iconbtn" id="convMenuBtn" aria-haspopup="true" aria-expanded="false" aria-label="This conversation" title="Rename or delete this conversation" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-more"></use></svg></button>
      <div id="convMenu" role="menu" hidden><div class="cm-title" id="cmTitle"></div><button type="button" role="menuitem" id="cmRename"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg> Rename</button><button type="button" role="menuitem" id="cmDelete" class="danger"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg> Delete</button></div></span>
@@ -3353,7 +3355,14 @@ function refreshStatus(){fetch('/api/status').then(r=>r.json()).then(s=>{$('#dot
  $('#stext').innerHTML=`${s.solvers.length} engines<span class="model">${s.llm?' · '+esc(s.model):' · no local model'}</span>`;
  $('#status').title=s.solvers.join(', ')}).catch(()=>$('#stext').textContent='offline')}
 
-apply();renderConvs();refreshStatus();pollSetup();
+function showBusy(a){const b=$('#busy');if(!b)return;if(!a||!a.busy){b.style.display='none';return}
+ b.style.display='';$('#busyT').textContent=(a.task||'Working')+(a.device?' · from '+a.device:'');
+ const m=Math.floor(a.seconds/60),sec=a.seconds%60;
+ $('#busyM').textContent=(m?m+'m ':'')+sec+'s'+(a.waiting?' · '+a.waiting+' waiting':'');
+ $('#busyS').textContent=a.step?quip(a.step):'Busy - anything new you ask will wait its turn';
+ const bar=$('#busyB');if(a.percent!=null){bar.style.display='';bar.firstChild.style.width=a.percent+'%';$('#busyM').textContent=Math.round(a.percent)+'% · '+$('#busyM').textContent}else bar.style.display='none'}
+function pollBusy(){fetch('/api/status').then(r=>r.json()).then(s=>{showBusy(s.activity);setTimeout(pollBusy,s.activity&&s.activity.busy?1500:4000)}).catch(()=>setTimeout(pollBusy,6000))}
+apply();renderConvs();refreshStatus();pollSetup();pollBusy();
 </script>
 <script>
 /* On phones the on-screen keyboard shrinks the visible area. Size the app to what's actually visible and keep the

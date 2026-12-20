@@ -28,6 +28,9 @@ class StreamJob:
         self.cond = threading.Condition()
 
     def emit(self, kind: str, data):
+        if kind == "status":
+            from . import activity
+            activity.status(data)
         with self.cond:
             self.events.append((kind, data))
             self.cond.notify_all()
@@ -60,7 +63,11 @@ def start(work, lock=None) -> StreamJob:
     with _lock:
         _jobs[job.id] = job
 
+    from . import activity
+    task, device = getattr(activity._local, "task", ""), getattr(activity._local, "device", "")
+
     def run():
+        activity.set_task(task, device)
         jobs.begin()
         try:
             if lock is not None:

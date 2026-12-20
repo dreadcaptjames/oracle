@@ -44,7 +44,8 @@ def make_handler(oracle, remote=False, lock=None):
     """remote: the handler for other devices (sign-in required, some actions refused). Pass the same `lock` to
     every handler so jobs from all devices share one queue."""
     page = resources.files("oracle.web").joinpath("index.html").read_bytes()
-    lock = lock or threading.Lock()
+    from . import activity
+    lock = lock or activity.TrackedLock()
     from . import updates as _updates
     _updates.start_background(busy_check=lock.locked)
     if not remote:
@@ -75,6 +76,8 @@ def make_handler(oracle, remote=False, lock=None):
         def do_POST(self):
             if remote and not self._gate("POST"):
                 return
+            from . import activity
+            activity.set_task(activity.label_for_path(self.path), "phone or other device" if remote else "this PC")
             return self._dispatch_post()
 
         def _common(self) -> bool:
@@ -165,6 +168,8 @@ def make_handler(oracle, remote=False, lock=None):
                 ready = bool(llm and llm.available() and setup.has_model(llm.model))
                 st = {"llm": ready, "model": llm.model if llm else None, "web": oracle.web,
                       "solvers": [s.name for s in oracle.solvers]}
+                from . import activity
+                st["activity"] = activity.snapshot()
                 return self._send(200, json.dumps(st).encode(), "application/json")
             if self.path.startswith("/api/upload/"):
                 return self._upload_file()
@@ -1387,6 +1392,9 @@ def make_handler(oracle, remote=False, lock=None):
                 pass
 
         def _event(self, kind, data):
+            if kind == "status":
+                from . import activity
+                activity.status(data)
             try:
                 self.wfile.write(f"event: {kind}\ndata: {json.dumps(data)}\n\n".encode())
                 self.wfile.flush()
@@ -1805,7 +1813,9 @@ def make_handler(oracle, remote=False, lock=None):
 
             def work(emit):
                 oracle._conv = conv
-                from . import taste
+                from . import taste, activity
+                activity.set_task(("Answering: " if not str(q).startswith("/") else "Running ") + str(q)[:90],
+                                  "phone or other device" if remote else "this PC")
                 taste.REQUEST["off"] = bool(conv.get("style_off"))
                 a = oracle.ask(q, on_token=lambda t: emit("token", t), on_status=lambda m: emit("status", m), web=web,
                                attachments=attach, history=history, reply_to=reply_to, image_mode=image_mode,
