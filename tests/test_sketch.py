@@ -183,3 +183,13 @@ def test_sketch_boost_flux_uses_draft_and_face(tmp_path, monkeypatch):
     assert seen["images"][0].endswith("draft.png") and seen["images"][1].endswith("src.face.jpg")
     assert "wide nose" in seen["instruction"] and ":1.3" not in seen["instruction"] and seen["seed"] == 7
     assert "Kontext" in a.answer and "8/10" in a.answer
+
+
+def test_pick_model_designs_for_long_prompts():
+    real = {"id": "jugg", "name": "Juggernaut XL", "arch": "sdxl", "preset": "sdxl", "installed": True}
+    flux = {"id": "flux-dev", "arch": "flux", "installed": False}
+    qwen = {"id": "qwen-image", "arch": "qwen", "installed": True}
+    L = lambda ms: {"models": ms, "default": "jugg"}
+    assert sketch.pick_model(L([real, flux]))["id"] == "flux-dev"          # downloads rather than cut the prompt
+    assert sketch.pick_model(L([real, flux, qwen]))["id"] == "qwen-image"  # installed long-prompt model first
+    assert sketch.long_prompt(qwen) and not sketch.long_prompt(real)

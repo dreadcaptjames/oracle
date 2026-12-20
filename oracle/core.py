@@ -207,13 +207,27 @@ class Oracle:
             m = sketch.pick_model(imagemodels.listing())
         except Exception:
             m = {"id": None, "arch": "sdxl", "preset": "lightning"}
-        sd = m.get("arch") in ("sdxl", "sd15")
+        sd = not sketch.long_prompt(m)
         if on_status:
-            on_status(f"painting the drafts with {m.get('name') or 'the default model'}")
+            on_status(f"painting the drafts with {m.get('name') or 'the default model'}"
+                      + ("" if m.get("installed", True) else " (it downloads once)"))
+        fell = {}
 
         def paint(prompt, negative, seed=None):
-            return imagegen.generate(prompt, negative or imagegen.DEFAULT_NEGATIVE, width=832, height=1024, seed=seed,
-                                     model_id=m.get("id"), progress=on_status)["path"]
+            if not fell:
+                try:
+                    return imagegen.generate(prompt, negative or imagegen.DEFAULT_NEGATIVE, width=832, height=1024,
+                                             seed=seed, model_id=m.get("id"), progress=on_status)["path"]
+                except Exception as e:
+                    if e.__class__.__name__ == "Cancelled" or sd:
+                        raise
+                    fell["m"] = sketch.short_model(imagemodels.listing())
+                    fell["why"] = str(e)[:160]
+                    if on_status:
+                        on_status(f"{m.get('name')} couldn't paint ({fell['why']}); falling back to SDXL, which only "
+                                  "reads the first ~70 words")
+            return imagegen.generate(sketch.tighten(prompt, 70), negative or imagegen.DEFAULT_NEGATIVE, width=832,
+                                     height=1024, seed=seed, model_id=fell["m"].get("id"), progress=on_status)["path"]
         try:
             r = sketch.run(src, self.llm, hint, rounds=rounds, paint=paint, on_status=on_status, per_round=per_round,
                            words=70 if sd else 0, weights=sd, deep=level != "instant")
@@ -248,7 +262,13 @@ class Oracle:
         trace = [f"Round {d['round']}, seed {d['seed']}: likeness "
                  + (f"{d['score']:g}/10" if d["score"] is not None else "not measured (no face found)")
                  + (" — off: " + "; ".join(d["off"][:5]) if d["off"] else "") for d in r["drafts"]]
-        trace.append(f"Drafts painted with {m.get('name') or m.get('id') or 'the default model'}.")
+        trace.append(f"Drafts painted with {m.get('name') or m.get('id') or 'the default model'}."
+                     + (f" It failed ({fell['why']}), so they fell back to SDXL with the prompt cut to 70 words."
+                        if fell else ""))
+        if fell:
+            lines += ["", f"⚠️ {m.get('name')} couldn't run here, so the drafts fell back to SDXL, which reads only "
+                      "~70 words: the likeness is limited. The full forensic prompt above is the one to use with FLUX "
+                      "or Qwen-Image."]
         meta = {"kind": "prompt", "prompt": r["prompt"], "negative": r["negative"],
                 "sketch": {"score": r["score"], "seed": r.get("seed"), "scorer": r["scorer"], "model": m.get("id"),
                            "face": _P(r["face"]).name, "source": src.name,
@@ -284,7 +304,7 @@ class Oracle:
         prompt, negative = sk.get("prompt") or "", sk.get("negative") or ""
         draft = next((d / _P(str(i.get("file", ""))).name for i in (sk.get("images") or [])
                       if (d / _P(str(i.get("file", ""))).name).is_file()), None)
-        flux_first = str(info.get("model") or "").startswith("flux")
+        qwen_first = str(info.get("model") or "").startswith("qwen")
         say = on_status or (lambda m_: None)
 
         def via_flux():
@@ -302,6 +322,19 @@ class Oracle:
                         f"seed {r['seed']}")
             return r, {"name": "FLUX.1 Kontext"}
 
+        def via_qwen():
+            """Qwen-Image-Edit: the best draft and the real face as two references, with the full dossier."""
+            from . import qwenedit
+            desc = info.get("full_prompt") or prompt
+            base = draft or face
+
+            def paint_ref(p, n, s, _):
+                return qwenedit.remix([str(base), str(face)], sketch.QWEN_BOOST.format(desc=sketch.unweight(desc)),
+                                      fmt="poster", seed=s, progress=on_status)["path"]
+            r = sketch.boost(face, desc, negative, paint_ref, seed, tries=tries, on_status=on_status, strengths=("-",))
+            r["how"] = f"Qwen-Image-Edit repainted the best draft's face from the real photo, seed {r['seed']}"
+            return r, {"name": "Qwen-Image-Edit"}
+
         def via_sdxl():
             try:
                 m = sketch.sdxl_model(imagemodels.listing())
@@ -317,7 +350,8 @@ class Oracle:
                         f"strength {r['strength']}), seed {r['seed']}")
             return r, m
 
-        order = (via_flux, via_sdxl) if flux_first else (via_sdxl, via_flux)
+        # FLUX and Qwen read the whole forensic prompt; SDXL (77 tokens) is only the last resort.
+        order = (via_qwen, via_flux, via_sdxl) if qwen_first else (via_flux, via_qwen, via_sdxl)
         r, err = None, None
         for way in order:
             try:
@@ -327,8 +361,8 @@ class Oracle:
                 if e.__class__.__name__ == "Cancelled":
                     raise
                 err = e
-                if way is order[0]:
-                    say(f"that way didn't work ({str(e)[:100]}); trying the other painter")
+                if way is not order[-1]:
+                    say(f"that way didn't work ({str(e)[:100]}); trying the next painter")
         if r is None:
             return bad(f"Likeness boost couldn't paint: {err}")
         before = info.get("score")

@@ -281,22 +281,39 @@ def tighten(prompt: str, words: int) -> str:
     return ", ".join(out)
 
 
+LONG_PROMPT = ("flux-dev", "qwen-image", "flux-schnell")
+
+
 def pick_model(listing: dict) -> dict:
-    """The model that paints real faces best of those installed: FLUX dev, then FLUX schnell, then a photoreal
-    SDXL checkpoint, then the default unless it is an anime/tag model, then the built-in."""
-    ms = [m for m in listing.get("models", []) if m.get("installed")]
-    by = {m["id"]: m for m in ms}
-    for k in ("flux-dev", "flux-schnell"):
+    """The sketch is a long forensic prompt, so it is painted with a model that reads all of it: FLUX dev, then
+    Qwen-Image, then FLUX schnell, installed ones first; if none is installed, FLUX dev (it downloads once).
+    Only when the listing has no long-prompt model at all does it fall back to SDXL (see short_model)."""
+    by = {m["id"]: m for m in listing.get("models", [])}
+    for k in LONG_PROMPT:
+        if k in by and by[k].get("installed", True):
+            return by[k]
+    for k in LONG_PROMPT:
         if k in by:
             return by[k]
+    return short_model(listing)
+
+
+def long_prompt(m: dict) -> bool:
+    return (m.get("arch") in ("flux", "qwen")) or str(m.get("id") or "") in LONG_PROMPT
+
+
+def short_model(listing: dict) -> dict:
+    """Fallback only: the most photoreal installed SDXL model (77-token prompts, so the dossier gets cut)."""
+    ms = [m for m in listing.get("models", []) if m.get("installed")]
+    by = {m["id"]: m for m in ms}
     real = re.compile(r"real|photo|juggernaut|epic|lustify|cyberreal|dreamshaper|zavy|halcyon|copax|ultra", re.I)
     for m in ms:
         if m.get("arch") == "sdxl" and m.get("preset") in ("sdxl", "lightning") and real.search(m.get("name", "") + m["id"]) and not m.get("builtin"):
             return m
     d = by.get(listing.get("default"))
-    if d and d.get("preset") not in ("illustrious", "pony"):
+    if d and d.get("preset") not in ("illustrious", "pony") and not long_prompt(d):
         return d
-    return by.get("sdxl-lightning") or (ms[0] if ms else {"id": None, "arch": "sdxl", "preset": "lightning"})
+    return by.get("sdxl-lightning") or {"id": None, "arch": "sdxl", "preset": "lightning"}
 
 
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
@@ -308,9 +325,15 @@ KONTEXT_BOOST = ("Repaint the person in the left image so their face is exactly 
                  "focus on the eyes. The face, for reference: {desc}")
 
 
+QWEN_BOOST = ("Repaint the person in Picture 1 so their face is exactly the person in Picture 2: the same face shape, "
+              "eyes, brows, nose, mouth, jaw, skin, hairline and every mark. Keep Picture 1's pose, framing, lighting "
+              "and photo style; one person, photorealistic portrait, sharp focus on the eyes. The face, in full "
+              "detail: {desc}")
+
+
 def sdxl_model(listing: dict) -> dict:
     """The most photoreal installed SDXL model (Likeness boost needs SDXL for the face adapter)."""
-    m = pick_model({**listing, "models": [x for x in listing.get("models", []) if x.get("arch") == "sdxl"]})
+    m = short_model({**listing, "models": [x for x in listing.get("models", []) if x.get("arch") == "sdxl"]})
     return m if m.get("arch") == "sdxl" else {"id": None, "arch": "sdxl", "preset": "lightning"}
 
 
