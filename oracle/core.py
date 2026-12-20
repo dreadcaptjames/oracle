@@ -169,7 +169,59 @@ class Oracle:
         return CodeSolver(self.llm, model, rounds=rounds).solve(question, on_token=on_token, on_status=on_status)
 
     COMMANDS = ("image", "studio", "video", "slideshow", "animate", "edit", "song", "music", "thumbnail", "poster",
-                "cover", "design", "game", "code", "search", "noweb", "write", "research", "library", "browse", "prompt", "clone", "cut")
+                "cover", "design", "game", "code", "search", "noweb", "write", "research", "library", "browse", "prompt", "clone", "cut", "sketch")
+
+    def _sketch(self, q, images, on_status):
+        """Sketch artist: a face from an attached photo or a link -> a prompt that paints that face, checked against
+        test paintings the way a witness checks a composite (sketch.py)."""
+        from pathlib import Path as _P
+        from . import sketch, imagegen, effort as eff, adult
+        bad = lambda t: Answer(t, "command", 0.0, [], meta={"kind": "unknown"})
+        url = sketch.find_url(q)
+        hint = q.replace(url, "").strip() if url else q
+        try:
+            if images:
+                src = _P(images[0])
+            elif url:
+                if on_status:
+                    on_status("downloading the picture")
+                src = sketch.fetch(url, imagegen.images_dir() / "work")
+            else:
+                return bad("Attach a photo of the person (📎), or paste a link to their picture after /sketch.")
+        except ValueError as e:
+            return bad(str(e))
+        except Exception as e:
+            return bad(f"I couldn't download that picture: {e}")
+        rounds = {"instant": 0, "think": 2}.get(getattr(self, "_effort", None) or eff.DEFAULT, 4)
+
+        def paint(prompt, negative):
+            return imagegen.generate(prompt, negative or imagegen.DEFAULT_NEGATIVE, width=832, height=1024,
+                                     progress=on_status)["path"]
+        try:
+            r = sketch.run(src, self.llm, hint, rounds=rounds, paint=paint, on_status=on_status)
+        except adult.Refused as e:
+            return bad(str(e))
+        except ValueError as e:
+            return bad(str(e))
+        except Exception as e:
+            if e.__class__.__name__ == "Cancelled":
+                raise
+            return bad(f"I couldn't sketch that face: {e}")
+        lines = ["**Sketch artist's prompt** (paste after /image, or into the Image studio):", "",
+                 "```", r["prompt"], "```"]
+        if r["negative"]:
+            lines += ["", "**Negative prompt:**", "", "```", r["negative"], "```"]
+        if r["drafts"]:
+            lines += ["", f"**Likeness of the best draft:** {r['score']:g}/10 after {len(r['drafts'])} draft(s)."]
+            if r["off"]:
+                lines += ["Still not quite right: " + "; ".join(r["off"][:6])]
+        lines += ["", "**Feature sheet:**", ""] + [f"- **{k.replace('_', ' ')}:** {v}" for k, v in r["sheet"].items()]
+        trace = [f"Draft {i}: likeness {d['score']:g}/10" + (" — off: " + "; ".join(d["off"][:5]) if d["off"] else "")
+                 for i, d in enumerate(r["drafts"], 1)]
+        meta = {"kind": "prompt", "prompt": r["prompt"], "negative": r["negative"], "sketch": {"score": r["score"]}}
+        if r["best"]:
+            meta["images"] = [{"file": _P(r["best"]).name}]
+        return Answer("\n".join(lines), "vision", 0.8, trace, format="markdown", meta=meta)
 
     def _browse(self, q, on_status):
         """Go to a website and find what was asked (browse.py), with direct links."""
@@ -377,6 +429,8 @@ class Oracle:
                     break
         need = lambda what: Answer(f"Tell me what {what} after the command, e.g. /{cmd} a fox in the snow.", "command",
                                    0.0, [], meta={"kind": "unknown"})
+        if cmd == "sketch":
+            return self._sketch(q, images, on_status)
         if cmd == "prompt":
             if not images:
                 return Answer("Attach a photo (📎), then use /prompt to get a prompt that recreates it.", "command", 0.0, [],

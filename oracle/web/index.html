@@ -782,6 +782,7 @@ body.code #q::placeholder{color:var(--accent2)}
 .cp-after{margin:.6em 0;display:flex;flex-direction:column;gap:.5em}
 .cp-files,.cp-sugg{display:flex;flex-wrap:wrap;gap:.4em;align-items:center}
 .agent-files{margin:10px 0}.agent-files .af-h{font-weight:600;margin-bottom:6px}.agent-files .af{margin:6px 0}.agent-files img{max-width:100%;max-height:420px;border-radius:8px;display:block;margin-bottom:4px}.agent-files .af-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.agent-files .btn{padding:3px 10px;border:1px solid currentColor;border-radius:6px;text-decoration:none;opacity:.85}
+.sketch-box{margin:8px 0}.sketch-box figure{margin:0 0 8px}.sketch-box img{max-width:min(100%,360px);border-radius:8px;display:block}.sketch-box figcaption{font-size:.8rem;opacity:.75}.sketch-box .btn{padding:4px 12px;border:1px solid var(--line);border-radius:8px;background:none;color:inherit;cursor:pointer}
 </style>
 </head>
 <body>
@@ -1275,6 +1276,7 @@ const COMMANDS=[
 ['Do','agent',uiIcon('search'),'Agent: ORACLE does a task for you, browsing the web, clicking, reading, running code and saving files (asks before buying, sending or signing in)','force','find three well-reviewed ramen places near Union Square open after 10pm and compare them'],
 ['Create','write',uiIcon('edit'),'Creative writing: story, poem, script, speech… (brief, draft, critique, revise)','force','a short story about a lighthouse keeper who finds a letter'],
 ['Create','image',uiIcon('image'),'Paint a picture','force','a lighthouse at dusk, oil painting'],
+['Create','sketch',uiIcon('image'),'Sketch artist: a face from a photo or a link → a prompt that paints that person, checked against test drafts','force',''],
 ['Create','prompt',uiIcon('image'),'Photo → prompt: attach a photo, get a prompt that recreates the shot','force',''],
 ['Create','studio',uiIcon('settings'),'Image studio: model, size, steps, face fix, upscale (prompt optional)','force',''],
 ['Create','cut',uiIcon('video'),'Edit an attached video: keep the best parts, cut dead air, export for Shorts or Discord','force','a 60 second highlight for Shorts'],
@@ -1348,7 +1350,7 @@ function useCmd(c){
 const MODE_GROUPS=[
  ['Quick','How to answer this one message',[['instant','Instant','Fast, short answer'],['think','Think','Careful answer'],['allin','All in','Biggest model, slowest'],['search','Search the web','Answer from the web'],['noweb','No web','Answer from what it knows']]],
  ['Do & find','Let ORACLE go and get it',[['agent','Agent','Does a task in a browser for you'],['computer','Use my computer','Controls your apps (mouse, keyboard)'],['research','Deep research','Many searches, cited report'],['browse','Browse a site','Find something on a website'],['library','My library','Your files and past chats']]],
- ['Pictures','',[['image','Paint','A picture from words'],['studio','Image studio','Model, size, steps, upscale'],['edit','Edit a photo','Change part of a picture'],['clone','Clone subject','Same subject, new scene'],['prompt','Photo → prompt','Prompt that recreates a photo'],['thumbnail','Thumbnail','YouTube thumbnail with text'],['poster','Poster','Poster with text'],['cover','Cover art','Album / podcast cover']]],
+ ['Pictures','',[['image','Paint','A picture from words'],['studio','Image studio','Model, size, steps, upscale'],['edit','Edit a photo','Change part of a picture'],['clone','Clone subject','Same subject, new scene'],['sketch','Sketch artist','Photo or link → a face-exact prompt'],['prompt','Photo → prompt','Prompt that recreates a photo'],['thumbnail','Thumbnail','YouTube thumbnail with text'],['poster','Poster','Poster with text'],['cover','Cover art','Album / podcast cover']]],
  ['Video & music','',[['video','Video','A clip from words'],['animate','Animate a photo','Bring a picture to life'],['cut','Edit a video','Cut to the best parts, export'],['slideshow','Slideshow','Painted shots in a row'],['videostudio','Video studio','Length, fps, size, seed'],['song','Song','With vocals and lyrics'],['music','Instrumental','Music without vocals'],['musicstudio','Music studio','Lyrics, style, mix, master']]],
  ['Write & build','',[['write','Creative writing','Story, poem, script, speech'],['code','Code','Write and test code'],['design','Web page / UI','HTML design or graphic'],['game','Game','HTML5 game or 3D project']]],
  ['Reasoning','For hard questions',[['oracle','ORACLE (all methods)','Every method, cross-checked']],
@@ -1438,6 +1440,10 @@ function fill(d,r){
  d.querySelector('.copy').onclick=e=>{copyFlash(e.target,r.raw||r.answer,'copy')};
  d.querySelector('.again').onclick=()=>ask(r.question);
  d.querySelector('.rmturn').onclick=()=>removeTurn(d);
+ if(r.meta&&r.meta.sketch){const mdv=d.querySelector('.md');if(mdv){const box=document.createElement('div');box.className='sketch-box';
+  const im=(r.meta.images||[])[0];box.innerHTML=(im?`<figure><img src="${imgUrl(im.file)}" alt="Best draft"><figcaption>Best draft · likeness ${esc(String(r.meta.sketch.score))}/10</figcaption></figure>`:'')+
+   '<button class="btn sk-paint">Paint it</button>';mdv.before(box);
+  box.querySelector('.sk-paint').onclick=()=>ask('/image '+r.meta.prompt);}}
  const kb=d.querySelector('.know');if(kb)kb.onclick=()=>{r.meta.knowledge=r.meta.knowledge===false;fill(d,r);persistConv();
   toast(r.meta.knowledge?'This research is part of the conversation’s knowledge again':'Later answers won’t draw on this research')};
  const gdoc=d.querySelector('.gdoc');if(gdoc)gdoc.onclick=()=>toDrive({kind:'answer',text:`# ${r.question}\n\n${r.raw||r.answer}`,title:r.question.slice(0,90)},'the answer');
@@ -2814,7 +2820,7 @@ async function ask(text,opts){opts=opts||{};
  const sl=parseSlash(question);let force=opts.force||null;
  if(sl){if(sl.kind==='action'){q.value='';grow();setGo();runAction(sl.cmd,sl.rest);return}
   if(sl.kind==='effort')opts.effort={instant:'instant',think:'think',cot:'think',allin:'deep'}[sl.cmd];else force=sl.cmd;
-  if(!sl.rest&&!sending.length&&sl.cmd!=='animate'&&sl.cmd!=='prompt'&&sl.cmd!=='studio'&&sl.cmd!=='edit'){toast(`Write what you want after /${sl.cmd}`);return}}
+  if(!sl.rest&&!sending.length&&sl.cmd!=='animate'&&sl.cmd!=='prompt'&&sl.cmd!=='sketch'&&sl.cmd!=='studio'&&sl.cmd!=='edit'){toast(`Write what you want after /${sl.cmd}`);return}}
  if(sl&&sl.cmd==='edit'&&!uploading()){const imgs=sending.filter(a=>a.kind==='image');let ref=null,src=null;
   if(imgs.length===1){ref=imgs[0].id;src=imgs[0].url}
   else if(!imgs.length){for(const t of (conv.turns||[]).slice().reverse()){const im=t.meta&&t.meta.images;if(im&&im.length){const f=String(im[im.length-1].file||'').split(/[\\/]/).pop();if(f){ref=f;src='/api/image/file/'+encodeURIComponent(f)}break}}}
