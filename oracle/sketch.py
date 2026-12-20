@@ -319,16 +319,16 @@ def short_model(listing: dict) -> dict:
 IMG_EXT = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp")
 
 
-KONTEXT_BOOST = ("Repaint the person in the left image so their face is exactly the person in the right image: the same "
-                 "face shape, eyes, brows, nose, mouth, jaw, skin, hairline and every mark. Keep the left image's pose, "
-                 "framing, lighting and photo style; output only the left image, one person, photorealistic, sharp "
-                 "focus on the eyes. The face, for reference: {desc}")
+KONTEXT_BOOST = ("A brand-new photorealistic portrait photograph, not a copy of either reference. The person is the "
+                 "man or woman from the second reference image: keep their exact identity, face shape, eyes, brows, "
+                 "nose, mouth, jaw, skin, hairline and every mark. Use the first reference only for pose, framing and "
+                 "lighting. Sharp focus on the eyes, natural skin texture. The face in full detail: {desc}")
 
 
-QWEN_BOOST = ("Repaint the person in Picture 1 so their face is exactly the person in Picture 2: the same face shape, "
-              "eyes, brows, nose, mouth, jaw, skin, hairline and every mark. Keep Picture 1's pose, framing, lighting "
-              "and photo style; one person, photorealistic portrait, sharp focus on the eyes. The face, in full "
-              "detail: {desc}")
+QWEN_BOOST = ("A brand-new photorealistic portrait photograph, not a copy of either picture. The person is the one in "
+              "Picture 2: keep their exact identity, face shape, eyes, brows, nose, mouth, jaw, skin, hairline and every "
+              "mark. Use Picture 1 only for pose, framing and lighting. Sharp focus on the eyes, natural skin texture. "
+              "The face in full detail: {desc}")
 
 
 def sdxl_model(listing: dict) -> dict:
@@ -337,8 +337,17 @@ def sdxl_model(listing: dict) -> dict:
     return m if m.get("arch") == "sdxl" else {"id": None, "arch": "sdxl", "preset": "lightning"}
 
 
+def is_copy(path, others, limit: float = 8.0) -> bool:
+    """True when a painting is (a stretched or squeezed copy of) one of the given pictures."""
+    from .imageedit import changed
+    for o in others or ():
+        if o and 0 <= changed(Path(o), Path(path)) < limit:
+            return True
+    return False
+
+
 def boost(face, prompt: str, negative: str, paint_ref, seed: int, tries: int = 4, on_status=None,
-          match="default", strengths=(0.55, 0.7, 0.85)) -> dict:
+          match="default", strengths=(0.55, 0.7, 0.85), copies=()) -> dict:
     """Likeness boost: paint the sketch's prompt with the real face fed straight into the model (IP-Adapter Face),
     on the best draft's seed, at a few face strengths; keep the draft face recognition rates closest.
     paint_ref(prompt, negative, seed, strength) -> path. Returns {best, score, strength, drafts}."""
@@ -354,10 +363,14 @@ def boost(face, prompt: str, negative: str, paint_ref, seed: int, tries: int = 4
                 raise
             say(f"couldn't paint ({str(e)[:120]})")
             p = None
+        if p and is_copy(p, copies):
+            say("that one came back as a copy of an existing picture; discarding it")
+            p = None
         if p:
             shots.append((str(p), st, seed + j // len(strengths)))
     if not shots:
-        raise RuntimeError("no picture could be painted from the real face")
+        raise RuntimeError("the painter only gave back copies of the existing pictures" if copies
+                           else "no picture could be painted from the real face")
     say("likeness boost: matching the faces")
     match = likeness if match == "default" else match
     scores = match(face, [s[0] for s in shots], on_status) if match else None

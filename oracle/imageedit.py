@@ -201,8 +201,10 @@ def _kontext_run(binary, helptext, files, k, image, instruction, seed, steps, gu
     out = imagegen.images_dir() / f"oracle-edit-{time.strftime('%Y%m%d-%H%M%S')}-{seed}.png"
     ref = "--ref-image" if imagegen._flag(helptext, "--ref-image") else "-r"
     cmd = [str(binary), "--diffusion-model", str(files["diffusion"]), "--vae", str(files["vae"]),
-           "--clip_l", str(files["clip_l"]), "--t5xxl", str(files["t5xxl"]), ref, str(image),
-           "-p", instruction, "-W", str(w), "-H", str(h), "--steps", str(steps), "--cfg-scale", "1.0",
+           "--clip_l", str(files["clip_l"]), "--t5xxl", str(files["t5xxl"])]
+    for im in (image if isinstance(image, (list, tuple)) else [image]):
+        cmd += [ref, str(im)]
+    cmd += ["-p", instruction, "-W", str(w), "-H", str(h), "--steps", str(steps), "--cfg-scale", "1.0",
            "-s", str(seed), "-o", str(out)]
     if imagegen._flag(helptext, "--guidance"):
         cmd += ["--guidance", f"{guidance:g}"]
@@ -241,6 +243,34 @@ def stitch(images: list, dest: Path, megapixels: float = 1.6) -> tuple:
         x += im.width
     canvas.resize((W64, H64), Image.LANCZOS).save(dest)
     return dest, spans
+
+
+def multi_ref(images: list, instruction: str, width: int = 832, height: int = 1024, seed=None, steps=None,
+              guidance=None, progress=None) -> dict:
+    """FLUX Kontext with each photo as its own reference (no stitching, aspect kept), painting a NEW picture of
+    width x height. Used by Likeness boost: draft + real face in, a fresh portrait out."""
+    from . import adult
+    from .qwenedit import _shrink
+    adult.check(instruction)
+    binary = imagegen.ensure_runtime(progress)
+    helptext = imagegen._supported(binary)
+    if not imagegen._flag(helptext, "--ref-image") and not imagegen._flag(helptext, "-r"):
+        raise ImageError("this build of the image engine can't paint from reference photos yet")
+    files = ensure_kontext(progress)
+    imagegen.free_gpu_memory()
+    k = kontext()
+    seed = random.randint(1, 2**31 - 1) if seed in (None, "", -1) else int(seed)
+    steps = max(20, min(int(steps or max(k["steps"], 28)), 60))
+    guidance = float(guidance if guidance not in (None, "") else k["guidance"])
+    work = imagegen.images_dir() / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    refs = [_shrink(Path(p), work / f"mref-{time.time_ns()}-{i}.png", 768) for i, p in enumerate(images)]
+    try:
+        return _kontext_run(binary, helptext, files, k, refs, instruction, seed, steps, guidance, width, height,
+                            progress)
+    finally:
+        for r in refs:
+            r.unlink(missing_ok=True)
 
 
 def compose(images: list, instruction: str, aspect: str = "landscape", seed=None, steps=None, guidance=None,

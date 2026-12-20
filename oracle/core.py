@@ -330,11 +330,11 @@ class Oracle:
             base = draft or face
 
             def paint_ref(p, n, s, guidance):
-                return imageedit.compose([str(base), str(face)], sketch.KONTEXT_BOOST.format(desc=sketch.unweight(desc)),
-                                         aspect="portrait", seed=s, guidance=guidance, progress=on_status)["path"]
+                return imageedit.multi_ref([str(base), str(face)], sketch.KONTEXT_BOOST.format(desc=sketch.unweight(desc)),
+                                           832, 1024, seed=s, guidance=guidance, progress=on_status)["path"]
             r = sketch.boost(face, desc, negative, paint_ref, seed, tries=tries, on_status=on_status,
-                             strengths=(2.5, 3.5, 4.5))
-            r["how"] = (f"FLUX Kontext repainted the best draft's face from the real photo (guidance {r['strength']}), "
+                             strengths=(2.5, 3.5, 4.5), copies=[face, draft])
+            r["how"] = (f"FLUX Kontext painted a new portrait from the real photo and the best draft as separate references (guidance {r['strength']}), "
                         f"seed {r['seed']}")
             return r, {"name": "FLUX.1 Kontext"}
 
@@ -347,8 +347,9 @@ class Oracle:
             def paint_ref(p, n, s, _):
                 return qwenedit.remix([str(base), str(face)], sketch.QWEN_BOOST.format(desc=sketch.unweight(desc)),
                                       fmt="poster", seed=s, progress=on_status)["path"]
-            r = sketch.boost(face, desc, negative, paint_ref, seed, tries=tries, on_status=on_status, strengths=("-",))
-            r["how"] = f"Qwen-Image-Edit repainted the best draft's face from the real photo, seed {r['seed']}"
+            r = sketch.boost(face, desc, negative, paint_ref, seed, tries=tries, on_status=on_status, strengths=("-",),
+                             copies=[face, draft])
+            r["how"] = f"Qwen-Image-Edit painted a new portrait from the real photo and the best draft as separate references, seed {r['seed']}"
             return r, {"name": "Qwen-Image-Edit"}
 
         def via_sdxl():
@@ -361,7 +362,7 @@ class Oracle:
             def paint_ref(p, n, s, strength):
                 return refpaint.generate(p, n or imagegen.DEFAULT_NEGATIVE, [str(face)], width=832, height=1024, seed=s,
                                          model_id=m.get("id"), strength=strength, progress=on_status, face=True)["path"]
-            r = sketch.boost(face, pr, negative, paint_ref, seed, tries=tries, on_status=on_status)
+            r = sketch.boost(face, pr, negative, paint_ref, seed, tries=tries, on_status=on_status, copies=[face, draft])
             r["how"] = (f"Painted from the sketch's prompt with the real face fed into the model (IP-Adapter Face, "
                         f"strength {r['strength']}), seed {r['seed']}")
             return r, m

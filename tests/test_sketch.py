@@ -1,3 +1,4 @@
+import pytest
 from pathlib import Path
 
 from oracle import sketch
@@ -169,10 +170,10 @@ def test_sketch_boost_flux_uses_draft_and_face(tmp_path, monkeypatch):
     _img(tmp_path / "draft.png", "gray")
     seen = {}
 
-    def comp(images, instruction, aspect="", seed=None, guidance=None, progress=None, **k):
-        seen.update(images=images, instruction=instruction, seed=seed, guidance=guidance)
-        return {"path": str(_img(tmp_path / f"k{seed}{guidance}.png", "gray"))}
-    monkeypatch.setattr(imageedit, "compose", comp)
+    def comp(images, instruction, w=832, h=1024, seed=None, guidance=None, progress=None, **k):
+        seen.update(images=images, instruction=instruction, seed=seed, guidance=guidance, size=(w, h))
+        return {"path": str(_img(tmp_path / f"k{seed}{guidance}.png", "black"))}
+    monkeypatch.setattr(imageedit, "multi_ref", comp)
     monkeypatch.setattr(sketch, "likeness", lambda f, d, p=None: [8.0] * len(d))
     o = core.Oracle.__new__(core.Oracle)
     o._effort = "instant"
@@ -182,7 +183,14 @@ def test_sketch_boost_flux_uses_draft_and_face(tmp_path, monkeypatch):
     a = o._sketch_boost(hist, None)
     assert seen["images"][0].endswith("draft.png") and seen["images"][1].endswith("src.face.jpg")
     assert "wide nose" in seen["instruction"] and ":1.3" not in seen["instruction"] and seen["seed"] == 7
-    assert "Kontext" in a.answer and "8/10" in a.answer
+    assert "Kontext" in a.answer and "8/10" in a.answer and seen["size"] == (832, 1024)
+
+
+def test_boost_discards_copies(tmp_path):
+    face, draft = _img(tmp_path / "f.png", "white"), _img(tmp_path / "d.png", "gray")
+    with pytest.raises(RuntimeError, match="copies"):
+        sketch.boost(face, "p", "", lambda *a: str(_img(tmp_path / "c.png", "gray")), 1, tries=2,
+                     match=None, copies=[face, draft])
 
 
 def test_pick_model_designs_for_long_prompts():
