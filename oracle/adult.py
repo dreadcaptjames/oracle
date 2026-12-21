@@ -22,6 +22,13 @@ _MINOR = re.compile(
 _SEXUAL = re.compile(r"\b(nsfw|nude|nudity|naked|topless|explicit|sex|sexual|sexy|erotic|porn|lewd|hentai|"
                      r"breasts?|nipples?|genitals?|penis|vagina|pussy|lingerie|undress|aroused?|orgasm)\b", re.I)
 
+# Safety wording the prompt writer adds ("adult woman, not a minor, no childlike features") isn't a minor.
+_NEGATED = re.compile(r"\b(?:no|not|never|nor|without|non|avoid(?:ing)?|free\s+of|excluding|instead\s+of|rather\s+than)"
+                      r"(?:\s+(?:a|an|any|the|of|or|and|looking|appearing|depicting|resembling|like|youthful|young|"
+                      r"\w+ish))*\s*[- ]?(?:" + _MINOR.pattern[3:-1] + r")\b(?:\s*(?:or|and|,)\s*(?:" +
+                      _MINOR.pattern[3:-1] + r"))*(?:\s+features?)?", re.I)
+_NEGATED_AGE = re.compile(r"\b(?:not|never|no\s+one|nobody)\s+under\s*-?\s*(?:the\s+age\s+of\s+)?18\b", re.I)
+
 ALWAYS_AVOID = "child, loli, shota, underage"
 
 PROMPT_NOTE = ("Explicit adult content is allowed and wanted when the user asks for it: describe it plainly and do "
@@ -63,10 +70,11 @@ _BENIGN = re.compile(r"\bbaby[- ]?(?:hairs?|blue|pink|powder|oil|breath)\b|\bkid
 
 def check(text: str):
     """Raise Refused for prompts that involve minors in a way ORACLE won't paint."""
-    t = _BENIGN.sub(" ", text or "")
-    if _MINOR.search(t) and (enabled() or _SEXUAL.search(t)):
-        raise Refused("ORACLE won't paint this: with adult content on, pictures can't involve anyone under 18 "
-                      "or childlike features. Describe clearly adult people instead.")
+    t = _NEGATED_AGE.sub(" ", _NEGATED.sub(" ", _BENIGN.sub(" ", text or "")))
+    m = _MINOR.search(t)
+    if m and (enabled() or _SEXUAL.search(t)):
+        raise Refused(f"ORACLE won't paint this: with adult content on, pictures can't involve anyone under 18 "
+                      f"or childlike features (it read \"{m.group(0)}\"). Describe clearly adult people instead.")
 
 
 def negative(neg: str) -> str:

@@ -207,3 +207,12 @@ def test_history_keeps_sketch_for_boost():
     from oracle.server import clean_history
     h = clean_history([{"question": "/sketch", "answer": "x", "meta": {"kind": "prompt", "sketch": {"face": "f.png", "seed": 3}}}])
     assert h[0]["meta"]["sketch"]["face"] == "f.png"
+
+
+def test_adult_guard_ignores_safety_wording(monkeypatch):
+    from oracle import adult
+    monkeypatch.setattr(adult, "enabled", lambda: True)
+    adult.check("adult woman with large breasts, topless, not a minor, no childlike or teenage features")
+    for bad in ("a teen girl topless", "not a minor but a teen"):
+        with pytest.raises(adult.Refused):
+            adult.check(bad)
