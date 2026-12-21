@@ -349,6 +349,9 @@ def fix_faces(image, prompt: str = "", negative: str = "", settings: dict | None
     return {"path": str(dest), "faces": len(faces)}
 
 
+REPAIR_HARD = ("Redraw this person's face cleanly: fix the warped, smeared and mismatched features. Paint two "
+               "well-formed matching eyes, a clean nose and a natural mouth, with crisp photographic detail. "
+               "Same person, same expression and lighting.")
 REPAIR = ("Repair this person's face so it looks like a real, undistorted photograph: correctly shaped and aligned "
           "eyes with matching pupils looking the same way, a natural nose, mouth and teeth, a symmetrical face with "
           "normal proportions and natural skin texture. Keep the same person, the same expression, head angle, "
@@ -378,13 +381,17 @@ def repair_faces(image, progress=None, max_faces: int = 6, instruction: str = ""
 
         def say(msg, i=i):
             setup._say(progress, f"repairing face {i} of {len(faces)}: {msg}" if len(faces) > 1 else f"repairing the face: {msg}")
+        lead = instruction.strip() + " " if instruction.strip() else ""
         try:
-            out = imageedit.edit(cp, (instruction.strip() + " " if instruction.strip() else "") + REPAIR,
-                                 progress=say, size=(1024, 1024), retry=False)
+            out = imageedit.edit(cp, lead + REPAIR, progress=say, size=(1024, 1024), retry_instruction=lead + REPAIR_HARD)
             new = Image.open(out["path"]).convert("RGB").resize((side, side), Image.LANCZOS)
+            diff = imageedit.changed(cp, Path(out["path"]))
             Path(out["path"]).unlink(missing_ok=True)
         finally:
             cp.unlink(missing_ok=True)
+        if 0 <= diff < 2.0:  # the editor handed the face back untouched
+            say("the editor left it as it was")
+            continue
         k = side / 1024
         mask = Image.new("L", (side, side), 0)
         fx, fy, fw, fh = f["x"] - x0, f["y"] - y0, f["w"], f["h"]
@@ -393,6 +400,9 @@ def repair_faces(image, progress=None, max_faces: int = 6, instruction: str = ""
         mask = mask.filter(ImageFilter.GaussianBlur(max(2, side / 28)))
         pic.paste(new, (x0, y0), mask)
         done += 1
+    if not done:  # the editor wouldn't touch any face: repaint them with the picture model instead, firmly
+        setup._say(progress, "the editor wouldn't change the faces; repainting them directly")
+        return fix_faces(image, "photo of a real person, natural face", "", {}, progress, strength=0.55, max_faces=max_faces)
     dest = image.with_name(image.stem.split("-faces")[0] + f"-faces{int(time.time()) % 100000}.png")
     pic.save(dest)
     return {"path": str(dest), "faces": done}
