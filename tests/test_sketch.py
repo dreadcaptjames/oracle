@@ -216,3 +216,13 @@ def test_adult_guard_ignores_safety_wording(monkeypatch):
     for bad in ("a teen girl topless", "not a minor but a teen"):
         with pytest.raises(adult.Refused):
             adult.check(bad)
+
+
+def test_adult_guard_allows_stated_adult_teen_ages(monkeypatch):
+    from oracle import adult
+    monkeypatch.setattr(adult, "enabled", lambda: True)
+    adult.check("19 year old teen, topless")
+    adult.check("an 18yo teenager in lingerie")
+    for bad in ("a teen topless", "18 year old teen with her 15 year old sister"):
+        with pytest.raises(adult.Refused):
+            adult.check(bad)
