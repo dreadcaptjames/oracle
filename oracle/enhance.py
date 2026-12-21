@@ -349,6 +349,55 @@ def fix_faces(image, prompt: str = "", negative: str = "", settings: dict | None
     return {"path": str(dest), "faces": len(faces)}
 
 
+REPAIR = ("Repair this person's face so it looks like a real, undistorted photograph: correctly shaped and aligned "
+          "eyes with matching pupils looking the same way, a natural nose, mouth and teeth, a symmetrical face with "
+          "normal proportions and natural skin texture. Keep the same person, the same expression, head angle, "
+          "hair, lighting and colours; change nothing outside the face.")
+
+
+def repair_faces(image, progress=None, max_faces: int = 6, instruction: str = "") -> dict:
+    """For edited photos: each face, cut out and enlarged, is repaired by the instruction editor (FLUX Kontext),
+    which keeps the person and lighting, then blended back in. Returns {path, faces}."""
+    from . import imageedit
+    Image, ImageDraw, ImageFilter = _pil()
+    image = Path(image)
+    faces = find_faces(image, progress)[:max_faces]
+    if not faces:
+        return {"path": str(image), "faces": 0}
+    pic = Image.open(image).convert("RGB")
+    W, H = pic.size
+    work = imagegen.images_dir() / "work"
+    work.mkdir(parents=True, exist_ok=True)
+    done = 0
+    for i, f in enumerate(faces, 1):
+        x0, y0, side = _box(f, W, H, pad=2.2)
+        if side < 24:
+            continue
+        cp = work / f"repair-{time.time_ns()}.png"
+        pic.crop((x0, y0, x0 + side, y0 + side)).resize((1024, 1024), Image.LANCZOS).save(cp)
+
+        def say(msg, i=i):
+            setup._say(progress, f"repairing face {i} of {len(faces)}: {msg}" if len(faces) > 1 else f"repairing the face: {msg}")
+        try:
+            out = imageedit.edit(cp, (instruction.strip() + " " if instruction.strip() else "") + REPAIR,
+                                 progress=say, size=(1024, 1024), retry=False)
+            new = Image.open(out["path"]).convert("RGB").resize((side, side), Image.LANCZOS)
+            Path(out["path"]).unlink(missing_ok=True)
+        finally:
+            cp.unlink(missing_ok=True)
+        k = side / 1024
+        mask = Image.new("L", (side, side), 0)
+        fx, fy, fw, fh = f["x"] - x0, f["y"] - y0, f["w"], f["h"]
+        g = 0.28
+        ImageDraw.Draw(mask).ellipse((fx - fw * g, fy - fh * (g + 0.15), fx + fw * (1 + g), fy + fh * (1 + g)), fill=255)
+        mask = mask.filter(ImageFilter.GaussianBlur(max(2, side / 28)))
+        pic.paste(new, (x0, y0), mask)
+        done += 1
+    dest = image.with_name(image.stem.split("-faces")[0] + f"-faces{int(time.time()) % 100000}.png")
+    pic.save(dest)
+    return {"path": str(dest), "faces": done}
+
+
 def torchvision_for(torch_version: str) -> tuple:
     """pip arguments that install the torchvision built for this exact PyTorch, keeping PyTorch as it is.
     '2.7.1+rocm6.4' -> (['torchvision', 'torch==2.7.1+rocm6.4'], 'https://download.pytorch.org/whl/rocm6.4')."""

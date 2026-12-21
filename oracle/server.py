@@ -1157,6 +1157,12 @@ def make_handler(oracle, remote=False, lock=None):
                         if body.get("op") == "upscale":
                             out = enhance.upscale(src, int(body.get("scale") or 2), say)
                             info = {"upscaled": int(body.get("scale") or 2), "width": out["width"], "height": out["height"]}
+                        elif body.get("edited"):  # edited photos: repair each face with the instruction editor
+                            out = enhance.repair_faces(src, say, instruction=str(body.get("hint") or "")[:300])
+                            if not out["faces"]:
+                                self._event("error", "I couldn't find a face in this picture")
+                                return
+                            info = {"faces": out["faces"]}
                         else:
                             out = enhance.fix_faces(src, str(body.get("prompt") or "")[:4000],
                                                     str(body.get("negative") or "")[:2000], st, say)

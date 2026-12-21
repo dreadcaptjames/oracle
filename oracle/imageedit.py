@@ -157,7 +157,7 @@ def fit(src: Path, w: int, h: int, dest: Path, gray: bool = False) -> Path:
 
 
 def edit(image: Path, instruction: str, seed=None, steps=None, guidance=None, progress=None, size=None,
-         retry_instruction: str | None = None, quality=None) -> dict:
+         retry_instruction: str | None = None, quality=None, retry: bool = True) -> dict:
     """Instruction edit with FLUX.1 Kontext. Returns {path, seed, seconds, settings}."""
     from . import adult
     adult.check(instruction)
@@ -178,7 +178,7 @@ def edit(image: Path, instruction: str, seed=None, steps=None, guidance=None, pr
     try:
         res = _kontext_run(binary, helptext, files, k, image, instruction, seed, steps, guidance, w, h, progress)
         diff = changed(image, Path(res["path"]))
-        if 0 <= diff < 3.0:  # came back (almost) unchanged: try again, pushed harder and with a plain instruction
+        if retry and 0 <= diff < 3.0:  # came back (almost) unchanged: try again, pushed harder and with a plain instruction
             if progress:
                 progress("the edit didn't take; trying again more strongly")
             seed2 = random.randint(1, 2**31 - 1)
