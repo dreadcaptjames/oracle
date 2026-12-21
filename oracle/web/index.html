@@ -688,6 +688,12 @@ aside.on{transform:none}
  #webtoggle,#privtoggle,#styletoggle{margin-left:0}
 }
 @media (max-height:520px){.emblem{display:none}}
+/* phones: a crisp top bar - above the scanline overlay, full-strength icons, no fade at the top of the page */
+@media (max-width:820px),(pointer:coarse){
+ .bar{position:relative;z-index:6;background:var(--bg)}
+ .bar .iconbtn{color:var(--ink)}
+ #scroll{-webkit-mask-image:linear-gradient(to bottom,#000 calc(100% - 1.2rem),transparent);mask-image:linear-gradient(to bottom,#000 calc(100% - 1.2rem),transparent)}
+}
 [data-motion=reduced] *, [data-motion=off] *{animation-duration:.001s!important;animation-iteration-count:1!important;transition-duration:.001s!important}
 [data-motion=off] .glow{display:none}
 @media (prefers-reduced-motion:reduce){html:not([data-motion=full]) *{animation:none!important;transition:none!important}}
