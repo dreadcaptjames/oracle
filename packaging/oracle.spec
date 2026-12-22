@@ -29,6 +29,16 @@ if re.fullmatch(r"\d+(\.\d+)*", _ver or ""):
     with open(os.path.join(ROOT, "oracle", "_release.py"), "w") as _f:
         _f.write(f'VERSION = "{_ver}"\n')
 
+# What the patch updater needs to know about this build (packaging/patchboot.py): its version and its
+# "base", the fingerprint of everything a patch can't change. Only release builds take patches.
+import importlib.util as _ilu
+_sp = _ilu.spec_from_file_location("_patching", os.path.join(ROOT, "oracle", "patching.py"))
+_pm = _ilu.module_from_spec(_sp)
+_sp.loader.exec_module(_pm)
+with open(os.path.join(SPECPATH, "_build.py"), "w") as _f:
+    _ok = bool(re.fullmatch(r"\d+(\.\d+)*", _ver or ""))
+    _f.write(f'VERSION = "{_ver if _ok else "0.0.0"}"\nBASE = "{_pm.base_fingerprint(ROOT) if _ok else ""}"\n')
+
 a = Analysis(
     [os.path.join(SPECPATH, "launch.py")],
     pathex=[ROOT],
@@ -37,7 +47,7 @@ a = Analysis(
            (os.path.join(ROOT, "oracle", "fonts"), "oracle/fonts"),
            (os.path.join(ROOT, "oracle", "vendor"), "oracle/vendor")]
           + ([] if sys.platform.startswith("linux") else collect_data_files("imageio_ffmpeg", subdir="binaries")),
-    hiddenimports=collect_submodules("oracle") + collect_submodules("yt_dlp") + ["webview", "tinysoundfont", "pypdf", "xlrd", "numpy", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont", "PIL.ImageFilter", "PIL.ImageStat"] + ([] if LINUX else ["imageio_ffmpeg"]) + GTK_IMPORTS + STDLIB,
+    hiddenimports=["_build", "patchboot"] + collect_submodules("oracle") + collect_submodules("yt_dlp") + ["webview", "tinysoundfont", "pypdf", "xlrd", "numpy", "PIL.Image", "PIL.ImageDraw", "PIL.ImageFont", "PIL.ImageFilter", "PIL.ImageStat"] + ([] if LINUX else ["imageio_ffmpeg"]) + GTK_IMPORTS + STDLIB,
     excludes=["tkinter", "matplotlib", "IPython", "pytest", "numpy.testing", "test", "idlelib"]
              # Linux: Qt isn't used (system WebKitGTK is); ffmpeg comes from the system package
              + (["PyQt5", "PyQt6", "PySide2", "PySide6", "qtpy", "imageio_ffmpeg", "cryptography"] if LINUX else []),

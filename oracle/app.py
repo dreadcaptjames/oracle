@@ -189,6 +189,11 @@ def main(argv=None):
         _log(f"remote access not started: {e}")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     start_setup(oracle)  # fetch the reasoning runtime/model in the background
+    try:  # got this far on a patch: it works, keep it
+        from . import patching
+        patching.confirm()
+    except Exception as e:
+        _log(f"patch confirm skipped: {e}")
     url = f"http://127.0.0.1:{port}"
 
     try:

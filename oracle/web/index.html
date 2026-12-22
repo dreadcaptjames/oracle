@@ -2206,20 +2206,20 @@ async function sseJSON(url,body,onStatus){const res=await fetch(url,{method:'POS
 function renderUpdates(){const box=$('#updbox');if(!box||!UPD)return;const s=UPD.settings,av=UPD.available||[];
  $$('[data-u]').forEach(el=>{if(el.type==='checkbox')el.checked=!!s[el.dataset.u];else el.value=s[el.dataset.u]});
  box.innerHTML=`<p class="hint">ORACLE ${esc(UPD.version)} · checked ${agoS(UPD.last_check)}</p>`+
-  (UPD.staged?`<div class="mrow"><span class="nm">ORACLE ${esc(UPD.staged.version)} is downloaded<span class="mnote">It installs when you close ORACLE.</span></span><button class="btn" data-restart>Restart now</button></div>`:'')+
+  (UPD.staged?`<div class="mrow"><span class="nm">ORACLE ${esc(UPD.staged.version)} is downloaded<span class="mnote">${UPD.staged.patch?'A quick patch: restart to use it (takes seconds, nothing is reinstalled).':'It installs when you close ORACLE.'}</span></span><button class="btn" data-restart>Restart now</button></div>`:'')+
   (av.length?av.map(x=>`<div class="mrow"><span class="nm">${esc(x.name)}<span class="mnote">${esc(x.detail||(x.current?x.current+' → '+x.latest:''))}${x.kind==='app'&&!x.can_install?' · download it from the release page':''}</span></span>
    ${x.kind==='app'&&!x.can_install?`<a class="link" href="${esc(x.url||'#')}" target="_blank" rel="noopener">open</a>`:`<button class="btn" data-apply="${esc(x.id)}">${x.kind==='app'?'Download':'Update'}</button>`}</div>`).join('')
    :'<p class="hint">Everything is up to date.</p>')+
   (UPD.errors&&UPD.errors.length?`<p class="hint">Couldn't check: ${esc(UPD.errors.join('; '))}</p>`:'');
  $('#updlog').innerHTML=(UPD.log||[]).map(l=>`<li>${esc(new Date(l.t*1000).toLocaleString())} — ${esc(l.msg)}</li>`).join('')||'<li>Nothing yet.</li>';
  $('#ghtoken').placeholder=UPD.github_token?'GitHub token saved (type to replace)':'GitHub access token (private releases)';
- $('#updrbe').hidden=!UPD.can_roll_back.engine;$('#updrba').hidden=!UPD.can_roll_back.app;
+ $('#updrbe').hidden=!UPD.can_roll_back.engine;$('#updrba').hidden=!UPD.can_roll_back.app;$('#updrba').textContent=UPD.patch&&UPD.patch.running?'Turn off patch '+UPD.patch.running:'Roll back ORACLE';
  box.querySelectorAll('[data-apply]').forEach(b=>b.onclick=async()=>{b.disabled=true;const pr=$('#updprog');
   try{UPD=await sseJSON('/api/updates/apply',{id:b.dataset.apply},m=>pr.textContent=m);pr.textContent=UPD.note||'Done';renderUpdates();updBanner()}
   catch(e){pr.textContent=e.message;b.disabled=false}});
  box.querySelectorAll('[data-restart]').forEach(b=>b.onclick=restartToUpdate)}
 async function restartToUpdate(){if(busy)return toast('ORACLE is busy; restart when it has finished');
- try{const o=await jpost('/api/updates/restart');if(o.ok)toast('Installing the update; ORACLE will reopen');else toast('The update could not be started')}catch(e){toast(e.message)}}
+ try{const o=await jpost('/api/updates/restart');if(o.ok)toast(UPD&&UPD.staged&&UPD.staged.patch?'Restarting on the new version…':'Installing the update; ORACLE will reopen');else toast('The update could not be started')}catch(e){toast(e.message)}}
 function updBanner(){let b=document.querySelector('.updbanner');const s=UPD&&UPD.staged,app=UPD&&(UPD.available||[]).find(x=>x.kind==='app');
  if(!s&&!(app&&UPD.settings.app==='ask')){if(b)b.remove();return}
  if(!b){b=document.createElement('div');b.className='updbanner';document.body.append(b)}

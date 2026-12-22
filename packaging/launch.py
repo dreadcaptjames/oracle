@@ -94,6 +94,17 @@ def _log_path():
 
 
 LOG = _log_path()
+
+# Patch updates: newer ORACLE code downloaded as a small patch is loaded instead of the built-in copy.
+if getattr(sys, "frozen", False) and os.environ.get("ORACLE_NO_PATCH") != "1":
+    try:
+        import patchboot
+        _notes = []
+        patchboot.boot(log=_notes.append)
+    except Exception as _e:
+        _notes = [f"patch check failed: {_e}"]
+else:
+    _notes = []
 # Terminal mode (Linux's /usr/bin/oracle sets ORACLE_CLI=1): the command-line ORACLE, output on screen.
 CLI = os.environ.get("ORACLE_CLI") == "1" and sys.stdout is not None
 if CLI:
@@ -109,6 +120,8 @@ if sys.stdout is None or sys.stderr is None or getattr(sys, "frozen", False):
     if sys.stderr is None or getattr(sys, "frozen", False):
         sys.stderr = _f
 print(f"\n=== ORACLE starting ({sys.platform}, python {sys.version.split()[0]}) ===", flush=True)
+for _n in _notes:
+    print(_n, flush=True)
 
 
 def _alert(text):

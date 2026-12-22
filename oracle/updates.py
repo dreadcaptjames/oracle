@@ -197,11 +197,36 @@ def check_app() -> dict | None:
         return None
     kind = install_kind()
     a = _asset_for(kind, rel.get("assets", []))
-    return {"kind": "app", "id": "app", "name": f"ORACLE {latest}", "current": cur, "latest": latest,
+    item = {"kind": "app", "id": "app", "name": f"ORACLE {latest}", "current": cur, "latest": latest,
             "notes": (rel.get("body") or "")[:3000], "url": rel.get("html_url"), "install": kind,
             "asset": a and {"name": a["name"], "url": a["browser_download_url"], "api_url": a.get("url"),
                             "size": a.get("size")},
             "can_install": bool(a) and kind not in ("source", "windows-portable")}
+    p = _patch_for(rel, latest)
+    if p:
+        item.update(patch=p, can_install=True)
+    return item
+
+
+def _patch_for(rel: dict, latest: str) -> dict | None:
+    """The release's patch, if it fits this app build (then it's used instead of the full installer)."""
+    from . import patching
+    if install_kind() == "source":
+        return None
+    assets = rel.get("assets", [])
+    man_a = next((x for x in assets if x.get("name") == patching.MANIFEST_NAME), None)
+    zip_a = next((x for x in assets if x.get("name") == patching.ZIP_NAME), None)
+    if not (man_a and zip_a):
+        return None
+    try:
+        man = _get_json(asset_download_url({"url": man_a["browser_download_url"], "api_url": man_a.get("url")}),
+                        {"Accept": "application/octet-stream"})
+    except Exception:
+        return None
+    if patching.fits(man) and str(man.get("version")).lstrip("v") == latest.lstrip("v"):
+        return {"manifest": man, "asset": {"name": zip_a["name"], "url": zip_a["browser_download_url"],
+                                           "api_url": zip_a.get("url"), "size": zip_a.get("size")}}
+    return None
 
 
 def _registry_digest(model: str) -> str | None:
@@ -293,6 +318,14 @@ def check_own() -> list:
     return out
 
 
+def _patch_status() -> dict:
+    try:
+        from . import patching
+        return patching.status()
+    except Exception:
+        return {}
+
+
 def check_all(progress=None) -> dict:
     """Look for every kind of update that isn't turned off. Never raises."""
     s = settings()
@@ -321,8 +354,9 @@ def status() -> dict:
     return {"version": version(), "install": install_kind(), "settings": settings(),
             "available": st.get("available") or [], "last_check": st.get("last_check"),
             "errors": st.get("errors") or [], "log": (st.get("log") or [])[:20], "staged": st.get("staged"),
-            "github_token": bool(github_token()),
-            "can_roll_back": {"engine": _engine_prev().exists(), "app": bool(st.get("previous_version"))},
+            "github_token": bool(github_token()), "patch": _patch_status(),
+            "can_roll_back": {"engine": _engine_prev().exists(),
+                              "app": bool(st.get("previous_version")) or bool(_patch_status().get("running"))},
             "busy": _lock.locked()}
 
 
@@ -432,6 +466,8 @@ def roll_back_engine() -> str:
 # ---------------------------------------------------------------- the app itself
 
 def stage_app(item: dict, progress=None) -> str:
+    if item.get("patch"):
+        return stage_patch(item, progress)
     if not item.get("can_install"):
         if item.get("install") == "windows-portable":
             raise UpdateError("this is the portable copy: download the new zip from the release page")
@@ -452,13 +488,39 @@ def stage_app(item: dict, progress=None) -> str:
     return f"Downloaded {item['name']}; it installs when you close ORACLE"
 
 
+def stage_patch(item: dict, progress=None) -> str:
+    """Download and unpack a patch. It's used from the next start: no installer runs."""
+    from . import patching
+    from .imagegen import download
+    p = item["patch"]
+    dest = _dir() / patching.ZIP_NAME
+    download(asset_download_url(p["asset"]), dest, progress, f"downloading the {item['name']} patch")
+    try:
+        patching.install(dest, p["manifest"])
+    except patching.PatchError as e:
+        dest.unlink(missing_ok=True)
+        raise UpdateError(str(e))
+    st = _state()
+    st["staged"] = {"version": item["latest"], "patch": True}
+    _save(st)
+    return f"Downloaded the {item['name']} patch; it's used from the next start (restart takes seconds)"
+
+
 def install_staged(relaunch: bool = False) -> bool:
     """Hand the staged update to the platform's installer. Returns True if it was started
     (ORACLE should then exit). Called when the window closes, or by "Restart now"."""
     st = _state()
     staged = st.get("staged")
-    if not staged or not Path(staged["file"]).is_file():
+    if not staged or not (staged.get("patch") or Path(staged.get("file") or "").is_file()):
         return False
+    if staged.get("patch"):  # already unpacked: a new start uses it
+        st["staged"] = None
+        _save(st)
+        log(f"Using the ORACLE {staged['version']} patch from this start")
+        if relaunch:
+            from . import patching
+            patching.relaunch()
+        return relaunch
     f, kind = Path(staged["file"]), staged["install"]
     exe = Path(sys.executable)
     st["staged"] = None
@@ -496,7 +558,14 @@ def install_staged(relaunch: bool = False) -> bool:
 
 
 def roll_back_app(progress=None) -> str:
-    """Download and stage the previous release (installs on close, like an update)."""
+    """Running on a patch: turn it off (the built-in version is used from the next start). Otherwise
+    download and stage the previous release (installs on close, like an update)."""
+    from . import patching
+    if patching.running():
+        patching.turn_off()
+        note = f"Turned off the {patching.running()} patch; ORACLE {patching.built_version()} is used from the next start"
+        log(note)
+        return note
     st = _state()
     prev = st.get("previous_version")
     if not prev:

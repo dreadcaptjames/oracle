@@ -175,6 +175,12 @@ jobs:
       - uses: actions/download-artifact@v4
         with:
           merge-multiple: true
+      - uses: actions/checkout@v4
+        with:
+          path: src
+      - name: Build the patch (code-only update for installed apps)
+        run: python3 oracle/patching.py make "${{ inputs.release || github.ref_name }}" "$GITHUB_WORKSPACE"
+        working-directory: src
       - uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ inputs.release || github.ref_name }}
@@ -193,3 +199,4 @@ jobs:
             *.zip
             *.exe
             *.pkg.tar.zst
+            ORACLE-patch.json
