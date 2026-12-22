@@ -340,23 +340,19 @@ def recommended_vision_model() -> str:
 
 
 def recommended_code_model() -> str:
-    """Coding-specialised model sized to this machine: the graphics card's memory first (a 32B coder on 24 GB
-    cards is far stronger for the coding agent), then system memory."""
+    """The coding agent's model, sized to this machine. Qwen 3.5 rather than the older Qwen 2.5 Coder: it is a newer,
+    stronger generation at both code and design, and it can SEE, so the agent can review screenshots of the pages it
+    builds. The graphics card's memory first (the 27B on 24 GB cards), then system memory."""
     try:
         from .imagegen import gpu
         vram = gpu().get("vram_mb") or 0
     except Exception:
         vram = 0
     if vram >= 22000:
-        return "qwen2.5-coder:32b"
-    if vram >= 11000:
-        return "qwen2.5-coder:14b"
-    ram = total_ram_gb()
-    if ram >= 30:
-        return "qwen2.5-coder:14b"
-    if ram >= 12:
-        return "qwen2.5-coder:7b"
-    return "qwen2.5-coder:3b"
+        return "qwen3.5:27b"
+    if total_ram_gb() >= 12 or vram >= 8000:
+        return "qwen3.5:9b"
+    return "qwen3.5:4b"
 
 
 def pull_model(name: str, progress=None):

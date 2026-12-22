@@ -216,7 +216,25 @@ with sync_playwright() as p:
             const r = b.getBoundingClientRect(); return txt === 0 && media === 0 || r.height < 5; }""")
     except Exception:
         pass
-    pg.screenshot(path=job["shot"])
+    try:  # the page as a person sees it, top to bottom (capped), for the design review
+        pg.evaluate("() => document.querySelectorAll('.reveal').forEach(e => e.classList.add('is-visible'))")
+        pg.wait_for_timeout(300)
+        h = min(3200, int(pg.evaluate("() => document.documentElement.scrollHeight") or 800))
+        pg.screenshot(path=job["shot"], full_page=True, clip={"x": 0, "y": 0, "width": 1280, "height": max(400, h)})
+    except Exception:
+        pg.screenshot(path=job["shot"])
+    if job.get("mobile_shot"):
+        try:
+            mp = b.new_page(viewport={"width": 390, "height": 844}, device_scale_factor=1, is_mobile=True, has_touch=True)
+            mp.goto(url, wait_until="load", timeout=20000); mp.wait_for_timeout(1200)
+            mp.evaluate("() => document.querySelectorAll('.reveal').forEach(e => e.classList.add('is-visible'))")
+            mp.wait_for_timeout(300)
+            res["mobile_overflow"] = mp.evaluate("() => document.documentElement.scrollWidth > window.innerWidth + 2")
+            mh = min(2400, int(mp.evaluate("() => document.documentElement.scrollHeight") or 844))
+            mp.screenshot(path=job["mobile_shot"], full_page=True, clip={"x": 0, "y": 0, "width": 390, "height": max(400, mh)})
+            mp.close()
+        except Exception:
+            pass
     try:
         n = pg.evaluate("""() => [...document.querySelectorAll('button,[role=button],input[type=button],input[type=submit]')]
             .filter(e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0 && !e.disabled; }).length""")
@@ -252,9 +270,9 @@ def browser(base: Path, entry: str, progress=None) -> tuple:
     work = imagegen.images_dir() / "work"
     work.mkdir(parents=True, exist_ok=True)
     stamp = os.urandom(4).hex()
-    out, shot = work / f"check-{stamp}.json", work / f"check-{stamp}.png"
+    out, shot, mshot = work / f"check-{stamp}.json", work / f"check-{stamp}.png", work / f"check-{stamp}-m.png"
     enhance._run_worker(BROWSER_WORKER, "codecheck", {"root": str(base), "entry": entry, "out": str(out),
-                                                       "shot": str(shot)}, progress, "trying the page")
+                                                       "shot": str(shot), "mobile_shot": str(mshot)}, progress, "trying the page")
     try:
         res = json.loads(out.read_text("utf-8"))
     finally:
@@ -263,6 +281,9 @@ def browser(base: Path, entry: str, progress=None) -> tuple:
     issues += [f"{entry} in the browser: couldn't load {f}" for f in res.get("failed", [])]
     if res.get("blank"):
         issues.append(f"{entry} in the browser: the page shows nothing (blank screen); make sure it renders content")
+    if res.get("mobile_overflow"):
+        issues.append(f"{entry} on a phone (390px wide): the page scrolls sideways; something is wider than the screen")
+    browser.last_mobile = str(mshot) if mshot.is_file() else None
     return issues, (str(shot) if shot.is_file() else None)
 
 
@@ -270,7 +291,7 @@ def check(base: Path, changed: list, allow_run: bool, entry: str | None = None, 
     """Run every check that applies. Returns {ok, issues, passed: [what was checked], shot}."""
     base = Path(base)
     files = [f for f in changed if (base / f).is_file()] or []
-    issues, passed, shot = [], [], None
+    issues, passed, shot, mobile = [], [], None, None
     # pages pull in scripts and styles that weren't edited this time: check what they depend on too
     if entry and entry not in files and (base / entry).is_file():
         files.append(entry)
@@ -284,12 +305,14 @@ def check(base: Path, changed: list, allow_run: bool, entry: str | None = None, 
             passed.append("the project's tests")
     if entry and not any(i.startswith(entry + ":") and "syntax" in i for i in issues):
         try:
+            browser.last_mobile = None
             b_issues, shot = browser(base, entry, progress)
+            mobile = browser.last_mobile
             issues += b_issues
             passed.append(f"{entry} opened and tried in a browser")
         except Exception as e:  # no browser (offline first run, etc.): say so rather than claim it passed
             passed.append(f"(couldn't open {entry} in a browser: {str(e)[:120]})")
-    return {"ok": not issues, "issues": issues, "passed": passed, "shot": shot}
+    return {"ok": not issues, "issues": issues, "passed": passed, "shot": shot, "mobile": mobile}
 
 
 def report(res: dict) -> str:

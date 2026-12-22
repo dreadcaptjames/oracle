@@ -42,7 +42,11 @@ with exactly ONE JSON object per message (no prose around it), choosing one tool
 {"thought": "why", "tool": "read", "path": "file", "start": 1, "end": 200}
 {"thought": "why", "tool": "search", "pattern": "regex or text", "glob": "*.py"}
 {"thought": "why", "tool": "edit", "path": "file", "old": "exact existing text (enough lines to be unique)", "new": "replacement"}
-{"thought": "why", "tool": "write", "path": "file", "content": "the complete file"}
+{"thought": "why", "tool": "write", "path": "file"}   followed, AFTER the JSON, by the complete file in ONE fenced block:
+```html
+...the whole file, as long as it needs to be...
+```
+   (for long files always use the fenced block: no escaping needed. "content": "..." inside the JSON also works.)
 {"thought": "why", "tool": "run", "command": "a shell command run in the project folder"}
 {"thought": "why", "tool": "check"}   ORACLE checks your work: syntax, missing files, unfinished code, tests, and web pages in a real browser
 {"thought": "why", "tool": "done", "summary": "what you changed and how you checked it"}
@@ -69,7 +73,8 @@ Work like a careful senior engineer:
 - Never leave stubs, placeholders, "TODO: implement" or "..." for code: every function does its real job.
 - When you say "done", ORACLE checks the work. If anything fails you get the problems back and must fix them all;
   the task only ends when every check passes. Use "check" yourself whenever you want to know where you stand.
-- Finish with "done" as soon as the task is complete."""
+- Finish with "done" when the task is complete AND polished. You have plenty of steps: use them. Build what a top
+  product team would ship, not a minimal demo."""
 
 
 BUILD = """
@@ -82,6 +87,8 @@ from scratch:
 3. Always add a README.md (what it is, how to install and run it, how to use it) and the dependency list the language
    uses (requirements.txt, package.json, Cargo.toml…). For a web page or browser game, an index.html that works when
    opened directly (inline or relative CSS/JS, no build step) unless the user asked for a framework.
+   Web projects: index.html + css/style.css + js/main.js (relative paths). Make it FULL: every section a real product
+   would have, real copy, working interactions, responsive down to phones. Ambitious, modern, distinctive.
 4. Check your work: run it, its tests, or a quick syntax check (e.g. python -m py_compile, node --check), and fix what
    fails. Add a small test file for logic that's easy to test.
 5. Finish with "done": what you built, the file layout, how to run it, and what could come next."""
@@ -99,6 +106,46 @@ def design_style(task: str, building: bool):
         return None
     named = style["name"].lower() in (task or "").lower()
     return style if named or UI_WORDS.search(task or "") else None
+
+
+BRIEF = """You are the creative director at a top product design studio. A client asked for:
+
+{task}
+
+Write a tight creative brief the build team will follow. Be specific and opinionated, never generic. Markdown, under 350
+words, with these headings:
+**Concept**: the product/brand name (invent a good one if none given), what it is, who it's for, the feeling it gives.
+**Visual direction**: the aesthetic in one line (e.g. "editorial warm minimalism", "dark neon tech", "soft playful 3D"),
+  light or dark, and a palette as exact hex values: background, surface, text, muted text, accent, second accent.
+**Type**: a display font and a body font from Google Fonts (not Arial/Times; e.g. Space Grotesk, Sora, Fraunces,
+  Instrument Serif, Manrope, Plus Jakarta Sans, DM Sans, Outfit, Syne), and the type scale feel.
+**Signature element**: one memorable visual idea (an animated gradient mesh hero, a mock product UI card stack, an
+  oversized serif headline with a photo collage, etc.) built in CSS/SVG.
+**Structure**: the sections/screens in order, each with what it contains and one line of real headline copy.
+**Interactions**: 3-6 specific interactions/animations that make it feel alive and that actually work.
+Nothing else."""
+
+
+def creative_brief(llm, model: str, task: str) -> str:
+    try:
+        out = llm.chat([{"role": "user", "content": BRIEF.replace("{task}", task[:3000])}], system="You write design briefs.",
+                       temperature=0.7, model=model, max_tokens=1400)
+    except Exception:
+        return ""
+    out = re.sub(r"^```(?:markdown|md)?\s*|\s*```$", "", (out or "").strip())
+    return out if len(out) > 80 and not out.lstrip().startswith("{") else ""
+
+
+def fenced(text: str) -> str | None:
+    """The body of the longest fenced code block that isn't the JSON action itself (a "write" puts the file there)."""
+    best = None
+    for m in re.finditer(r"```[^\n`]*\n(.*?)(?:\n```|\Z)", text or "", re.S):
+        body = m.group(1)
+        if body.strip().startswith("{") and parse_action(body):
+            continue
+        if best is None or len(body) > len(best):
+            best = body
+    return None if best is None else best + ("" if best.endswith("\n") else "\n")
 
 
 def is_empty(wid: str) -> bool:
@@ -403,6 +450,25 @@ def _title(a: dict) -> str:
 
 
 MAX_FIX_ROUNDS = 6
+POLISH_ROUNDS = {"instant": 0, "think": 2, "deep": 4}
+
+
+def _design_review(llm, model: str, task: str, res: dict, brief: str, round_no: int, emit) -> dict | None:
+    """Show the page's screenshots to a model that can see and get a design lead's critique."""
+    from . import designreview as dr
+    if not res.get("shot") or not hasattr(llm, "generate"):
+        return None
+    vm = dr.vision_model(model)
+    if not vm:
+        return None
+    emit("step", {"kind": "check", "title": "Design review" + (f" (round {round_no})" if round_no > 1 else "")
+                  + ": looking at the page on desktop and phone"})
+    emit("status", "reviewing the design like a design lead")
+    r = dr.review(llm, vm, task, [res.get("shot"), res.get("mobile")], brief)
+    if r:
+        emit("result", {"title": f"Design score {r['score']}/10", "text": dr.report(r)})
+        emit("review", {"score": r["score"], "verdict": r["verdict"], "fixes": r["fixes"], "round": round_no})
+    return r
 
 
 def _check(wid: str, tools, building: bool, emit) -> dict:
@@ -438,7 +504,11 @@ def _finish(action: dict, tools, steps: int, gate: dict, said: list | None = Non
     elif res and not res["ok"]:
         summary += ("\n\n**Still failing after several rounds of fixes:**\n- " + "\n- ".join(res["issues"][:12])
                     + "\n\nAsk me to keep going and I'll work on these.")
-    return {"summary": summary, "changed": sorted(tools.changed), "steps": steps, "checks": res, "said": said or []}
+    rv = gate.get("review")
+    if rv:
+        summary += f"\n\n**Design review:** {rv['score']}/10, {rv['verdict']}"
+    return {"summary": summary, "changed": sorted(tools.changed), "steps": steps, "checks": res, "said": said or [],
+            "review": rv}
 
 
 def run(wid: str, task: str, llm, model: str, emit, history: list | None = None, effort: str = "think") -> dict:
@@ -447,8 +517,18 @@ def run(wid: str, task: str, llm, model: str, emit, history: list | None = None,
     w = cs.get(wid)
     tools = Tools(wid, emit, effort)
     building = is_empty(wid)
-    max_steps = ({"instant": 25, "think": 60, "deep": 90} if building else
-                 {"instant": 12, "think": 30, "deep": 50}).get(effort, 30)
+    said = []
+    max_steps = ({"instant": 40, "think": 120, "deep": 200} if building else
+                 {"instant": 20, "think": 60, "deep": 100}).get(effort, 60)
+    from . import codekit
+    kit = ""
+    if codekit.wants_kit(task, building):
+        try:
+            kit = codekit.seed(tools)
+            emit("step", {"kind": "write", "title": "Laying down a modern design foundation (css/base.css)"})
+            emit("change", {"path": "css/base.css"})
+        except Exception:
+            kit = ""
     sysmsg = (SYSTEM + (BUILD if building else "") + f"\n\nProject: {w['name']} ({w['kind']}{', branch ' + w.get('branch', '') if w.get('branch') else ''})"
               f"\nFiles:\n{_overview(wid)}\n\nThe user's task:\n{task}")
     style = design_style(task, building)
@@ -462,6 +542,17 @@ def run(wid: str, task: str, llm, model: str, emit, history: list | None = None,
         sysmsg += ux
         if not style:
             emit("status", "designing the interface with ORACLE's UX/UI designer")
+    sysmsg += kit
+    brief = ""
+    ui = bool(UI_WORDS.search(task or ""))
+    if building and ui and effort != "instant":
+        emit("status", "writing a creative brief for the design")
+        brief = creative_brief(llm, model, task)
+        if brief:
+            sysmsg += "\n\nCREATIVE BRIEF (follow it; it's the design direction for this build):\n" + brief
+            emit("say", "Here's the direction I'm taking:\n\n" + brief)
+            said.append("Creative brief: " + brief[:500])
+    polish_left = POLISH_ROUNDS.get(effort, 2) if ui else 0
     msgs = []
     for h in (history or [])[-6:]:  # recent conversation about this project, briefly
         if h.get("question") and h.get("answer"):
@@ -469,15 +560,19 @@ def run(wid: str, task: str, llm, model: str, emit, history: list | None = None,
                      {"role": "assistant", "content": str(h["answer"])[:2000]}]
     msgs.append({"role": "user", "content": f"Task: {task}\nStart with one tool call."})
     steps, bad = 0, 0
-    gate = {"rounds": 0, "last": None}
-    said = []
+    gate = {"rounds": 0, "last": None, "review": None, "polish": 0}
     budget = int(memory_cap() * CHARS_PER_TOKEN * 0.15)
     while steps < max_steps:
         jobs.check()
         emit("status", "thinking about the next step")
-        reply = llm.chat(msgs, system=sysmsg, temperature=0.15, model=model, max_tokens=4096)
+        reply = llm.chat(msgs, system=sysmsg, temperature=0.25, model=model, max_tokens=16000)
         action = parse_action(reply)
-        msgs.append({"role": "assistant", "content": reply[-8000:]})
+        if action and action.get("tool") == "write" and not action.get("content") and len(reply) > 3000:
+            # keep the conversation small: the file itself is on disk and can be read back
+            keep = {k: v for k, v in action.items() if k != "content"}
+            msgs.append({"role": "assistant", "content": json.dumps(keep) + "\n(the file content followed in a fenced block)"})
+        else:
+            msgs.append({"role": "assistant", "content": reply[-8000:]})
         if not action and _prose(reply):
             action = {"tool": "reply", "message": _prose(reply)}
         if not action:
@@ -503,6 +598,19 @@ def run(wid: str, task: str, llm, model: str, emit, history: list | None = None,
             res = _check(wid, tools, building, emit)
             gate["last"] = res
             if tool == "done":
+                if res["ok"] and polish_left > 0:
+                    from . import designreview as dr
+                    rv = _design_review(llm, model, task, res, brief, gate["polish"] + 1, emit)
+                    if rv:
+                        gate["review"] = rv
+                    if rv and rv["score"] < dr.PASS_SCORE and rv["fixes"]:
+                        polish_left -= 1
+                        gate["polish"] += 1
+                        emit("say", f"I looked at the page: {rv['score']}/10. {rv['verdict']} Polishing it now.")
+                        max_steps = max(max_steps, steps + 30)
+                        msgs.append({"role": "user", "content": dr.feedback(rv, gate["polish"])})
+                        continue
+                    polish_left = 0
                 if res["ok"] or gate["rounds"] >= MAX_FIX_ROUNDS:
                     return _finish(action, tools, steps, gate, said)
                 gate["rounds"] += 1
@@ -522,7 +630,12 @@ def run(wid: str, task: str, llm, model: str, emit, history: list | None = None,
             elif tool == "edit":
                 result = tools.edit(str(action["path"]), str(action.get("old", "")), str(action.get("new", "")))
             elif tool == "write":
-                result = tools.write(str(action["path"]), str(action.get("content", "")))
+                content = action.get("content") or fenced(reply)
+                if content is None:
+                    result = ("error: no file content. Put the whole file in a fenced code block right after the JSON "
+                              "(```lang ... ```), or in \"content\".")
+                else:
+                    result = tools.write(str(action["path"]), str(content))
             elif tool == "run":
                 result = tools.run(str(action.get("command", "")))
             else:

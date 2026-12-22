@@ -792,6 +792,15 @@ body.code #q::placeholder{color:var(--accent2)}
 .cp-files,.cp-sugg{display:flex;flex-wrap:wrap;gap:.4em;align-items:center}
 .agent-files{margin:10px 0}.agent-files .af-h{font-weight:600;margin-bottom:6px}.agent-files .af{margin:6px 0}.agent-files img{max-width:100%;max-height:420px;border-radius:8px;display:block;margin-bottom:4px}.agent-files .af-row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.agent-files .btn{padding:3px 10px;border:1px solid currentColor;border-radius:6px;text-decoration:none;opacity:.85}
 .sketch-box{margin:8px 0}.sketch-box figure{margin:0 0 8px}.sketch-box img{max-width:min(100%,360px);border-radius:8px;display:block}.sketch-box figcaption{font-size:.8rem;opacity:.75}.sketch-box .btn{padding:4px 12px;border:1px solid var(--line);border-radius:8px;background:none;color:inherit;cursor:pointer}
+.cp-stage{flex:1;display:flex;justify-content:center;min-height:20rem;background:repeating-conic-gradient(var(--line) 0 25%,transparent 0 50%) 0 0/16px 16px;border:1px solid var(--line);border-radius:.6rem;overflow:auto;padding:0}
+.cp-stage iframe{flex:none;width:100%;min-height:100%;border:0;background:#fff;transition:width .25s ease}
+.cp-stage.dev{padding:1rem}.cp-stage.dev iframe{border-radius:1.1rem;box-shadow:0 10px 40px -10px rgba(0,0,0,.5);border:6px solid #111}
+.cp-stage:fullscreen{padding:0;border-radius:0;background:#000}.cp-stage:fullscreen iframe{height:100%}
+.cp-dev{display:inline-flex;gap:0}.cp-dev .btn{border-radius:0;padding-inline:.6rem}.cp-dev .btn:first-child{border-radius:.5rem 0 0 .5rem}.cp-dev .btn:last-child{border-radius:0 .5rem .5rem 0}
+.cp-dev .btn[aria-pressed="true"]{background:var(--accent,#6d5efc);color:#fff;border-color:transparent}
+.cp-review{display:flex;gap:.6rem;align-items:flex-start;margin:.4rem 0;padding:.55rem .75rem;border:1px solid var(--line);border-radius:.7rem;font-size:.92em}
+.cp-review b.sc{flex:none;display:grid;place-items:center;width:2.4rem;height:2.4rem;border-radius:50%;font-size:.95em;color:#fff;background:#d97706}
+.cp-review b.sc.good{background:#16a34a}.cp-review b.sc.bad{background:#dc2626}
 </style>
 </head>
 <body>
@@ -993,8 +1002,8 @@ body.code #q::placeholder{color:var(--accent2)}
    <div class="cp-pane" data-p="files"><input id="cpFilter" placeholder="Filter files…" aria-label="Filter files"><div id="cpTree"><p class="hint">Open a project to start: one of your GitHub repositories, a folder on this computer, or a new project.</p></div></div>
    <div class="cp-pane" data-p="viewer" hidden><div class="cp-path" id="cpPath"></div><pre id="cpView" class="cp-code"></pre></div>
    <div class="cp-pane" data-p="changes" hidden><div id="cpShip"></div><div id="cpChanges"><p class="hint">Files the coding agent changes appear here, to keep or undo.</p></div></div>
-   <div class="cp-pane" data-p="preview" hidden><div class="addrow" style="align-items:center"><span id="cpPrevPath" class="hint" style="flex:1;min-width:0;overflow-wrap:anywhere"></span><button class="btn" id="cpPrevReload"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg> Reload</button><a class="btn" id="cpPrevOpen" target="_blank" rel="noopener">Open <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-external"></use></svg></a></div>
-    <iframe id="cpPrev" title="Project preview" sandbox="allow-scripts allow-forms allow-modals allow-popups" style="flex:1;width:100%;min-height:20rem;border:1px solid var(--line);border-radius:.6rem;background:#fff"></iframe></div>
+   <div class="cp-pane" data-p="preview" hidden><div class="addrow" style="align-items:center"><span id="cpPrevPath" class="hint" style="flex:1;min-width:0;overflow-wrap:anywhere"></span><span class="cp-dev" role="group" aria-label="Preview size"><button class="btn" data-w="" aria-pressed="true" title="Desktop">Desktop</button><button class="btn" data-w="820" aria-pressed="false" title="Tablet (820px)">Tablet</button><button class="btn" data-w="390" aria-pressed="false" title="Phone (390px)">Phone</button></span><button class="btn" id="cpPrevFull" title="Full screen">⤢</button><button class="btn" id="cpPrevReload"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg> Reload</button><a class="btn" id="cpPrevOpen" target="_blank" rel="noopener">Open <svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-external"></use></svg></a></div>
+    <div class="cp-stage" id="cpStage"><iframe id="cpPrev" title="Project preview" sandbox="allow-scripts allow-forms allow-modals allow-popups"></iframe></div></div>
    <div class="cp-pane" data-p="run" hidden><label class="mrow" style="gap:.5rem;font:.8rem var(--sans)"><input type="checkbox" id="cpAuto"> <span>Let the agent run commands in this project without asking</span></label><div id="cpRuns"><p class="hint">Commands the agent runs (tests, builds) and their output appear here.</p></div></div>
   </div>
   <form id="cpAsk" class="cp-ask" autocomplete="off"><textarea id="cpQ" rows="1" aria-label="Tell the coding agent what to do" placeholder="Describe what to build…"></textarea><button class="btn" id="cpGo" type="submit" title="Send (Enter)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-ask"></use></svg> Send</button></form>
@@ -3010,6 +3019,14 @@ async function cpPreview(){const f=$('#cpPrev'),path=$('#cpPrevPath');if(!CP.ws)
  const url=`/api/code/raw/${encodeURIComponent(CP.ws)}/${o.entry.split('/').map(encodeURIComponent).join('/')}`;
  path.textContent=o.entry;$('#cpPrevOpen').hidden=false;$('#cpPrevOpen').href=url;f.src=url+'?t='+Date.now()}
 $('#cpPrevReload').onclick=cpPreview;
+$$('.cp-dev button').forEach(b=>b.onclick=()=>{$$('.cp-dev button').forEach(x=>x.setAttribute('aria-pressed',x===b));
+ const f=$('#cpPrev');f.style.width=b.dataset.w?b.dataset.w+'px':'100%';$('#cpStage').classList.toggle('dev',!!b.dataset.w)});
+$('#cpPrevFull').onclick=()=>{const st=$('#cpStage');(st.requestFullscreen||st.webkitRequestFullscreen||(()=>{})).call(st)};
+let cpLiveT=0;
+function cpLive(path,first){ // the preview follows the agent as it writes web files
+ if(!/\.(html?|css|js|mjs|svg)$/i.test(path||''))return;
+ const shown=!document.querySelector('.cp-pane[data-p="preview"]').hidden;
+ clearTimeout(cpLiveT);cpLiveT=setTimeout(()=>{if(first&&!shown){try{cpTab('preview')}catch(e){}}else if(shown)cpPreview()},600)}
 async function cpLoadWs(){let o;try{o=await fetch('/api/code/workspaces').then(x=>x.json())}catch(e){return}
  const sel=$('#cpWs');const list=o.workspaces||[];
  sel.innerHTML='<option value="">＋ New project (describe it below)</option>'+list.map(w=>`<option value="${esc(w.id)}"${w.id===CP.ws?' selected':''}>${esc(w.name)}${w.kind==='github'?' · '+esc(w.branch||''):w.kind==='local'?' · folder':' · new'}${w.exists?'':' (missing)'}</option>`).join('');
@@ -3137,7 +3154,7 @@ async function codeTask(task,opts){
  const talk=document.createElement('div');talk.className='cp-talk md';st.after(talk);
  const work=document.createElement('details');work.className='cp-work';work.innerHTML='<summary><span class="cp-now">Getting started</span> <span class="hint cp-n"></span></summary>';
  const ul=document.createElement('ul');ul.className='cp-steps';work.append(ul);talk.after(work);
- const icon={list:'folder',read:'file',search:'search',edit:'edit',write:'edit',run:'play',done:'check',check:'check'};let final=null,last=null,n=0;
+ const icon={list:'folder',read:'file',search:'search',edit:'edit',write:'edit',run:'play',done:'check',check:'check'};let final=null,last=null,n=0,sawHtml=false;
  const say=t=>{const p=document.createElement('div');p.className='cp-say';p.innerHTML=md(t);talk.append(p);toBottom()};
  const onEv=(ev,data)=>{
   if(ev==='status')st.textContent=quip(data);
@@ -3145,7 +3162,10 @@ async function codeTask(task,opts){
   else if(ev==='step'){if(data.kind==='reply')return;const li=document.createElement('li');li.innerHTML=`<span class="ic">${Object.prototype.hasOwnProperty.call(icon,data.kind)?uiIcon(icon[data.kind]):'•'}</span><b>${esc(data.title)}</b>`;
    if(data.thought)li.title=data.thought;ul.append(li);last=li;n++;work.querySelector('.cp-now').textContent=data.title;work.querySelector('.cp-n').textContent=`· ${n} step${n>1?'s':''}`;toBottom()}
   else if(ev==='result'&&last&&data.text){const det=document.createElement('details');det.innerHTML=`<summary class="hint">result</summary><pre>${esc(data.text)}</pre>`;last.after(det)}
-  else if(ev==='change'){cpRefreshChanges()}
+  else if(ev==='change'){cpRefreshChanges();const p=data&&data.path;cpLive(p,!sawHtml&&/\.html?$/i.test(p||''));if(/\.html?$/i.test(p||''))sawHtml=true}
+  else if(ev==='review'){const r=document.createElement('div');r.className='cp-review';const sc=+data.score||0;
+   r.innerHTML=`<b class="sc ${sc>=8?'good':sc<6?'bad':''}">${sc}/10</b><div><b>Design review${data.round>1?' · round '+data.round:''}</b><br>${esc(data.verdict||'')}${sc<8&&data.fixes&&data.fixes.length?`<details><summary class="hint">${data.fixes.length} improvements I'm making</summary><ul>${data.fixes.map(x=>'<li>'+esc(x)+'</li>').join('')}</ul></details>`:''}</div>`;
+   talk.append(r);toBottom()}
   else if(ev==='approve'){const box=document.createElement('div');box.className='cp-approve';
    box.innerHTML=`<span>Can I run this command in <b>${esc($('#cpWs').selectedOptions[0]?.text||'the project')}</b>?</span><code>${esc(data.command)}</code>
     <div class="row"><button class="btn" data-a="1">Allow</button><button class="btn" data-a="0">Deny</button><button class="btn" data-a="2">Always allow in this project</button></div>`;

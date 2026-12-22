@@ -152,8 +152,8 @@ def test_new_projects_from_a_prompt(tmp_path, monkeypatch):
     systems = []
     orig = llm.chat
     llm.chat = lambda msgs, system="", **k: systems.append(system) or orig(msgs, system, **k)
-    res = ca.run(b["id"], "make a page", llm, "m", lambda *x: None)
-    assert "NEW (OR EMPTY) PROJECT" in systems[0] and res["changed"] == ["index.html"]
+    res = ca.run(b["id"], "make a page", llm, "m", lambda *x: None, effort="instant")
+    assert "NEW (OR EMPTY) PROJECT" in systems[0] and res["changed"] == ["css/base.css", "index.html"]
     llm2 = ScriptedLLM([{"tool": "done", "summary": "ok"}])
     systems.clear()
     orig2 = llm2.chat
@@ -184,7 +184,7 @@ def test_done_is_refused_until_the_checks_pass(tmp_path, monkeypatch):
         {"tool": "write", "path": "m.py", "content": "def f():\n    return 1\n"},
         {"tool": "edit", "path": "index.html", "old": "<script>boom()</script>", "new": ""},
         {"tool": "done", "summary": "built, for real"}])
-    res = ca.run(b["id"], "make a page", llm, "m", lambda *x: None)
+    res = ca.run(b["id"], "make a page", llm, "m", lambda *x: None, effort="instant")
     problems = llm.seen[3]
     assert "app.js" in problems and "m.py:1" in problems and "boom is not defined" in problems
     assert res["summary"].startswith("built, for real") and "**Checked:**" in res["summary"] and res["checks"]["ok"]
