@@ -49,6 +49,11 @@ def make_handler(oracle, remote=False, lock=None):
     from . import updates as _updates
     _updates.start_background(busy_check=lock.locked)
     if not remote:
+        try:  # scheduled tasks and watched pages (oracle.schedules)
+            from . import schedules as _sched
+            _sched.start(oracle, lock)
+        except Exception:
+            pass
         try:  # bring the library and conversation index up to date in the background
             from . import library as _library
             t = threading.Timer(20, _library.index_soon)
@@ -283,6 +288,9 @@ def make_handler(oracle, remote=False, lock=None):
                 if not library.status()["indexing"]["busy"]:
                     library.index_soon()
                 return self._send(200, json.dumps(library.status()).encode(), "application/json")
+            if self.path == "/api/schedules":
+                from . import schedules
+                return self._send(200, json.dumps(schedules.listing()).encode(), "application/json")
             if self.path == "/api/devices":
                 from . import devices
                 return self._send(200, json.dumps(devices.info()).encode(), "application/json")
@@ -471,6 +479,8 @@ def make_handler(oracle, remote=False, lock=None):
                 return self._send(200, json.dumps(out).encode(), "application/json")
             if self.path.startswith("/api/convs/") or self.path.startswith("/api/library/"):
                 return self._library_api()
+            if self.path.startswith("/api/schedules/"):
+                return self._schedules_api()
             if self.path == "/api/taste":
                 return self._taste_api()
             if self.path == "/api/cases":
@@ -649,6 +659,35 @@ def make_handler(oracle, remote=False, lock=None):
             with lock:
                 a = oracle.ask(q, web=web, effort=effort)
             self._send(200, json.dumps(result(q, a)).encode(), "application/json")
+
+        def _schedules_api(self):
+            from . import schedules
+            if not self._same_origin():
+                return self._send(403, b'{"error":"refused"}', "application/json")
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(min(n, 20_000)) or b"{}")
+                tid = str(body.get("id") or "")[:20]
+                if self.path == "/api/schedules/delete":
+                    schedules.delete(tid)
+                elif self.path == "/api/schedules/update":
+                    ch = {k: body[k] for k in ("enabled", "run_now") if k in body}
+                    for k in ("name", "prompt"):
+                        if isinstance(body.get(k), str) and body[k].strip():
+                            ch[k] = body[k].strip()[:2000]
+                    schedules.update(tid, **ch)
+                elif self.path == "/api/schedules/add":
+                    t, hint = schedules.from_text("watch" if body.get("watch") else "schedule",
+                                                  str(body.get("text") or "")[:4000])
+                    if t is None:
+                        return self._send(400, json.dumps({"error": hint}).encode(), "application/json")
+                else:
+                    return self._send(404, b"not found", "text/plain")
+            except ValueError as e:
+                return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+            except Exception:
+                return self._send(400, b'{"error":"bad request"}', "application/json")
+            return self._send(200, json.dumps(schedules.listing()).encode(), "application/json")
 
         def _image_file(self, name):
             from . import imagegen

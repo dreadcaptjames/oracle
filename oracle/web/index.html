@@ -920,6 +920,7 @@ body.code #q::placeholder{color:var(--accent2)}
     <p class="hint">Graphics card is fastest. Choose Processor if your graphics card is old, small or unsupported but your processor is strong: it works, just slower (a picture takes minutes instead of seconds; music and video much longer).</p></div>
   <div class="group"><div class="lbl">Taste engine</div><div id="tastebox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Learned subjects</div><div id="subjbox"><p class="hint">Loading…</p></div></div>
+  <div class="group"><div class="lbl">Scheduled tasks</div><div id="schedbox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Library &amp; memory</div><div id="libbox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Storage</div><div id="stobox" class="imgmodels"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Remote access</div><div id="rembox"><p class="hint">Loading…</p></div></div>
@@ -1324,6 +1325,8 @@ const COMMANDS=[
 ['Reason','abductive',uiIcon('search'),'Abductive: best explanation for evidence','force','my car won’t start but the lights work'],
  ['Reason','exact','∫','Exact engines: symbolic math, logic, units','force','integrate x^2 sin(x)'],
 ['Think','browse',uiIcon('web'),'Go to a website and find something (with links)','force','civitai.com a good model for comic book characters'],
+['Think','schedule','⏰','Do something on a timetable, e.g. every morning at 8','force','every morning at 8 summarise the tech news'],
+['Think','watch','👁','Watch a web page and tell me when it changes','force','https://example.com/jobs tell me about new jobs'],
 ['Think','library',uiIcon('folder'),'Search your library and your other conversations','force','what did we decide about the logo colours?'],
 ['Think','research',uiIcon('search'),'Deep research: many searches, a cited report','force','the state of solid-state batteries in 2026'],
 ['Think','search',uiIcon('web'),'Search the web for this answer','force','best ramen in Seattle'],
@@ -2295,6 +2298,22 @@ function renderLibrary(){const box=$('#libbox');if(!box||!LIB)return;const ix=LI
  const op=$('#libopen');if(op)op.onclick=()=>jpost('/api/library/open');
  $('#librescan').onclick=()=>jpost('/api/library/rescan').then(o=>{LIB=o;renderLibrary();const t=setInterval(async()=>{await loadLibrary();if(!LIB||!LIB.indexing.busy)clearInterval(t)},2500)}).catch(err=>toast(err.message))}
 $('#openSettings').addEventListener('click',loadLibrary);
+/* ---------- scheduled tasks and watched pages (oracle/schedules.py) */
+let SCHED=[];
+async function loadSched(){try{SCHED=await fetch('/api/schedules').then(x=>x.json())}catch(e){SCHED=[]}renderSched()}
+function schedWhen(t){return t?new Date(t*1000).toLocaleString([], {weekday:'short',hour:'numeric',minute:'2-digit'}):''}
+function renderSched(){const box=$('#schedbox');if(!box)return;
+ const rows=SCHED.map(t=>`<div class="mrow" data-id="${esc(t.id)}"><span class="nm">${t.url?'👁 ':'⏰ '}${esc(t.name)}<span class="mnote">${esc(t.when)}${t.url?' · '+esc(t.url):''}${t.enabled?' · next '+esc(schedWhen(t.next)):' · paused'}${t.last_note?'<br>Last: '+esc(t.last_note):''}</span></span>
+  <span class="addrow" style="margin:0"><button class="btn" data-act="open">Open</button><button class="btn" data-act="run">Run now</button><button class="btn" data-act="pause">${t.enabled?'Pause':'Resume'}</button><button class="btn" data-act="del">Delete</button></span></div>`).join('');
+ box.innerHTML=(rows||'<p class="hint">None yet.</p>')+`<div class="addrow"><input id="schedtext" placeholder="every morning at 8 summarise the tech news" style="flex:1"><button class="btn" id="schedadd">Add</button></div>
+  <p class="hint">Start with when: <code>every morning at 8 …</code>, <code>every friday at 5pm …</code>, <code>every 3 hours …</code>. To watch a page for changes, put its link in: <code>https://example.com/jobs tell me about new jobs</code>. Or type <code>/schedule</code> or <code>/watch</code> in chat. Answers go to a ⏰ conversation in your sidebar. ORACLE must be open for them to run.</p>`;
+ const add=async()=>{const v=$('#schedtext').value.trim();if(!v)return;try{SCHED=await jpost('/api/schedules/add',{text:v,watch:/https?:\/\//.test(v)});renderSched();toast('Scheduled')}catch(e){toast(e.message)}};
+ $('#schedadd').onclick=add;$('#schedtext').onkeydown=e=>{if(e.key==='Enter')add()};
+ box.querySelectorAll('[data-act]').forEach(b=>b.onclick=async()=>{const id=b.closest('[data-id]').dataset.id,t=SCHED.find(x=>x.id===id),a=b.dataset.act;
+  try{if(a==='open'){await pullConvs();const c=loadConvs().find(x=>x.id===t.conv);if(!c)return toast('Its conversation appears after the first run');closePanels();openConv(c);return}
+   if(a==='del'&&!confirm('Delete “'+t.name+'”?'))return;
+   SCHED=await jpost(a==='del'?'/api/schedules/delete':'/api/schedules/update',a==='run'?{id,run_now:true}:a==='pause'?{id,enabled:!t.enabled}:{id});renderSched();if(a==='run')toast('Running “'+t.name+'” shortly')}catch(e){toast(e.message)}})}
+$('#openSettings').addEventListener('click',loadSched);
 /* ---------- taste engine: learning a design style from examples */
 var TASTEON=null;fetch('/api/taste').then(x=>x.json()).then(o=>{TASTE=o;TASTEON=o.settings.tier!=='off'&&Object.values(o.settings.active_by_use||{}).some(Boolean);styleUI()}).catch(()=>{});
 function tasteSignal(r,action,body){const sid=(r.meta.style||{}).id;if(!sid&&!TASTEON)return Promise.resolve(null);

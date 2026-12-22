@@ -169,7 +169,7 @@ class Oracle:
         return CodeSolver(self.llm, model, rounds=rounds).solve(question, on_token=on_token, on_status=on_status)
 
     COMMANDS = ("image", "studio", "video", "slideshow", "animate", "edit", "song", "music", "thumbnail", "poster",
-                "cover", "design", "game", "code", "search", "noweb", "write", "research", "library", "browse", "prompt", "clone", "cut", "sketch")
+                "cover", "design", "game", "code", "search", "noweb", "write", "research", "library", "browse", "prompt", "clone", "cut", "sketch", "schedule", "watch")
 
     def _sketch(self, q, images, on_status):
         """Sketch artist: a face from an attached photo or a link -> a prompt that paints that face, checked against
@@ -392,6 +392,24 @@ class Oracle:
         return Answer(" ".join(x for x in lines if x), "image:" + (m.get("name") or "sdxl"), 0.8, trace, format="image",
                       meta={"kind": "image", "images": [{"file": _P(r["best"]).name, "seed": r["seed"]}],
                             "prompt": r["prompt"], "negative": negative, "width": 832, "height": 1024})
+
+    def _schedule(self, cmd, q):
+        from . import schedules
+        try:
+            t, hint = schedules.from_text(cmd, q)
+        except ValueError as e:
+            t, hint = None, str(e)
+        if t is None:
+            return Answer(hint, "schedule", 0.0, [], meta={"kind": "unknown"})
+        from datetime import datetime
+        first = ("I'll take a first look in a moment and tell you here when it changes" if t["url"] else
+                 f"First run: {datetime.fromtimestamp(t['next']):%A at %H:%M}")
+        txt = (f"**Scheduled: {t['name']}**  \n{schedules.describe(t['when']).capitalize()}"
+               + (f", watching {t['url']}" if t["url"] else "") + f". {first}.\n\n"
+               "The answers appear in a conversation called ⏰ " + t["name"] + " in your sidebar. "
+               "ORACLE needs to be open for them to run; one missed while it was closed runs soon after it opens. "
+               "Pause, run or delete it in Settings → Scheduled tasks.")
+        return Answer(txt, "schedule", 1.0, [], format="markdown", meta={"kind": "schedule", "schedule": t["id"]})
 
     def _browse(self, q, on_status):
         """Go to a website and find what was asked (browse.py), with direct links."""
@@ -627,6 +645,8 @@ class Oracle:
             return self._creative(cmd, q, on_token, on_status)
         if cmd == "browse":
             return self._browse(q, on_status)
+        if cmd in ("schedule", "watch"):
+            return self._schedule(cmd, q)
         if cmd == "library":
             if on_status:
                 on_status("searching your library and conversations")
