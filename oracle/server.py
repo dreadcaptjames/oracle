@@ -481,6 +481,8 @@ def make_handler(oracle, remote=False, lock=None):
                 return self._library_api()
             if self.path.startswith("/api/schedules/"):
                 return self._schedules_api()
+            if self.path == "/api/voice/listen":
+                return self._voice_listen()
             if self.path == "/api/taste":
                 return self._taste_api()
             if self.path == "/api/cases":
@@ -659,6 +661,28 @@ def make_handler(oracle, remote=False, lock=None):
             with lock:
                 a = oracle.ask(q, web=web, effort=effort)
             self._send(200, json.dumps(result(q, a)).encode(), "application/json")
+
+        def _voice_listen(self):
+            """A recorded voice message -> its text (streams progress: the first use installs the engine)."""
+            from . import voice
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(min(n, 40_000_000)) or b"{}")
+            except Exception:
+                return self._send(400, b'{"error":"bad request"}', "application/json")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            try:
+                self._event("done", voice.listen_b64(body, lambda m: self._event("status", m)))
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception as e:
+                try:
+                    self._event("error", str(e))
+                except Exception:
+                    pass
 
         def _schedules_api(self):
             from . import schedules

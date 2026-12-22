@@ -411,6 +411,9 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 body.asked .newconv{display:grid}
 
 /* attachments + stop */
+#mic{flex-shrink:0;width:2.6rem;height:2.6rem;border-radius:50%;border:1px solid transparent;background:none;color:var(--dim);cursor:pointer}
+#mic:hover{color:var(--fg,inherit)}#mic.rec{color:#fff;background:#d33;animation:micpulse 1.2s infinite}#mic.wait{opacity:.5}
+#mic.vmode{border-color:var(--accent)}@keyframes micpulse{50%{box-shadow:0 0 0 .4rem rgba(221,51,51,.25)}}
 #attach{flex-shrink:0;width:2.6rem;height:2.6rem;border-radius:50%;border:1px solid transparent;background:none;color:var(--dim);
  font-size:1.15rem;display:grid;place-items:center}
 #attach:hover{color:var(--accent);border-color:var(--line)}
@@ -1051,6 +1054,7 @@ body.code #q::placeholder{color:var(--accent2)}
       <button type="button" id="gattach" hidden aria-label="Attach from Gmail or Google Drive" title="Attach from Gmail or Google Drive"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-search"></use></svg></button>
       <button type="button" id="attach" aria-label="Attach photos, videos or files" title="Attach photos, videos or files (or drop / paste them)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-attach"></use></svg></button>
       <input type="file" id="file" multiple hidden>
+      <button type="button" id="mic" aria-label="Speak your question" aria-pressed="false" title="Speak your question (click to start, click again to send). Double-click for voice mode: answers are read aloud and ORACLE listens again."><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg></button>
       <textarea id="q" rows="1" placeholder="What do you seek to know?" aria-label="Your question" autofocus></textarea>
       <button id="go" type="submit" aria-label="Ask" disabled><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-ask"></use></svg></button>
     </form>
@@ -1443,12 +1447,13 @@ function fill(d,r){
   (isPlan||isVPlan?'<div class="studio-slot"></div>':isAudio?'<div class="aud-slot"></div>':isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
   `<div class="meta"><span class="badge">${esc(label)}</span>${isFinite(parseFloat(r.confidence))?`<span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
    <span>${Math.round(r.confidence*100)}%</span>`:''}<span class="sp"></span>
-   <button class="link copy">copy</button><button class="link again" title="Ask again"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg> ask again</button><button class="link reply" title="Ask a follow-up about this answer"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reply"></use></svg> reply</button><button class="link rmturn" title="Remove this question and answer from the conversation"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg> remove</button>${knowBtn(r)}${harder(r)}${shareLinks(r)}
+   <button class="link copy">copy</button><button class="link speak" title="Read this answer aloud">🔊 read aloud</button><button class="link again" title="Ask again"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg> ask again</button><button class="link reply" title="Ask a follow-up about this answer"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reply"></use></svg> reply</button><button class="link rmturn" title="Remove this question and answer from the conversation"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg> remove</button>${knowBtn(r)}${harder(r)}${shareLinks(r)}
    ${steps?'<button class="link why" aria-expanded="false">show reasoning ▾</button>':''}</div>
   <div class="trace"><div><ol>${steps}</ol></div></div>`;
  const w=d.querySelector('.why');if(w)w.onclick=()=>{const t=d.querySelector('.trace'),o=t.classList.toggle('open');
   w.textContent=o?'hide reasoning ▴':'show reasoning ▾';w.setAttribute('aria-expanded',o)};
  d.querySelector('.copy').onclick=e=>{copyFlash(e.target,r.raw||r.answer,'copy')};
+ {const sp=d.querySelector('.speak');if(sp){if(!window.speechSynthesis||['image','video','image_plan','video_plan','design'].includes(r.format))sp.remove();else sp.onclick=()=>speakToggle(r.raw||r.answer,sp)}}
  d.querySelector('.again').onclick=()=>ask(r.question);
  d.querySelector('.rmturn').onclick=()=>removeTurn(d);
  if(r.meta&&r.meta.sketch){const mdv=d.querySelector('.md');if(mdv){const box=document.createElement('div');box.className='sketch-box';
@@ -2747,6 +2752,58 @@ async function streamCard(url,body,label){
 
 /* =========================================================== stop */
 let busy=false,ctrl=null;
+/* voice chat: the mic records, Whisper on this computer turns it into text; answers are read aloud with the
+   computer's own voices (speechSynthesis). Voice mode: read the answer, then listen again. */
+const VOICE={rec:null,chunks:[],mode:false,stream:null,speaking:null};
+function speechText(t){return String(t||'').replace(/```[\s\S]*?```/g,' (code shown on screen) ').replace(/!\[[^\]]*\]\([^)]*\)/g,'')
+ .replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/https?:\/\/\S+/g,'a link').replace(/[*_#>`|~]+/g,' ').replace(/\s+/g,' ').trim().slice(0,6000)}
+function speak(text,onend){const ss=window.speechSynthesis;if(!ss){onend&&onend();return}ss.cancel();
+ const parts=speechText(text).match(/[^.!?]+[.!?]*\s*/g)||[];let i=0;const v=ss.getVoices();
+ const pick=v.find(x=>x.localService&&x.lang&&x.lang.startsWith((navigator.language||'en').slice(0,2)))||null;
+ const next=()=>{if(i>=parts.length){VOICE.speaking=null;onend&&onend();return}
+  const u=new SpeechSynthesisUtterance(parts[i++]);if(pick)u.voice=pick;u.onend=next;u.onerror=()=>{VOICE.speaking=null;onend&&onend()};
+  VOICE.speaking=u;ss.speak(u)};next()}
+function speakToggle(text,btn){const ss=window.speechSynthesis;if(ss&&ss.speaking){ss.cancel();VOICE.speaking=null;btn.textContent='🔊 read aloud';return}
+ btn.textContent='⏹ stop reading';speak(text,()=>{btn.textContent='🔊 read aloud'})}
+function voiceReply(r){if(['image','video','image_plan','video_plan','design'].includes(r.format)){if(VOICE.mode)micStart();return}
+ speak(r.raw||r.answer,()=>{if(VOICE.mode&&!busy)micStart()})}
+function micSet(cls){const m=$('#mic');if(!m)return;m.classList.remove('rec','wait');if(cls)m.classList.add(cls);
+ m.classList.toggle('vmode',VOICE.mode);m.setAttribute('aria-pressed',cls==='rec'?'true':'false')}
+async function micStart(){if(VOICE.rec||busy)return;
+ if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia||!window.MediaRecorder){
+  toast(location.protocol==='http:'&&location.hostname!=='localhost'&&location.hostname!=='127.0.0.1'?
+   'This browser only allows the microphone on secure (https) pages. Use voice on the computer itself, or open ORACLE through a secure remote link.':'This window has no microphone access');VOICE.mode=false;micSet();return}
+ try{VOICE.stream=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true}})}
+ catch(e){toast('The microphone is blocked. Allow it for ORACLE in your system or browser settings, then try again.');VOICE.mode=false;micSet();return}
+ window.speechSynthesis&&speechSynthesis.cancel();VOICE.chunks=[];
+ const type=['audio/webm;codecs=opus','audio/ogg;codecs=opus','audio/mp4'].find(t=>MediaRecorder.isTypeSupported&&MediaRecorder.isTypeSupported(t))||'';
+ const rec=new MediaRecorder(VOICE.stream,type?{mimeType:type}:{});VOICE.rec=rec;
+ rec.ondataavailable=e=>{if(e.data&&e.data.size)VOICE.chunks.push(e.data)};
+ rec.onstop=()=>micSend(rec.mimeType||type||'audio/webm');rec.start();micSet('rec');
+ if(VOICE.mode)micAutoStop(VOICE.stream,rec)}
+/* in voice mode, stop by itself after a pause in speech */
+function micAutoStop(stream,rec){try{const ac=new (window.AudioContext||window.webkitAudioContext)(),an=ac.createAnalyser();
+ ac.createMediaStreamSource(stream).connect(an);const buf=new Uint8Array(an.fftSize);let heard=false,quiet=0,t0=Date.now();
+ const tick=()=>{if(rec.state!=='recording'){ac.close();return}an.getByteTimeDomainData(buf);
+  let pk=0;for(const b of buf)pk=Math.max(pk,Math.abs(b-128));if(pk>18){heard=true;quiet=0}else quiet+=100;
+  if((heard&&quiet>1600)||(!heard&&Date.now()-t0>12000)||Date.now()-t0>120000){ac.close();micStop(!heard);return}
+  setTimeout(tick,100)};tick()}catch(e){}}
+function micStop(discard){const rec=VOICE.rec;if(!rec)return;rec.discard=!!discard;try{rec.stop()}catch(e){}
+ if(VOICE.stream)VOICE.stream.getTracks().forEach(t=>t.stop());VOICE.stream=null}
+async function micSend(type){const rec=VOICE.rec;VOICE.rec=null;const blob=new Blob(VOICE.chunks,{type});VOICE.chunks=[];
+ if(rec&&rec.discard){VOICE.mode=false;micSet();toast('Voice mode off: nothing heard');return}
+ if(blob.size<800){micSet();return}micSet('wait');
+ const b64=await new Promise(r=>{const fr=new FileReader();fr.onload=()=>r(String(fr.result).split(',')[1]||'');fr.readAsDataURL(blob)});
+ let out;try{out=await sseJSON('/api/voice/listen',{audio:b64,type},m=>{q.placeholder=m})}
+ catch(e){micSet();q.placeholder='What do you seek to know?';toast('Could not hear that: '+e.message);VOICE.mode=false;micSet();return}
+ q.placeholder='What do you seek to know?';micSet();const text=(out&&out.text||'').trim();
+ if(!text){toast('No words heard. Try again a little closer to the microphone.');if(VOICE.mode)micStart();return}
+ if(VOICE.mode){q.value='';ask(text,{voice:true})}
+ else{q.value=(q.value?q.value.trimEnd()+' ':'')+text;grow();q.focus();q.dispatchEvent(new Event('input'))}}
+{const m=$('#mic');if(m){let clickT=null;
+ m.onclick=()=>{clearTimeout(clickT);clickT=setTimeout(()=>{if(VOICE.rec)micStop();else micStart()},250)};
+ m.ondblclick=()=>{clearTimeout(clickT);VOICE.mode=!VOICE.mode;toast(VOICE.mode?'Voice mode on: speak, pause, and ORACLE answers aloud. Double-click the mic again to turn it off.':'Voice mode off');
+  if(VOICE.mode){micStart()}else{micStop(true);window.speechSynthesis&&speechSynthesis.cancel()}micSet(VOICE.rec?'rec':'')}}}
 function setBusy(on){busy=on;if(on)ctrl=new AbortController();setGo()}
 function setGo(){const b=$('#go');
  if(busy){b.innerHTML=uiIcon('stop');b.classList.add('stop');b.disabled=false;b.setAttribute('aria-label','Stop');b.title='Stop (Esc)'}
@@ -2899,7 +2956,8 @@ async function ask(text,opts){opts=opts||{};
   if(final.format==='design'&&final.meta&&final.meta.kind==='draft'){
    fill(d,final);const st=()=>d.querySelector('.dstatus');
    final=await designFlow(d,final,m=>{const e=st();if(e)e.textContent=m})}
-  fill(d,final);reveal(d);if(final.kind!=='stopped')save(final)}
+  fill(d,final);reveal(d);if(final.kind!=='stopped')save(final);
+  if(VOICE.mode&&opts.voice&&final.kind!=='stopped')voiceReply(final)}
  catch(e){fill(d,e.name==='AbortError'?stoppedCard(question,thought,attMeta):
   {question,answer:'The oracle could not be reached. Is ORACLE still running?',kind:'unknown',confidence:0,solver:'connection',reasoning:[]})}
  clearInterval(spin);document.body.classList.remove('thinking');setBusy(false);toBottom();q.focus();q.dispatchEvent(new Event('input'))}
