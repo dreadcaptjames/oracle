@@ -40,6 +40,32 @@ DETACHED = {"/api/image/paint", "/api/image/generate", "/api/image/enhance", "/a
 MAX_ADD = 30  # examples added in one go
 
 
+def vary_settings(body: dict) -> dict:
+    """A variation of an earlier picture: its settings, a new seed, one picture. Reference pictures are kept only
+    when they are ORACLE's own files (collections, its pictures, uploads)."""
+    from . import attachments as att, imagegen, vaults
+    st = dict(body.get("settings")) if isinstance(body.get("settings"), dict) else {}
+    st.update(prompt=str(body.get("prompt") or st.get("prompt") or "")[:4000],
+              negative=str(body.get("negative") or st.get("negative") or imagegen.DEFAULT_NEGATIVE)[:2000],
+              width=int(body.get("width") or st.get("width") or 1024),
+              height=int(body.get("height") or st.get("height") or 1024),
+              seed=None, batch=1, init_image=None)
+    for k in ("steps", "cfg", "sampler", "loras", "model_id"):
+        st.setdefault(k, None)
+    roots = [d.resolve() for d in (vaults.root(), imagegen.images_dir(), att.uploads_dir())]
+    refs = []
+    for r in st.get("refs") or []:
+        try:
+            p = Path(str(r)).resolve()
+        except Exception:
+            continue
+        if p.is_file() and any(p.is_relative_to(d) for d in roots):
+            refs.append(str(p))
+    st["refs"] = refs[:4]
+    st.pop("style_id", None)  # no critic retry: a variation is one more picture
+    return st
+
+
 def make_handler(oracle, remote=False, lock=None):
     """remote: the handler for other devices (sign-in required, some actions refused). Pass the same `lock` to
     every handler so jobs from all devices share one queue."""
@@ -1251,17 +1277,14 @@ def make_handler(oracle, remote=False, lock=None):
                 self.send_header("Cache-Control", "no-cache")
                 self.end_headers()
                 try:
-                    with lock:
-                        st = body.get("settings") if isinstance(body.get("settings"), dict) else {}
-                        img = imagegen.generate(str(body["prompt"])[:4000],
-                                                str(body.get("negative") or imagegen.DEFAULT_NEGATIVE)[:2000],
-                                                int(body.get("width", 1024)), int(body.get("height", 1024)),
-                                                progress=lambda m: self._event("status", m),
-                                                model_id=st.get("model_id"), steps=st.get("steps"), cfg=st.get("cfg"),
-                                                sampler=st.get("sampler"), clip_skip=st.get("clip_skip"),
-                                                loras=st.get("loras"))
-                    self._event("image", {"file": img["path"].replace("\\", "/").rsplit("/", 1)[-1],
-                                          "seed": img["seed"], "seconds": img["seconds"]})
+                    with lock:  # painted and finished like the first picture: face references, fix faces, upscale
+                        from .solvers.image import ImageSolver
+                        st = vary_settings(body)
+                        a = ImageSolver(oracle.llm).paint(st, on_status=lambda m: self._event("status", m))
+                    imgs = a.meta.get("images") or []
+                    if not imgs:
+                        raise RuntimeError(a.text.replace("I couldn't paint that: ", "") or "nothing was painted")
+                    self._event("image", imgs[-1])
                 except jobs.Cancelled:
                     self._stopped()
                 except (BrokenPipeError, ConnectionResetError):
