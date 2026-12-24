@@ -874,6 +874,15 @@ body.code #q::placeholder{color:var(--accent2)}
 #histq:focus{outline:none;border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}
 #clear{align-self:center;margin-top:.6rem;color:var(--faint);font-size:.74rem}
 #clear:hover{color:var(--bad)}
+#colbox input:not([type=file]){background:var(--code-bg);color:var(--fg);border:1px solid var(--line);border-radius:.45rem;padding:.35rem .5rem;font:inherit;font-size:.9rem}
+#colbox .alias{display:flex;gap:.5rem;align-items:center;margin:.35rem 0;font-size:.85rem;color:var(--muted,inherit)}
+#colbox .colcard{border:1px solid var(--line);border-radius:.6rem;padding:.55rem .6rem;margin:.45rem 0;transition:border-color .15s,background .15s}
+#colbox .colcard.drop{border-color:var(--accent);background:color-mix(in srgb,var(--accent) 8%,transparent)}
+#colbox .colpics{display:flex;flex-wrap:wrap;gap:.3rem;margin:.35rem 0;align-items:center}
+#colbox .colpics img{width:3.4rem;height:3.4rem;object-fit:cover;border-radius:.35rem}
+#colbox details{margin:.3rem 0}#colbox summary{cursor:pointer;font-size:.9em}
+#colbox .colbrief{max-height:18rem;overflow:auto;font-size:.88em;padding:.2rem .4rem;border-left:2px solid var(--line)}
+#colbox .colst.working,#colbox .colst.queued,#colbox .colst.stale{color:var(--accent)}#colbox .colst.failed{color:var(--bad,#e66)}
 </style>
 </head>
 <body>
@@ -1008,6 +1017,7 @@ body.code #q::placeholder{color:var(--accent2)}
   <div class="group"><div class="lbl">Taste engine</div><div id="tastebox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Learned subjects</div><div id="subjbox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Scheduled tasks</div><div id="schedbox"><p class="hint">Loading…</p></div></div>
+  <div class="group"><div class="lbl">Collections</div><div id="colbox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Library &amp; memory</div><div id="libbox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Storage</div><div id="stobox" class="imgmodels"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Remote access</div><div id="rembox"><p class="hint">Loading…</p></div></div>
@@ -1049,7 +1059,7 @@ body.code #q::placeholder{color:var(--accent2)}
 /* Settings: ORACLE's update status and button first, then the rest in tabs. */
 (function(){const S=document.getElementById('settings');if(!S)return;
  const TABS=[['look','Look',['Theme','Accent colour','Background','Wallpaper','Glass','Corners','Text size','Reading width','Reading font','Spacing','Motion','']],
-  ['answers','Answers',['Answers appear','Web search','Library & memory']],
+  ['answers','Answers',['Answers appear','Web search','Collections','Library & memory']],
   ['create','Create',['Pictures & videos','Image models','Video models','Taste engine','Learned subjects','Fonts']],
   ['system','System',['Processing','Storage','Remote access','Connections','Update settings']]];
  const head=S.querySelector('.panel-head'),groups=[...S.querySelectorAll(':scope>.group')];
@@ -1571,7 +1581,7 @@ function fill(d,r){
  d.querySelector('.reply').onclick=()=>{const i=conv.turns.indexOf(r);if(i<0)return toast('That answer is from another conversation');setReply(i,d)};
  const lib=(r.meta&&r.meta.library)||[];
  if(lib.length){const box=document.createElement('div');box.className='sources';
-  box.innerHTML=`<b>From your memory</b><ol>${lib.map(x=>`<li class="cited"><span class="n">${esc(x.n)}</span><span>${x.kind==='conversation'?'💬 ':'📚 '}${esc(x.title)}</span></li>`).join('')}</ol>`;
+  box.innerHTML=`<b>From your memory</b><ol>${lib.map(x=>`<li class="cited"><span class="n">${esc(x.n)}</span><span>${x.kind==='conversation'?'💬 ':x.kind==='collection'?'🗂 ':'📚 '}${esc(x.title)}</span></li>`).join('')}</ol>`;
   d.querySelector('.meta').before(box)}
  const srcs=((r.meta&&r.meta.sources)||[]).filter(x=>x.url);
  if(srcs.length){const cited=new Set((r.meta.cited)||[]),dom=u=>{try{return new URL(u).hostname.replace(/^www\./,'')}catch(e){return ''}};
@@ -2404,6 +2414,46 @@ function renderLibrary(){const box=$('#libbox');if(!box||!LIB)return;const ix=LI
  const op=$('#libopen');if(op)op.onclick=()=>jpost('/api/library/open');
  $('#librescan').onclick=()=>jpost('/api/library/rescan').then(o=>{LIB=o;renderLibrary();const t=setInterval(async()=>{await loadLibrary();if(!LIB||!LIB.indexing.busy)clearInterval(t)},2500)}).catch(err=>toast(err.message))}
 $('#openSettings').addEventListener('click',loadLibrary);
+/* ---------- collections (oracle/vaults.py): folders of anything, studied ahead and used when named */
+let COLS=null,colPoll=null;
+async function loadCols(){try{COLS=await fetch('/api/vaults').then(x=>x.json())}catch(e){COLS=null}renderCols()}
+async function colPost(b){try{COLS=await jpost('/api/vaults',b);renderCols();return COLS}catch(e){toast(e.message);return null}}
+async function colUpload(id,fs){if(!fs.length)return;toast(`Adding ${fs.length} file${fs.length===1?'':'s'}…`);const ids=[];
+ for(const f of fs){try{ids.push(await uploadOne(f))}catch(e){toast(e.message)}}
+ if(ids.length&&await colPost({action:'add',id,uploads:ids}))toast(`Added. ORACLE is studying them in the background.`)}
+const COLST={ready:'Ready',working:'Studying',queued:'Waiting its turn',stale:'New files: will study shortly',waiting:'Indexed; waiting for the language model',failed:'Problem'};
+function renderCols(){const box=$('#colbox');if(!box||!COLS)return;clearTimeout(colPoll);const rem=document.body.classList.contains('is-remote');
+ const L=COLS.collections||[];
+ let h=`<p class="hint" style="margin:0 0 .5rem">Drop anything into a collection: lore, game data, notes, PDFs, spreadsheets, photos. ORACLE reads and studies it all in the background, then uses it whenever you mention the collection by name, in chat, writing, songs, research and pictures. Photos of one person become a likeness, so “my wife at a gala” paints <i>her</i>.</p>`;
+ h+=L.map(c=>{const id=esc(c.id),st=COLST[c.status]||c.status,sub=c.subject;
+  const pics=(c.files||[]).filter(f=>/\.(jpe?g|png|webp)$/i.test(f)).slice(0,14);
+  return `<div class="colcard" data-id="${id}"><div class="row" style="flex-wrap:wrap;gap:.4rem;align-items:center"><b>${esc(c.name)}</b>
+   <span class="hint" style="flex:1;min-width:10rem">${c.documents} document${c.documents===1?'':'s'} · ${c.pictures} picture${c.pictures===1?'':'s'}${c.unread?` · ${c.unread} it can't read`:''} · <span class="colst ${esc(c.status)}">${esc(st)}</span>${c.message?' · '+esc(c.message):''}</span></div>
+   <label class="alias"><span style="flex:0 0 auto">Also called</span><input data-alias value="${esc((c.aliases||[]).join(', '))}" placeholder="other names, e.g. my wife, HD2" style="flex:1"></label>`+
+   (pics.length?`<div class="colpics">${pics.map(f=>`<img src="/api/vaults/file/${id}/${f.split('/').map(encodeURIComponent).join('/')}" loading="lazy" alt="" title="${esc(f)}">`).join('')}${c.pictures>pics.length?`<span class="hint">+${c.pictures-pics.length}</span>`:''}</div>`:'')+
+   (c.likeness?`<details><summary>What ${esc(c.name)} looks like${c.faces?` · ${c.faces} face reference${c.faces===1?'':'s'}`:''}${sub?` · picture add-on: ${esc(sub.status==='training'&&sub.total?Math.round(100*sub.step/sub.total)+'%':sub.status)}`:''}</summary><p class="hint">${esc(c.likeness)}</p></details>`:'')+
+   (c.visual?`<details><summary>What the pictures show</summary><p class="hint">${esc(c.visual)}</p></details>`:'')+
+   (c.brief?`<details><summary>What ORACLE knows from it</summary><div class="colbrief">${md(c.brief.replace(/\n(#{1,4} )/g,'\n\n$1'))}</div></details>`:'')+
+   `<div class="addrow"><button class="btn" data-act="add">Add files</button>${rem?'':'<button class="btn" data-act="open">Open folder</button>'}<button class="btn" data-act="rescan">Study again</button><button class="btn" data-act="delete">Delete</button></div></div>`}).join('')||'<p class="hint">No collections yet.</p>';
+ h+=`<div class="row" style="gap:.4rem;margin-top:.5rem;flex-wrap:wrap"><input id="colname" placeholder="New collection, e.g. Helldivers 2 or Sarah" style="flex:1;min-width:10rem"><input id="colalias" placeholder="Also called (optional): my wife" style="flex:1;min-width:9rem"><button class="btn" id="colmake">Create</button></div>
+  <p class="hint">Folder: <code>${esc(COLS.folder||'')}</code>. Files you put straight into a collection's folder are picked up within a few minutes. Pictures of a person are never used for nude or sexual pictures.</p><input type="file" id="colfile" multiple hidden>`;
+ box.innerHTML=h;
+ const pick=$('#colfile');let target=null;
+ pick.onchange=()=>{const fs=[...pick.files];pick.value='';if(target)colUpload(target,fs)};
+ box.querySelectorAll('.colcard').forEach(card=>{const id=card.dataset.id,c=L.find(x=>x.id===id);
+  card.ondragover=e=>{e.preventDefault();card.classList.add('drop')};card.ondragleave=()=>card.classList.remove('drop');
+  card.ondrop=e=>{e.preventDefault();card.classList.remove('drop');colUpload(id,[...e.dataTransfer.files])};
+  const al=card.querySelector('[data-alias]');al.onchange=()=>colPost({action:'update',id,aliases:al.value}).then(o=>o&&toast('Saved'));
+  card.querySelectorAll('[data-act]').forEach(b=>b.onclick=()=>{const a=b.dataset.act;
+   if(a==='add'){target=id;pick.click();return}
+   if(a==='delete'&&!confirm(`Delete the collection “${c.name}” and every file in it?`))return;
+   colPost({action:a,id}).then(o=>{if(o&&a==='rescan')toast('Studying it again')})})});
+ const make=async()=>{const n=$('#colname').value.trim();if(!n)return $('#colname').focus();
+  const o=await colPost({action:'create',name:n,aliases:$('#colalias').value});if(o){toast(`Created “${n}”. Add files to it.`);target=o.id;pick.click()}};
+ $('#colmake').onclick=make;$('#colname').onkeydown=e=>{if(e.key==='Enter')make()};
+ if(L.some(c=>['working','queued','stale'].includes(c.status)||(c.subject&&['collecting','training'].includes(c.subject.status))))
+  colPoll=setTimeout(function t(){if(box.contains(document.activeElement)&&document.activeElement.tagName==='INPUT')colPoll=setTimeout(t,3000);else loadCols()},4000)}
+$('#openSettings').addEventListener('click',loadCols);
 /* ---------- scheduled tasks and watched pages (oracle/schedules.py) */
 let SCHED=[];
 async function loadSched(){try{SCHED=await fetch('/api/schedules').then(x=>x.json())}catch(e){SCHED=[]}renderSched()}

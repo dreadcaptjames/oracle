@@ -477,6 +477,20 @@ class Oracle:
         except Exception:
             return "", [], None
 
+    def _collections(self, q, on_status=None, budget=9000):
+        """The request with the background of any collection it names (oracle/vaults.py): (text, sources, note)."""
+        try:
+            from . import vaults
+            c = getattr(self, "_conv", None) or {}
+            if c.get("temporary"):
+                return q, [], None
+            out = vaults.with_context(q, budget)
+            if out[2] and on_status:
+                on_status("drawing on your collection")
+            return out
+        except Exception:
+            return q, [], None
+
     def _creative(self, kind, q, on_token, on_status):
         """Creative writing, songwriting or deep research (needs the language model)."""
         from . import conversation as conv
@@ -490,13 +504,21 @@ class Oracle:
         model = self._model_for_effort(on_status)
         hist = conv.messages(getattr(self, "_history", []) or [])
         eff = getattr(self, "_effort", None)
+        q2, col_srcs, col_note = self._collections(q, on_status, 12000)
         if kind == "research":
             from .research import DeepResearch
-            return DeepResearch(self.llm, model, eff, on_token, on_status, hist).run(
-                q, conv.knowledge(getattr(self, "_history", []) or [], 6000))
-        from .writing import LyricsSolver, WritingSolver
-        cls = LyricsSolver if kind == "lyrics" else WritingSolver
-        return cls(self.llm, model, hist, eff, on_token, on_status).solve(q)
+            know = conv.knowledge(getattr(self, "_history", []) or [], 6000)
+            if col_note:
+                know = (know + "\n\n" + q2[len(q):]).strip()
+            a = DeepResearch(self.llm, model, eff, on_token, on_status, hist).run(q, know)
+        else:
+            from .writing import LyricsSolver, WritingSolver
+            cls = LyricsSolver if kind == "lyrics" else WritingSolver
+            a = cls(self.llm, model, hist, eff, on_token, on_status).solve(q2)
+        if a is not None and col_note:
+            a.reasoning.insert(0, col_note)
+            a.meta["library"] = col_srcs + list(a.meta.get("library") or [])
+        return a
 
     def _reason(self, method, q, on_token, on_status, web):
         """A named reasoning method (/cot, /tot, /oracle …) over the conversation so far."""
@@ -1254,6 +1276,7 @@ class Oracle:
                 from . import conversation as conv
                 asked = getattr(self, "_asked", "") or question
                 mem, mem_srcs, mem_note = self._recall(question)
+                asked, col_srcs, col_note = self._collections(asked, on_status)
                 if mem:
                     if on_status:
                         on_status("remembering")
@@ -1270,6 +1293,9 @@ class Oracle:
                 if a is not None and mem:
                     a.reasoning.insert(0, mem_note)
                     a.meta["library"] = mem_srcs
+                if a is not None and col_note:
+                    a.reasoning.insert(0, col_note)
+                    a.meta["library"] = col_srcs + list(a.meta.get("library") or [])
             else:
                 a = self.llm.solve(question, hint=hint, on_token=on_token, on_status=on_status, sources=sources,
                                    effort=self._effort, model=model, web_kind=getattr(self, "_web_kind", "fact"), **extra)

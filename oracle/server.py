@@ -61,6 +61,22 @@ def make_handler(oracle, remote=False, lock=None):
             t.start()
         except Exception:
             pass
+        try:  # study any collection that changed while ORACLE was closed, then look again now and then
+            from . import vaults as _vaults
+            _vaults.attach(oracle.llm)
+
+            def _rescan():
+                while True:
+                    time.sleep(45)
+                    try:
+                        _vaults.attach(oracle.llm)
+                        _vaults.rescan_changed()
+                    except Exception:
+                        pass
+                    time.sleep(255)
+            threading.Thread(target=_rescan, daemon=True, name="oracle-collections-watch").start()
+        except Exception:
+            pass
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
@@ -212,6 +228,19 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/subjects":
                 from . import subjects
                 return self._send(200, json.dumps({"subjects": subjects.listing()}).encode(), "application/json")
+            if self.path == "/api/vaults":
+                from . import vaults
+                return self._send(200, json.dumps({"collections": vaults.listing(),
+                                                   "folder": str(vaults.root())}).encode(), "application/json")
+            if self.path.startswith("/api/vaults/file/"):  # /api/vaults/file/<id>/<relative path>
+                from . import vaults
+                from urllib.parse import unquote
+                parts = self.path.split("?")[0].split("/", 5)
+                f = vaults.file_path(unquote(parts[4]), unquote(parts[5])) if len(parts) == 6 else None
+                if not f or f.suffix.lower() not in vaults.IMG_EXT:
+                    return self._send(404, b"not found", "text/plain")
+                ct = {".png": "image/png", ".webp": "image/webp"}.get(f.suffix.lower(), "image/jpeg")
+                return self._send(200, f.read_bytes(), ct)
             if self.path.startswith("/api/taste/img/"):  # /api/taste/img/<profile>/<file>
                 from . import taste
                 parts = self.path.split("?")[0].split("/")
@@ -516,6 +545,43 @@ def make_handler(oracle, remote=False, lock=None):
                 except ValueError as e:
                     return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
                 return self._send(200, json.dumps(out).encode(), "application/json")
+            if self.path == "/api/vaults":
+                from . import vaults
+                if not self._same_origin():
+                    return self._send(403, b'{"error":"refused"}', "application/json")
+                try:
+                    body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 100_000))
+                                      or b"{}")
+                    act, cid = body.get("action"), str(body.get("id") or "")[:80]
+                    vaults.attach(oracle.llm)
+                    if act == "create":
+                        cid = vaults.create(str(body.get("name") or ""), body.get("aliases"))["id"]
+                    elif act == "update":
+                        cid = vaults.update(cid, body.get("name"), body.get("aliases"))["id"]
+                    elif act == "add":
+                        from . import attachments
+                        files = [attachments.find(str(a)) for a in (body.get("uploads") or [])[:500]]
+                        vaults.add_files(cid, [f for f in files if f])
+                    elif act == "remove":
+                        vaults.remove_file(cid, str(body.get("file") or ""))
+                    elif act == "delete":
+                        vaults.delete(cid)
+                    elif act == "rescan":
+                        if cid and vaults.folder(cid):
+                            d = vaults.folder(cid)
+                            vaults._set_digest(d, status="stale", sig="", doc_sig="", pic_sig="")
+                        vaults.digest_soon(cid or None)
+                    elif act == "open":
+                        if remote:
+                            raise ValueError("folders open on the computer ORACLE runs on")
+                        d = vaults.folder(cid) if cid else vaults.root()
+                        webbrowser.open((d or vaults.root()).as_uri())
+                    else:
+                        raise ValueError("unknown action")
+                except ValueError as e:
+                    return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                return self._send(200, json.dumps({"collections": vaults.listing(), "id": cid,
+                                                   "folder": str(vaults.root())}).encode(), "application/json")
             if self.path == "/api/subjects":
                 from . import subjects
                 if not self._same_origin():
