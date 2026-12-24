@@ -36,7 +36,7 @@ html{font-size:calc(var(--fluid) * var(--scale));-webkit-text-size-adjust:100%}
 /* Themes: every colour and font comes from these variables. */
 [data-theme=nebula]{--bg:#07060d;--bg2:#0d0b19;--card:rgba(22,18,40,.66);--card-solid:#141026;--ink:#ebe6f6;--dim:#9a92b6;--faint:#3d3659;
  --line:rgba(157,123,255,.2);--accent:#f2c46d;--accent2:#9d7bff;--answer:#fff6e0;--glow:rgba(242,196,109,.28);
- --good:#7fd8a0;--warn:#f0a868;--bad:#ef7a85;--code-bg:#0b0916;--display:var(--serif);--body:var(--serif);--bgfx:stars;color-scheme:dark}
+ --good:#7fd8a0;--warn:#f0a868;--bad:#ef7a85;--code-bg:#0b0916;--display:var(--serif);--body:var(--sans);--bgfx:stars;color-scheme:dark}
 [data-theme=obsidian]{--bg:#09090b;--bg2:#111114;--card:#141417;--card-solid:#141417;--ink:#ececee;--dim:#9c9ca5;--faint:#3a3a40;
  --line:rgba(255,255,255,.09);--accent:#e4e4e7;--accent2:#a1a1aa;--answer:#ffffff;--glow:transparent;
  --good:#86efac;--warn:#fcd34d;--bad:#fca5a5;--code-bg:#0c0c0e;--display:var(--sans);--body:var(--sans);--bgfx:none;color-scheme:dark}
@@ -58,7 +58,7 @@ html{font-size:calc(var(--fluid) * var(--scale));-webkit-text-size-adjust:100%}
  --good:#7fd8a0;--warn:#f0c068;--bad:#ff8091;--code-bg:#070e24;--display:var(--sans);--body:var(--sans);--bgfx:stars;color-scheme:dark}
 [data-theme=rose]{--bg:#140a0e;--bg2:#1e1015;--card:rgba(44,22,30,.66);--card-solid:#2a1520;--ink:#f8e8ec;--dim:#c09aa6;--faint:#55303d;
  --line:rgba(255,150,180,.2);--accent:#ff9fb8;--accent2:#f2c4a0;--answer:#fff3f5;--glow:rgba(255,159,184,.25);
- --good:#9be0b0;--warn:#f5c27a;--bad:#ff7a85;--code-bg:#12080c;--display:var(--serif);--body:var(--serif);--bgfx:gradient;color-scheme:dark}
+ --good:#9be0b0;--warn:#f5c27a;--bad:#ff7a85;--code-bg:#12080c;--display:var(--serif);--body:var(--sans);--bgfx:gradient;color-scheme:dark}
 [data-theme=papermono]{--bg:#ffffff;--bg2:#f2f2f2;--card:#ffffff;--card-solid:#ffffff;--ink:#000000;--dim:#555555;--faint:#c4c4c4;
  --line:rgba(0,0,0,.18);--accent:#000000;--accent2:#444444;--answer:#000000;--glow:transparent;
  --good:#1a7a3a;--warn:#9a5a00;--bad:#b00020;--code-bg:#f6f6f6;--display:var(--mono);--body:var(--sans);--bgfx:none;color-scheme:light}
@@ -801,12 +801,86 @@ body.code #q::placeholder{color:var(--accent2)}
 .cp-review{display:flex;gap:.6rem;align-items:flex-start;margin:.4rem 0;padding:.55rem .75rem;border:1px solid var(--line);border-radius:.7rem;font-size:.92em}
 .cp-review b.sc{flex:none;display:grid;place-items:center;width:2.4rem;height:2.4rem;border-radius:50%;font-size:.95em;color:#fff;background:#d97706}
 .cp-review b.sc.good{background:#16a34a}.cp-review b.sc.bad{background:#dc2626}
+
+/* ===================================================================== facelift
+   home keeps the starfield and the emblem; a conversation reads clean and calm:
+   your words in a bubble on the right, ORACLE's answer as open text, quiet icon actions. */
+#feed>article.card{background:none;border:0;border-radius:0;backdrop-filter:none;-webkit-backdrop-filter:none;box-shadow:none;padding:0 .1rem;margin:0 0 calc(var(--gap)*1.7)}
+#feed>article.card.followup{margin-top:0}
+#feed>article.card>.q{width:fit-content;max-width:min(85%,38rem);margin:0 0 1.05rem auto;padding:.62rem 1rem;box-sizing:border-box;
+ background:color-mix(in srgb,var(--accent2) 15%,var(--card-solid,var(--card)));border:1px solid color-mix(in srgb,var(--accent2) 22%,var(--line));
+ border-radius:1.25rem 1.25rem .4rem 1.25rem;color:var(--ink);font:400 1rem/1.5 var(--sans);font-style:normal}
+#feed>article.card>.q:has(textarea){width:100%;max-width:100%}
+#feed>article.card>.q .qedit{right:calc(100% + .35rem);top:50%;transform:translateY(-50%);opacity:0}
+#feed>article.card:hover>.q .qedit,#feed>article.card>.q .qedit:focus-visible{opacity:1}
+#feed>article.card>.q-att{display:flex;justify-content:flex-end;flex-wrap:wrap;gap:.4rem;margin:-.6rem 0 1rem}
+#feed>article.card.replied{box-shadow:none}
+#feed>article.card.replied>.q{box-shadow:0 0 0 2px color-mix(in srgb,var(--accent) 55%,transparent)}
+#feed>article.card .answer-text{font:400 1.12rem/1.55 var(--body);text-shadow:none}
+#feed>article.card.unknown .answer-text,#feed>article.card.long .answer-text{font-size:1.05rem}
+#feed>article.card.pending .answer-text{font-size:1rem}
+.md{line-height:1.7}
+.md .mdh{letter-spacing:-.005em}
+/* actions: icons that wake on hover; the latest answer always shows them */
+#feed .meta{margin-top:.55rem;gap:.3rem .5rem}
+#feed .meta .badge{font-size:.6rem;padding:.12rem .5rem;opacity:.8}
+#feed .meta .sp{flex:0 0 .15rem}
+#feed .meta>.badge{order:9;margin-left:auto}
+.link.ico{display:inline-grid;place-items:center;width:2rem;height:2rem;padding:0;border-radius:.55rem;font-size:1rem;color:var(--dim)}
+.link.ico:hover{background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--accent)}
+.link.ico.done,.link.ico.on{color:var(--good,var(--accent))}
+@media (hover:hover){
+ #feed>article.card .meta>.link{opacity:0;transition:opacity .18s}
+ #feed>article.card:hover .meta>*,#feed>article.card:focus-within .meta>*,#feed>article.card:last-of-type .meta>*{opacity:1}}
+/* markdown tables */
+.md-table{overflow-x:auto;margin:.8em 0;border:1px solid var(--line);border-radius:.7rem;max-width:100%}
+.md-table table{border-collapse:collapse;width:100%;font:.92em/1.45 var(--sans)}
+.md-table th,.md-table td{padding:.5rem .8rem;text-align:left;vertical-align:top;border-bottom:1px solid var(--line)}
+.md-table th{font-weight:600;color:var(--ink);background:color-mix(in srgb,var(--accent2) 10%,transparent);white-space:nowrap}
+.md-table tr:last-child td{border-bottom:0}
+.md-table tbody tr:nth-child(even) td{background:color-mix(in srgb,var(--ink) 3%,transparent)}
+/* home: ideas to start with */
+#starters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:.65rem;width:100%;max-width:44rem;margin-top:2.2rem;text-align:left}
+#starters button{display:grid;grid-template-columns:auto 1fr;grid-template-rows:auto auto;column-gap:.65rem;align-items:center;padding:.8rem .9rem;
+ background:var(--card);border:1px solid var(--line);border-radius:.9rem;color:var(--ink);cursor:pointer;backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);
+ transition:border-color .2s,transform .2s,background .2s;font:inherit}
+#starters button:hover,#starters button:focus-visible{border-color:color-mix(in srgb,var(--accent) 55%,var(--line));transform:translateY(-2px)}
+#starters .ui-icon{grid-row:1/3;width:1.25rem;height:1.25rem;color:var(--accent)}
+#starters button{text-align:left;justify-items:start}
+#starters b{font:600 .88rem/1.25 var(--sans)}
+#starters span{font:.74rem/1.3 var(--sans);color:var(--dim)}
+@media (max-width:760px){#starters{grid-template-columns:repeat(2,minmax(0,1fr));margin-top:1.5rem}}
+@media (max-width:420px){#starters span{display:none}#starters button{padding:.7rem .75rem}}
+@media (max-height:640px){#starters{display:none}}
+/* top bar: fewer, clearer icons */
+.bar{gap:.25rem}
+.bar .status{margin-right:.4rem}
+#convMenu{min-width:15rem}
+#convMenu #cmConv{display:flex;flex-direction:column}#convMenu #cmConv[hidden],#convMenu .cm-sep[hidden]{display:none}
+#convMenu .cm-sep{height:1px;background:var(--line);margin:.25rem .2rem}
+#convMenu button{display:flex;gap:.6rem;align-items:center}
+#convMenu #tempBtn[aria-pressed=true],#convMenu #tempBtn[aria-pressed=true] .ui-icon{color:var(--accent)}
+@media (max-width:720px){#stext{display:none}.bar .status{padding:.4rem;cursor:help}}
+@media (max-width:520px){.bar{padding-left:max(.5rem,env(safe-area-inset-left));padding-right:max(.5rem,env(safe-area-inset-right))}
+ .bar .brand b{display:none}.bar .iconbtn{width:2.15rem;height:2.15rem}}
+/* under the composer: one tidy row */
+.under .keys{display:none}
+.under .left{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none}
+.under .left::-webkit-scrollbar{display:none}
+/* sidebar: search, quiet delete-all */
+.histsearch{position:relative;margin:.2rem 0 .5rem}
+.histsearch .ui-icon{position:absolute;left:.7rem;top:50%;transform:translateY(-50%);color:var(--faint)}
+#histq{width:100%;box-sizing:border-box;padding:.5rem .7rem .5rem 2.1rem;background:color-mix(in srgb,var(--ink) 5%,transparent);border:1px solid var(--line);border-radius:.6rem;color:var(--ink);font:.85rem var(--sans)}
+#histq:focus{outline:none;border-color:color-mix(in srgb,var(--accent) 55%,var(--line))}
+#clear{align-self:center;margin-top:.6rem;color:var(--faint);font-size:.74rem}
+#clear:hover{color:var(--bad)}
 </style>
 </head>
 <body>
 <svg width="0" height="0" aria-hidden="true" focusable="false" style="position:absolute"><defs>
  <symbol id="ui-history" viewBox="0 0 24 24"><path d="M4 6h12M4 12h16M4 18h12m4-12 2-2 2 2-2 2z"/></symbol>
  <symbol id="ui-code" viewBox="0 0 24 24"><path d="m8 6-6 6 6 6m8-12 6 6-6 6m-2-14-4 16"/></symbol>
+ <symbol id="ui-copy" viewBox="0 0 24 24"><rect x="8" y="8" width="12" height="12" rx="2.5"/><path d="M16 8V6.5A2.5 2.5 0 0 0 13.5 4h-7A2.5 2.5 0 0 0 4 6.5v7A2.5 2.5 0 0 0 6.5 16H8"/></symbol>
  <symbol id="ui-more" viewBox="0 0 24 24"><path d="m3 12 2-2 2 2-2 2zm7 0 2-2 2 2-2 2zm7 0 2-2 2 2-2 2z"/></symbol>
  <symbol id="ui-temporary" viewBox="0 0 24 24"><path d="M6 3h12M6 21h12M7 3v3c0 3 5 5 5 6s-5 3-5 6v3M17 3v3c0 3-5 5-5 6s5 3 5 6v3m-7-3 2-2 2 2z"/></symbol>
  <symbol id="ui-new" viewBox="0 0 24 24"><path d="M13 4H5a2 2 0 0 0-2 2v10a2 2 0 0 0 2 2h2v3l5-3h6a2 2 0 0 0 2-2v-4M18 2v8m-4-4h8"/></symbol>
@@ -865,8 +939,9 @@ body.code #q::placeholder{color:var(--accent2)}
   <button class="btn" id="newchat"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-new"></use></svg> New conversation</button>
   <div id="spacebar" aria-label="Projects"></div>
   <div class="devtabs" id="devtabs" role="group" aria-label="Show conversations started on"></div>
+  <div class="histsearch"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-search"></use></svg><input id="histq" type="search" placeholder="Search conversations" aria-label="Search conversations" autocomplete="off"></div>
   <ul id="hist"></ul>
-  <button class="btn" id="clear">Delete all conversations</button>
+  <button class="link" id="clear">Delete all conversations</button>
 </aside>
 
 <section id="cases" role="dialog" aria-label="Investigate">
@@ -1025,12 +1100,10 @@ body.code #q::placeholder{color:var(--accent2)}
     <div id="busy" role="status" aria-live="polite" style="display:none;position:fixed;left:50%;transform:translateX(-50%);top:8px;z-index:60;max-width:min(560px,94vw);background:var(--panel,#1c1c22);color:inherit;border:1px solid rgba(255,190,80,.55);border-radius:12px;padding:7px 12px;font-size:13px;box-shadow:0 4px 18px rgba(0,0,0,.35)"><div style="display:flex;gap:8px;align-items:center"><span style="width:8px;height:8px;border-radius:50%;background:#ffb347;flex:none;animation:busyp 1.2s infinite"></span><b id="busyT" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></b><span id="busyM" style="opacity:.7;white-space:nowrap;margin-left:auto"></span></div><div id="busyS" style="opacity:.8;margin-top:2px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap"></div><div id="busyB" style="height:4px;background:rgba(255,255,255,.12);border-radius:3px;margin-top:5px;overflow:hidden;display:none"><i style="display:block;height:100%;width:0;background:#ffb347;transition:width .6s"></i></div></div>
     <style>@keyframes busyp{50%{opacity:.25}}</style>
     <button class="iconbtn" id="codeBtn" aria-pressed="false" aria-label="Code workspace" title="Code: work on a project (GitHub repo or folder)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-code"></use></svg></button>
-    <span id="convMenuWrap"><button class="iconbtn" id="convMenuBtn" aria-haspopup="true" aria-expanded="false" aria-label="This conversation" title="Rename or delete this conversation" hidden><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-more"></use></svg></button>
-     <div id="convMenu" role="menu" hidden><div class="cm-title" id="cmTitle"></div><button type="button" role="menuitem" id="cmRename"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg> Rename</button><button type="button" role="menuitem" id="cmDelete" class="danger"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg> Delete</button></div></span>
-    <button class="iconbtn" id="tempBtn" aria-pressed="false" aria-label="Temporary conversation" title="Temporary conversation: not saved, not remembered"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-temporary"></use></svg></button>
+    <span id="convMenuWrap"><button class="iconbtn" id="convMenuBtn" aria-haspopup="true" aria-expanded="false" aria-label="More" title="More: rename, temporary conversation, investigate"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-more"></use></svg></button>
+     <div id="convMenu" role="menu" hidden><div id="cmConv"><div class="cm-title" id="cmTitle"></div><button type="button" role="menuitem" id="cmRename"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg> Rename</button><button type="button" role="menuitem" id="cmDelete" class="danger"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg> Delete</button></div><div class="cm-sep" id="cmSep"></div><button type="button" role="menuitem" id="tempBtn" aria-pressed="false" aria-label="Temporary conversation" title="Temporary conversation: not saved, not remembered"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-temporary"></use></svg> Temporary conversation</button><button type="button" role="menuitem" id="openCases" aria-label="Investigate" title="Investigate"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-case"></use></svg> Investigate a case</button></div></span>
     <button class="iconbtn newconv" id="newTop" aria-label="New conversation" title="New conversation (Ctrl+Shift+O)"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-new"></use></svg></button>
-    <button class="iconbtn" id="openCases" aria-label="Investigate" title="Investigate"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-case"></use></svg></button>
-    <button class="iconbtn" id="openSettings" aria-label="Appearance" title="Appearance"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-settings"></use></svg></button>
+    <button class="iconbtn" id="openSettings" aria-label="Settings" title="Settings and appearance"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-settings"></use></svg></button>
   </header>
 
   <div id="scroll"><div class="col">
@@ -1045,6 +1118,14 @@ body.code #q::placeholder{color:var(--accent2)}
         <circle cx="50" cy="47" r="8" fill="var(--accent)"/></svg></div>
       <h1>ORACLE</h1>
       <p class="sub">Ask, and the engines shall reason.</p>
+      <div id="starters" aria-label="Ideas to start with">
+        <button type="button" data-q="Build me a modern one-page website for "><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-code"></use></svg><b>Build a website</b><span>A polished page from a sentence</span></button>
+        <button type="button" data-q="Make an image of "><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-image"></use></svg><b>Make an image</b><span>Describe it, ORACLE paints it</span></button>
+        <button type="button" data-q="Research the latest on "><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-search"></use></svg><b>Research a topic</b><span>Searches the web and cites sources</span></button>
+        <button type="button" data-q="Help me think through "><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-chat"></use></svg><b>Think it through</b><span>Talk over a decision or idea</span></button>
+        <button type="button" data-q="Write a "><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg><b>Write something</b><span>Emails, stories, posts, songs</span></button>
+        <button type="button" data-q="Make a step-by-step plan to "><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-list"></use></svg><b>Make a plan</b><span>Break a goal into steps</span></button>
+      </div>
     </section>
     <div id="feed" aria-live="polite"></div>
   </div></div>
@@ -1232,9 +1313,20 @@ function inline(t){return esc(t).replace(/`([^`\n]+)`/g,'<code class="inl">$1</c
 function agentFiles(files){if(!files||!files.length)return null;const g=document.createElement('div');g.className='agent-files';
  g.innerHTML='<div class="af-h">Saved files</div>'+files.map(f=>{const u='/api/agent/file/'+encodeURIComponent(f),img=/\.(png|jpe?g|gif|webp)$/i.test(f);
   return `<div class="af">${img?`<a href="${u}" target="_blank" rel="noopener"><img src="${u}" alt="${esc(f)}"></a>`:''}<div class="af-row"><span>${esc(f)}</span><a class="btn" href="${u}" target="_blank" rel="noopener">Open</a><a class="btn" href="${u}?download=1" download="${esc(f)}">Download</a></div></div>`}).join('');return g}
+/* markdown tables: a header row, a |---|:--:| separator, then rows while lines still hold a pipe */
+const MD_SEP=/^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/;
+function mdTableAt(ls){for(let i=1;i<ls.length;i++)if(MD_SEP.test(ls[i])&&ls[i].includes('|')&&ls[i-1].includes('|'))return i-1;return -1}
+function mdCells(l){l=l.trim();if(l.startsWith('|'))l=l.slice(1);if(l.endsWith('|')&&!l.endsWith('\\|'))l=l.slice(0,-1);
+ return l.split(/(?<!\\)\|/).map(c=>c.trim().replace(/\\\|/g,'|'))}
+function mdTable(ls,i,para){const head=mdCells(ls[i]),al=mdCells(ls[i+1]).map(c=>/^:-+:$/.test(c)?'center':/-+:$/.test(c)?'right':'');
+ let j=i+2;const rows=[];while(j<ls.length&&ls[j].includes('|')&&ls[j].trim()){rows.push(mdCells(ls[j]));j++}
+ const td=(t,c,k)=>`<${t}${al[k]?` style="text-align:${al[k]}"`:''}>${inline(c||'')}</${t}>`;
+ const tbl=`<div class="md-table"><table><thead><tr>${head.map((c,k)=>td('th',c,k)).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${head.map((_,k)=>td('td',r[k],k)).join('')}</tr>`).join('')}</tbody></table></div>`;
+ return (i?para(ls.slice(0,i).join('\n')):'')+tbl+(j<ls.length?para(ls.slice(j).join('\n')):'')}
 function md(text){
  let html='',last=0,m;const re=/```([\w#+.-]*)[^\n]*\n([\s\S]*?)```/g;
  const para=t=>t.trim()?t.trim().split(/\n{2,}/).map(p=>{const ls=p.split('\n');
+  const ti=mdTableAt(ls);if(ti>=0)return mdTable(ls,ti,para);
   const h=ls[0].match(/^\s*(#{1,4})\s+(.*)$/);
   if(h){const lv=Math.min(4,h[1].length+1);return `<h${lv} class="mdh">${inline(h[2])}</h${lv}>`+(ls.length>1?para(ls.slice(1).join('\n')):'')}
   if(ls.every(l=>/^\s*([-*\u2022]|\d+[.)])\s+/.test(l))){const ol=/^\s*\d/.test(ls[0]),start=ol?parseInt(ls[0]):1;
@@ -1456,11 +1548,11 @@ function fill(d,r){
   (isPlan||isVPlan?'<div class="studio-slot"></div>':isAudio?'<div class="aud-slot"></div>':isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
   `<div class="meta"><span class="badge">${esc(label)}</span>${isFinite(parseFloat(r.confidence))?`<span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
    <span>${Math.round(r.confidence*100)}%</span>`:''}<span class="sp"></span>
-   <button class="link copy">copy</button><button class="link speak" title="Read this answer aloud">🔊 read aloud</button><button class="link again" title="Ask again"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg> ask again</button><button class="link reply" title="Ask a follow-up about this answer"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reply"></use></svg> reply</button><button class="link rmturn" title="Remove this question and answer from the conversation"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg> remove</button>${knowBtn(r)}${harder(r)}${shareLinks(r)}
-   ${steps?'<button class="link why" aria-expanded="false">show reasoning ▾</button>':''}</div>
+   <button class="link ico copy" title="Copy" aria-label="Copy"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-copy"></use></svg></button><button class="link ico speak" title="Read this answer aloud" aria-label="Read this answer aloud"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-audio"></use></svg></button><button class="link ico again" title="Ask again" aria-label="Ask again"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg></button><button class="link ico reply" title="Reply: ask a follow-up about this answer" aria-label="Reply"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reply"></use></svg></button><button class="link ico rmturn" title="Remove this question and answer" aria-label="Remove this question and answer"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg></button>${knowBtn(r)}${harder(r)}${shareLinks(r)}
+   ${steps?'<button class="link why" aria-expanded="false">reasoning ▾</button>':''}</div>
   <div class="trace"><div><ol>${steps}</ol></div></div>`;
  const w=d.querySelector('.why');if(w)w.onclick=()=>{const t=d.querySelector('.trace'),o=t.classList.toggle('open');
-  w.textContent=o?'hide reasoning ▴':'show reasoning ▾';w.setAttribute('aria-expanded',o)};
+  w.textContent=o?'reasoning ▴':'reasoning ▾';w.setAttribute('aria-expanded',o)};
  d.querySelector('.copy').onclick=e=>{copyFlash(e.target,r.raw||r.answer,'copy')};
  {const sp=d.querySelector('.speak');if(sp){if(!window.speechSynthesis||['image','video','image_plan','video_plan','design'].includes(r.format))sp.remove();else sp.onclick=()=>speakToggle(r.raw||r.answer,sp)}}
  d.querySelector('.again').onclick=()=>ask(r.question);
@@ -1492,11 +1584,11 @@ function fill(d,r){
    return x?`<a class="cite" href="${esc(x.url)}" target="_blank" rel="noopener noreferrer" title="${esc(x.title)}">${n}</a>`:m})}
  const song=r.meta&&r.meta.song;
  if((song&&song.lyrics)||(isMd&&!isDesign&&looksLyrics(r.answer)))d.querySelector('.meta').before(songPanel(r,song||{}));
- if(isVPlan){fillVideoStudio(d,r);d.querySelector('.copy').textContent='copy prompt'}
- if(isPlan){fillStudio(d,r);d.querySelector('.copy').textContent='copy prompt'}
- if(isImage){fillImage(d,r);d.querySelector('.copy').textContent='copy prompt'}
+ if(isVPlan){fillVideoStudio(d,r);d.querySelector('.copy').title='Copy prompt'}
+ if(isPlan){fillStudio(d,r);d.querySelector('.copy').title='Copy prompt'}
+ if(isImage){fillImage(d,r);d.querySelector('.copy').title='Copy prompt'}
  if(isAudio){fillAudio(d,r)}
- if(isVideo){fillVideo(d,r);d.querySelector('.copy').textContent='copy prompt'}
+ if(isVideo){fillVideo(d,r);d.querySelector('.copy').title='Copy prompt'}
  if(isDesign){fillDesign(d,r);d.querySelector('.copy').onclick=e=>{copyFlash(e.target,r.meta.html,'copy')}}}
 
 /* =========================================================== design engine (preview + checks + repair) */
@@ -1925,7 +2017,7 @@ function fillAudio(d,r){
  const rr=slot.querySelector('.rerender');if(rr)rr.onclick=()=>streamCard('/api/audio/rerender',{question:r.question,mode:'song',
   tags:m.tags,lyrics:slot.querySelector('.lyrics textarea').value,duration:m.duration_asked,title:m.title},r.question+' (edited lyrics)');
  const fs=slot.querySelector('.fullsong');if(fs)fs.onclick=()=>streamCard('/api/audio/rerender',{question:r.question+' — '+m.tags,mode:'song'},r.question+' (full song)');
- d.querySelector('.copy').textContent='copy lyrics';d.querySelector('.copy').onclick=e=>copyFlash(e.target,m.lyrics||m.tags,'copy lyrics');
+ d.querySelector('.copy').title='Copy lyrics';d.querySelector('.copy').onclick=e=>copyFlash(e.target,m.lyrics||m.tags,'copy lyrics');
  const mx=slot.querySelector('.mixer');if(mx)mx.ontoggle=()=>mx.open&&mixUI(d,r);
  if(!sung&&m.kind!=='song')d.querySelector('.copy').hidden=true}
 
@@ -2684,6 +2776,8 @@ function copyByHand(t){const o=document.createElement('div');o.className='shared
  o.querySelector('button').onclick=()=>o.remove();o.onclick=e=>{if(e.target===o)o.remove()}}
 /* a copy button: copy, then flash "copied" on it */
 async function copyFlash(btn,t,label){const ok=await writeClip(t);if(!ok){copyByHand(t);return}
+ if(btn&&btn.classList.contains('ico')){if(btn._fl)return;btn._fl=btn.innerHTML;btn.innerHTML=uiIcon('check');btn.classList.add('done');
+  setTimeout(()=>{btn.innerHTML=btn._fl;btn._fl=null;btn.classList.remove('done')},1200);return}
  if(btn){const was=label||btn.textContent;btn.textContent='copied';setTimeout(()=>btn.textContent=was,1200)}}
 function insertText(el,t){el.focus();if(el.isContentEditable){document.execCommand('insertText',false,t);return}
  const a=el.selectionStart??el.value.length,b=el.selectionEnd??a;el.setRangeText(t,a,b,'end');el.dispatchEvent(new Event('input',{bubbles:true}))}
@@ -2772,8 +2866,10 @@ function speak(text,onend){const ss=window.speechSynthesis;if(!ss){onend&&onend(
  const next=()=>{if(i>=parts.length){VOICE.speaking=null;onend&&onend();return}
   const u=new SpeechSynthesisUtterance(parts[i++]);if(pick)u.voice=pick;u.onend=next;u.onerror=()=>{VOICE.speaking=null;onend&&onend()};
   VOICE.speaking=u;ss.speak(u)};next()}
-function speakToggle(text,btn){const ss=window.speechSynthesis;if(ss&&ss.speaking){ss.cancel();VOICE.speaking=null;btn.textContent='🔊 read aloud';return}
- btn.textContent='⏹ stop reading';speak(text,()=>{btn.textContent='🔊 read aloud'})}
+function speakToggle(text,btn){const ss=window.speechSynthesis,ico=btn.classList.contains('ico');
+ const off=()=>{if(ico){btn.innerHTML=uiIcon('audio');btn.title='Read this answer aloud';btn.classList.remove('on')}else btn.textContent='🔊 read aloud'};
+ if(ss&&ss.speaking){ss.cancel();VOICE.speaking=null;off();return}
+ if(ico){btn.innerHTML=uiIcon('stop');btn.title='Stop reading';btn.classList.add('on')}else btn.textContent='⏹ stop reading';speak(text,off)}
 function voiceReply(r){if(['image','video','image_plan','video_plan','design'].includes(r.format)){if(VOICE.mode)micStart();return}
  speak(r.raw||r.answer,()=>{if(VOICE.mode&&!busy)micStart()})}
 function micSet(cls){const m=$('#mic');if(!m)return;m.classList.remove('rec','wait');if(cls)m.classList.add(cls);
@@ -3341,7 +3437,9 @@ function renderConvs(){const ul=$('#hist');ul.innerHTML='';renderSpaces();const 
  const tabs=$('#devtabs');tabs.hidden=devs.length<2;
  tabs.innerHTML=['all',...devs].map(d=>`<button type="button" data-d="${d}" aria-pressed="${d===devFilter}">${d==='all'?'All':DEVNAME[d]}</button>`).join('');
  tabs.querySelectorAll('button').forEach(b=>b.onclick=()=>{devFilter=b.dataset.d;localStorage.setItem('oracle.devfilter',devFilter);renderConvs()});
- const list=all.filter(c=>devFilter==='all'||(c.device||'pc')===devFilter);
+ const hq=(($('#histq')||{}).value||'').trim().toLowerCase();
+ const list=all.filter(c=>devFilter==='all'||(c.device||'pc')===devFilter).filter(c=>!hq||(c.title||'').toLowerCase().includes(hq)||(c.turns||[]).some(t=>(t.question||'').toLowerCase().includes(hq)));
+ if(!list.length&&hq){ul.innerHTML=`<li class="empty">No conversations match “${esc(hq)}”.</li>`;return}
  if(!list.length){ul.innerHTML=`<li class="empty">${curSpace?'No conversations in this project yet. Start one with New conversation.':'No conversations yet.'}</li>`;return}
  const day=t=>{const d=new Date(t),n=new Date();const k=Math.floor((new Date(n.toDateString())-new Date(d.toDateString()))/864e5);
   return k<=0?'Today':k===1?'Yesterday':k<7?'This week':k<30?'This month':d.toLocaleDateString(undefined,{month:'long',year:'numeric'})};
@@ -3361,11 +3459,12 @@ function renameConv(c){const cur=c.id===conv.id?conv:c;const t=prompt('Rename co
  const list=loadConvs();const i=list.findIndex(x=>x.id===c.id);
  if(i>=0){list[i].title=name;list[i].updated=Date.now();if(c.id===conv.id)conv.updated=list[i].updated;storeConvs(list);syncConv(list[i])}
  renderConvs();convMenuUI();toast('Renamed')}
-function convMenuUI(){const b=$('#convMenuBtn');if(!b)return;b.hidden=!conv.turns.length||!!conv.temp;if(b.hidden)closeConvMenu();
+function convMenuUI(){const b=$('#convMenuBtn');if(!b)return;const has=!!conv.turns.length&&!conv.temp;$('#cmConv').hidden=!has;$('#cmSep').hidden=!has;
  $('#cmTitle').textContent=conv.title||(conv.turns[0]&&conv.turns[0].question)||'Conversation'}
 function closeConvMenu(){$('#convMenu').hidden=true;$('#convMenuBtn').setAttribute('aria-expanded','false')}
 $('#convMenuBtn').onclick=e=>{e.stopPropagation();const m=$('#convMenu');convMenuUI();m.hidden=!m.hidden;
- $('#convMenuBtn').setAttribute('aria-expanded',String(!m.hidden));if(!m.hidden)$('#cmRename').focus()};
+ $('#convMenuBtn').setAttribute('aria-expanded',String(!m.hidden));if(!m.hidden)($('#cmConv').hidden?$('#tempBtn'):$('#cmRename')).focus()};
+$('#convMenu').addEventListener('click',e=>{if(e.target.closest('#tempBtn,#openCases'))setTimeout(closeConvMenu,0)});
 document.addEventListener('click',e=>{if(!e.target.closest('#convMenuWrap'))closeConvMenu()});
 document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#convMenu').hidden){closeConvMenu();$('#convMenuBtn').focus()}});
 $('#cmRename').onclick=()=>{closeConvMenu();if(conv.turns.length&&!loadConvs().some(x=>x.id===conv.id))persistConv();renameConv(conv)};
@@ -3456,7 +3555,7 @@ async function pollSetup(){
   setTimeout(()=>box.classList.remove('on'),4000);refreshStatus()}}
 function refreshStatus(){fetch('/api/status').then(r=>r.json()).then(s=>{$('#dot').classList.toggle('on',s.llm);
  $('#stext').innerHTML=`${s.solvers.length} engines<span class="model">${s.llm?' · '+esc(s.model):' · no local model'}</span>`;
- $('#status').title=s.solvers.join(', ')}).catch(()=>$('#stext').textContent='offline')}
+ $('#status').dataset.solvers=s.solvers.join(', ');$('#status').title=$('#stext').textContent+' — '+s.solvers.join(', ')}).catch(()=>$('#stext').textContent='offline')}
 
 function showBusy(a){const b=$('#busy');if(!b)return;if(!a||!a.busy){b.style.display='none';return}
  b.style.display='';$('#busyT').textContent=(a.task||'Working')+(a.device?' · from '+a.device:'');
@@ -3559,6 +3658,14 @@ function renderCase(){const c=CASE;$('#caseTitle').textContent=c.name;
  const ak=$('#caseask');if(ak)ak.onclick=()=>{const v=$('#caseq').value.trim();if(v)caseDo({action:'ask',question:v})};
  $$('#ctab .fid[data-fid]').forEach(s=>{const f=cfact(s.dataset.fid);if(f)s.title=f.fact+' — '+f.source+(f.quote?'\n“'+f.quote+'”':'');s.onclick=()=>{CASETAB='facts';renderCase();const el=document.getElementById('cf-'+s.dataset.fid);if(el){el.scrollIntoView({block:'center'});el.style.outline='2px solid var(--accent)'}}})}
 $('#openCases').onclick=()=>{openPanel('#cases');CASE?openCase(CASE.id):casesHome()};
+
+/* ============================================================ facelift wiring */
+(function(){
+ document.querySelectorAll('#starters button').forEach(b=>b.onclick=()=>{q.value=b.dataset.q;grow();setGo();q.focus();q.setSelectionRange(q.value.length,q.value.length)});
+ const hq=$('#histq');if(hq){hq.oninput=()=>renderConvs();hq.onkeydown=e=>{if(e.key==='Escape'&&hq.value){e.stopPropagation();hq.value='';renderConvs()}}}
+ const st=$('#status');if(st)new MutationObserver(()=>{const t=$('#stext').textContent;st.setAttribute('aria-label','Status: '+t);
+  st.title=t+(st.dataset.solvers?' — '+st.dataset.solvers:'')}).observe($('#stext'),{childList:true,subtree:true,characterData:true});
+})();
 </script>
 </body>
 </html>
