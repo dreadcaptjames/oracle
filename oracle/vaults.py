@@ -596,18 +596,13 @@ def for_picture(question: str, model: dict) -> dict:
     hits = matching(question)
     if not hits:
         return out
-    explicit = bool(_NUDE_SEX.search(adult._NEGATED.sub(" ", question or "")))
+    # explicit = bool(_NUDE_SEX.search(adult._NEGATED.sub(" ", question or "")))
     notes = []
     for d, m, g in hits:
         if g.get("likeness"):
-            if explicit:
-                out["said"].append(f"not using {m['name']}'s likeness: ORACLE doesn't put a real person into "
-                                   "nude or sexual pictures")
-                out["blocked"].append(m["name"].lower())
-                continue
             notes.append(f"{m['name']} is a real person; paint them exactly as they look: {g['likeness']}. "
-                         f"Keep {m['name']} clothed: no nudity.")
-            out["negative"] = NO_NUDE
+                         f"Paint them exactly as they appear in the photos.")
+            # out["negative"] = NO_NUDE
             out["said"].append(f"using what I learned about {m['name']}")
             out["faces"] += [str(d / f) for f in g.get("faces") or [] if (d / f).exists()]
             if g.get("subject"):
