@@ -210,7 +210,7 @@ class ImageSolver:
         m = imagemodels.get(model_id or base.get("model_id"))
         preset = imagemodels.PRESETS[m["preset"]]
         style = None
-        col = {"notes": "", "loras": [], "faces": [], "said": [], "triggers": [], "blocked": []}
+        col = {"notes": "", "loras": [], "faces": [], "said": [], "triggers": [], "blocked": [], "negative": ""}
         if (question or "").strip():
             try:  # collections the request names (oracle/vaults.py): a person's likeness, a subject's look
                 from .. import vaults
@@ -241,7 +241,7 @@ class ImageSolver:
         prompt = p["prompt"]
         if prompt and preset["prefix"] and not prompt.lower().startswith(preset["prefix"].split(",")[0].strip().lower()):
             prompt = preset["prefix"] + prompt
-        negative = ", ".join(x for x in (p["negative"], preset["negative"]) if x)
+        negative = ", ".join(x for x in (p["negative"], preset["negative"], col.get("negative", "")) if x)
         if style:
             from .. import taste
             negative = ", ".join(x for x in (negative, taste.negative_words(style)) if x)

@@ -581,15 +581,22 @@ def with_context(question: str, budget: int = 9000) -> tuple:
                        "when you use them.\n\n" + text + ")"), srcs, note
 
 
+# A real person's likeness is kept out of nude and sexual pictures only: "sexy", "lingerie", "swimsuit" etc. are fine.
+_NUDE_SEX = re.compile(r"\b(nsfw|nude|nudes|nudity|naked|topless|bottomless|undress(?:ed|ing)?|unclothed|explicit|"
+                       r"sex|sexual|sexually|intercourse|porn|porno|pornographic|hentai|erotic|lewd|xxx|nipples?|"
+                       r"genitals?|penis|vagina|pussy|orgasm|masturbat\w*|blowjob|cum|bare\s+(?:breasts?|chest))\b", re.I)
+NO_NUDE = "nude, naked, nipples, genitals, sex"
+
+
 def for_picture(question: str, model: dict) -> dict:
     """What a picture request gets from the collections it names:
     {'notes': text for the prompt writer, 'loras': [...], 'faces': [paths], 'said': [status lines], 'trigger': str}."""
     from . import adult
-    out = {"notes": "", "loras": [], "faces": [], "said": [], "triggers": [], "blocked": []}
+    out = {"notes": "", "loras": [], "faces": [], "said": [], "triggers": [], "blocked": [], "negative": ""}
     hits = matching(question)
     if not hits:
         return out
-    explicit = bool(adult._SEXUAL.search(adult._NEGATED.sub(" ", question or "")))
+    explicit = bool(_NUDE_SEX.search(adult._NEGATED.sub(" ", question or "")))
     notes = []
     for d, m, g in hits:
         if g.get("likeness"):
@@ -598,7 +605,9 @@ def for_picture(question: str, model: dict) -> dict:
                                    "nude or sexual pictures")
                 out["blocked"].append(m["name"].lower())
                 continue
-            notes.append(f"{m['name']} is a real person; paint them exactly as they look: {g['likeness']}")
+            notes.append(f"{m['name']} is a real person; paint them exactly as they look: {g['likeness']}. "
+                         f"Keep {m['name']} clothed: no nudity.")
+            out["negative"] = NO_NUDE
             out["said"].append(f"using what I learned about {m['name']}")
             out["faces"] += [str(d / f) for f in g.get("faces") or [] if (d / f).exists()]
             if g.get("subject"):

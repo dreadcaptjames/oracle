@@ -10,6 +10,7 @@ def home(tmp_path, monkeypatch):
     monkeypatch.setattr(rag, "_embed", lambda *a, **k: None)  # keywords only (no Ollama here)
     monkeypatch.setattr(vaults, "digest_soon", lambda cid=None: None)  # tests study explicitly
     vaults._progress.clear()
+    monkeypatch.setitem(vaults._llm, "llm", None)  # another test may have attached one
     return tmp_path
 
 
@@ -99,6 +100,11 @@ def test_photos_of_a_person_become_a_likeness_and_face_references(home, monkeypa
     pic = vaults.for_picture("my wife at a gala event dressed to the nines", {"arch": "sdxl"})
     assert "auburn" in pic["notes"] and len(pic["faces"]) == 3 and pic["said"]
     # a real person's likeness is never used for sexual pictures
+    for ok in ("my wife in sexy red lingerie", "my wife in a swimsuit, looking sexy"):
+        yes = vaults.for_picture(ok, {"arch": "sdxl"})
+        assert yes["faces"] and not yes["blocked"] and "nude" in yes["negative"]
+    for bad in ("my wife having sex", "an erotic picture of my wife", "my wife topless"):
+        assert "sarah" in vaults.for_picture(bad, {"arch": "sdxl"})["blocked"]
     no = vaults.for_picture("my wife nude on the beach", {"arch": "sdxl"})
     assert not no["notes"] and not no["faces"] and "sarah" in no["blocked"] and "doesn't" in no["said"][0]
     # the likeness reaches chat and writing too

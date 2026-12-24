@@ -2436,7 +2436,7 @@ function renderCols(){const box=$('#colbox');if(!box||!COLS)return;clearTimeout(
    (c.brief?`<details><summary>What ORACLE knows from it</summary><div class="colbrief">${md(c.brief.replace(/\n(#{1,4} )/g,'\n\n$1'))}</div></details>`:'')+
    `<div class="addrow"><button class="btn" data-act="add">Add files</button>${rem?'':'<button class="btn" data-act="open">Open folder</button>'}<button class="btn" data-act="rescan">Study again</button><button class="btn" data-act="delete">Delete</button></div></div>`}).join('')||'<p class="hint">No collections yet.</p>';
  h+=`<div class="row" style="gap:.4rem;margin-top:.5rem;flex-wrap:wrap"><input id="colname" placeholder="New collection, e.g. Helldivers 2 or Sarah" style="flex:1;min-width:10rem"><input id="colalias" placeholder="Also called (optional): my wife" style="flex:1;min-width:9rem"><button class="btn" id="colmake">Create</button></div>
-  <p class="hint">Folder: <code>${esc(COLS.folder||'')}</code>. Files you put straight into a collection's folder are picked up within a few minutes. Pictures of a person are never used for nude or sexual pictures.</p><input type="file" id="colfile" multiple hidden>`;
+  <p class="hint">Folder: <code>${esc(COLS.folder||'')}</code>. Files you put straight into a collection's folder are picked up within a few minutes. A person’s likeness is never used for nude or sexual pictures; sexy, lingerie and swimwear are fine.</p><input type="file" id="colfile" multiple hidden>`;
  box.innerHTML=h;
  const pick=$('#colfile');let target=null;
  pick.onchange=()=>{const fs=[...pick.files];pick.value='';if(target)colUpload(target,fs)};
