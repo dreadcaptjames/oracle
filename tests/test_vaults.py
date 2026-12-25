@@ -121,3 +121,20 @@ def test_files_are_added_once_and_removed_safely(home, tmp_path):
     with pytest.raises(ValueError):
         vaults.remove_file("notes", "../../etc/passwd")
     assert vaults.remove_file("notes", "plan.txt")["documents"] == 0
+
+
+def test_vision_copies_are_not_counted_as_the_users_pictures(home, tmp_path):
+    from PIL import Image
+    from oracle import attachments
+    c = vaults.create("Sarah")
+    src = tmp_path / "IMG_1.jpg"
+    Image.new("RGB", (64, 48), (200, 100, 50)).save(src)
+    vaults.add_files(c["id"], [src])
+    d = vaults.folder(c["id"])
+    (d / "IMG_0.vision.jpg").write_bytes(b"old")  # left by an older ORACLE: tidied away
+    sig = vaults._signature(vaults.files(d))
+    attachments.vision_image(d / "IMG_1.jpg")  # studying the picture makes a smaller copy for the vision model
+    fs = vaults.files(d)
+    assert [p.name for p in fs["pictures"]] == ["IMG_1.jpg"] and not (d / "IMG_0.vision.jpg").exists()
+    assert vaults._signature(fs) == sig  # so studying doesn't make the collection look changed
+    assert vaults.add_files(c["id"], [src])["pictures"] == 1

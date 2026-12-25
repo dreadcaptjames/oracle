@@ -617,7 +617,9 @@ def vision_image(path: Path) -> Path:
     path = Path(path)
     if path.name.endswith(".vision.jpg"):
         return path
-    out = path.parent / (path.stem + ".vision.jpg")
+    # kept in a hidden folder beside the picture, so a folder of the user's own files (a collection) doesn't list it
+    out = path.parent / ".vision" / (path.stem + path.suffix.lower().replace(".", "-") + ".vision.jpg")
+    out.parent.mkdir(exist_ok=True)
     if out.exists() and out.stat().st_mtime >= path.stat().st_mtime:
         return out
     try:

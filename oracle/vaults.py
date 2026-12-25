@@ -196,6 +196,12 @@ def files(d: Path) -> dict:
         rel = p.relative_to(d).parts
         if not p.is_file() or any(x.startswith(".") for x in rel):
             continue
+        if p.name.endswith(".vision.jpg"):  # an older ORACLE's copy for the vision model, not the user's file
+            try:
+                p.unlink()
+            except OSError:
+                pass
+            continue
         try:
             if p.stat().st_size > MAX_FILE:
                 out["other"].append(p)
@@ -217,7 +223,8 @@ def add_files(cid: str, paths: list) -> dict:
     if not d:
         raise ValueError("no such collection")
     have = {hashlib.sha1(p.read_bytes()).hexdigest() for p in d.rglob("*")
-            if p.is_file() and ".oracle" not in p.parts and p.stat().st_size < 50 * 2**20}
+            if p.is_file() and not any(x.startswith(".") for x in p.relative_to(d).parts)
+            and not p.name.endswith(".vision.jpg") and p.stat().st_size < 50 * 2**20}
     added = 0
     for src in paths:
         src = Path(src)
