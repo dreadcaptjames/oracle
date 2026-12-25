@@ -285,8 +285,10 @@ def summary(d: Path) -> dict:
             from . import subjects
             s = subjects.load(g["subject"])
             if s:
-                sub = {"status": s.get("status"), "message": s.get("message", ""),
+                sub = {"status": s.get("status"), "message": s.get("message", ""), "error": s.get("error", ""),
                        "step": s.get("step", 0), "total": s.get("total", 0)}
+                if sub["status"] in ("collecting", "training") and not subjects.busy(g["subject"]):
+                    sub.update(status="failed", error="it was interrupted (ORACLE was closed while it learned)")
         except Exception:
             pass
     stale = g.get("sig") != _signature(fs)
@@ -477,10 +479,11 @@ def _learn_subject(d: Path, name: str, pics: list, llm, say) -> str:
         return "no picture add-on (" + cap["reason"] + "); face references are used instead"
     trained = set(g.get("subject_pics") or [])
     new = [p for p in pics if str(p.relative_to(d)) not in trained]
-    if not new and subjects.load(sid):
-        return "picture add-on learned" if (subjects.load(sid) or {}).get("status") == "done" else ""
     if subjects.busy(sid):
         return "picture add-on learning"
+    if not new and (subjects.load(sid) or {}).get("status") == "done":
+        return "picture add-on learned"
+    # otherwise (new pictures, or it failed or was interrupted last time) it learns again
     try:
         say("preparing the picture add-on")
         if not subjects.load(sid):

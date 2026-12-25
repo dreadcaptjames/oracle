@@ -138,3 +138,28 @@ def test_vision_copies_are_not_counted_as_the_users_pictures(home, tmp_path):
     assert [p.name for p in fs["pictures"]] == ["IMG_1.jpg"] and not (d / "IMG_0.vision.jpg").exists()
     assert vaults._signature(fs) == sig  # so studying doesn't make the collection look changed
     assert vaults.add_files(c["id"], [src])["pictures"] == 1
+
+
+def test_a_failed_picture_add_on_is_learned_again_and_its_reason_shown(home, tmp_path, monkeypatch):
+    from oracle import imagemodels, subjects, taste_train
+    c = vaults.create("Sarah")
+    d = vaults.folder(c["id"])
+    pics = []
+    for i in range(4):
+        (d / f"p{i}.jpg").write_bytes(b"x" * (i + 1))
+        pics.append(d / f"p{i}.jpg")
+    monkeypatch.setattr(imagemodels, "get", lambda _: None)
+    monkeypatch.setattr(subjects, "train_arch", lambda m: "sdxl")
+    monkeypatch.setattr(taste_train, "capacity", lambda arch: {"ok": True})
+    monkeypatch.setattr(subjects, "add_pictures", lambda sid, fs: {})
+    started = []
+    monkeypatch.setattr(subjects, "start", lambda sid, llm, web=True, arch=None: started.append(sid))
+    sid = subjects.slug("col-" + c["id"])
+    vaults._set_digest(d, subject=sid, subject_pics=[p.name for p in pics])
+    subjects._set(sid, id=sid, name="Sarah", status="training", message="step 40")  # ORACLE was closed mid-way
+    sub = vaults.summary(d)["subject"]
+    assert sub["status"] == "failed" and "interrupted" in sub["error"]
+    vaults._learn_subject(d, "Sarah", pics, None, lambda m: None)  # Study again
+    assert started == [sid]
+    subjects._set(sid, status="done")
+    assert vaults._learn_subject(d, "Sarah", pics, None, lambda m: None) == "picture add-on learned" and started == [sid]
