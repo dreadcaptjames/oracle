@@ -185,6 +185,13 @@ def status() -> dict:
             "built": built_version()}
 
 
+def restart_script(exe: str) -> Path:
+    """The Windows script that waits for this ORACLE to close, then starts it again."""
+    script = folder() / "restart.cmd"
+    script.write_text("\r\n".join(["@echo off", "ping -n 3 127.0.0.1 >nul", f'start "" "{exe}"']) + "\r\n")
+    return script
+
+
 def relaunch():
     """Start ORACLE again (a new process picks up the patch); the caller then exits."""
     import subprocess
@@ -192,8 +199,10 @@ def relaunch():
     if sys.platform == "darwin" and ".app/Contents/MacOS/" in exe:
         subprocess.Popen(["sh", "-c", f"sleep 2; open '{Path(exe).parents[2]}'"], start_new_session=True)
     elif sys.platform == "win32":
-        subprocess.Popen(["cmd", "/c", "ping -n 3 127.0.0.1 >nul & start \"\" \"" + exe + "\""],
-                         creationflags=0x08000000 | 0x00000008, close_fds=True)
+        # A script, not one command line: Python would escape the quotes as \" (which cmd doesn't understand), and
+        # Windows then tried to open "\\" instead of ORACLE.
+        script = restart_script(exe)
+        subprocess.Popen(["cmd", "/c", str(script)], creationflags=0x08000000 | 0x00000008, close_fds=True)
     else:
         subprocess.Popen(["sh", "-c", f"sleep 2; setsid '{exe}' >/dev/null 2>&1 &"], start_new_session=True)
 

@@ -157,3 +157,18 @@ def test_token_is_sent_to_the_api_and_kept_private(home, monkeypatch):
     updates._get_json(updates.API + "x/y/releases/latest")
     assert sent.get("Authorization") == "Bearer ghp_example"
     assert updates.status()["github_token"] is True and "ghp_example" not in json.dumps(updates.status())
+
+
+def test_the_windows_restart_does_not_open_backslashes(home, monkeypatch):
+    """A one-line `cmd /c ... start "" "exe"` had its quotes escaped as \\" and Windows tried to open "\\\\"."""
+    import subprocess
+    import sys
+    from oracle import patching
+    got = []
+    monkeypatch.setattr(sys, "platform", "win32")
+    monkeypatch.setattr(sys, "executable", r"C:\Program Files\ORACLE\ORACLE.exe")
+    monkeypatch.setattr(subprocess, "Popen", lambda args, **k: got.append(args))
+    patching.relaunch()
+    assert got[0][:2] == ["cmd", "/c"] and '"' not in got[0][2] and got[0][2].endswith("restart.cmd")
+    text = (patching.folder() / "restart.cmd").read_text()
+    assert 'start "" "C:\\Program Files\\ORACLE\\ORACLE.exe"' in text
