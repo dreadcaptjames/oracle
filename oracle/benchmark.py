@@ -44,7 +44,33 @@ def _llm_call(llm, model):
             "prompt_tps": round(s["prompt_tokens"] / s["prompt_seconds"], 0) if s.get("prompt_seconds") else None}
 
 
-def run(llm, picture: bool = False, progress=None) -> dict:
+VIDEO_TEST = ("wan22-5b-fast", "wan22-5b")  # compared side by side, when downloaded
+VIDEO_PROMPT = "waves rolling onto a sandy beach at sunset, gentle camera pan"
+
+
+def _video_test(progress=None) -> list:
+    """A 2-second 640×352 clip from each downloaded Wan 2.2 5B model (never downloads one)."""
+    from . import imagegen, videogen
+    d, out = imagegen.root() / "models", []
+    for mid in VIDEO_TEST:
+        m = videogen.model(mid)
+        if not all((d / f[0]).exists() for f in m["files"].values()):
+            continue
+        try:
+            t0 = time.time()
+            r = videogen.generate(VIDEO_PROMPT, model_id=mid, width=640, height=352, seconds=2, seed=1,
+                                  progress=progress)
+            st = r.get("settings") or {}
+            out.append({"model_id": mid, "model": m["name"], "seconds": round(time.time() - t0, 1),
+                        "steps": st.get("steps"), "file": os.path.basename(r["path"])})
+        except Exception as e:
+            if e.__class__.__name__ == "Cancelled":
+                raise
+            out.append({"model_id": mid, "model": m["name"], "error": str(e)[:300]})
+    return out
+
+
+def run(llm, picture: bool = False, progress=None, video: bool = False) -> dict:
     say = progress or (lambda m: None)
     from . import imagegen, devices
     g = imagegen.gpu() or {}
@@ -73,6 +99,9 @@ def run(llm, picture: bool = False, progress=None) -> dict:
                               "kept_loaded": bool(st.get("kept_loaded")), "file": os.path.basename(r["path"])}
         except Exception as e:
             out["picture"] = {"error": str(e)[:300]}
+    if video:
+        say("filming a 2-second test clip with each downloaded Wan 2.2 5B model")
+        out["video"] = _video_test(progress) or [{"error": "no Wan 2.2 5B video model is downloaded yet"}]
     out["advice"] = advice(out)
     h = (history() + [out])[-KEEP:]
     try:
@@ -121,6 +150,15 @@ def advice(r: dict) -> list:
     if pic.get("seconds") and pic.get("steps") and pic["seconds"] / max(1, pic["steps"]) > 3:
         tips.append("Pictures take over 3 seconds per step. The picture models with ‘Lightning’ or ‘Turbo’ in the name "
                     "(Settings → Pictures → Models) finish in 4–8 steps instead of 25–30.")
+    vids = {v.get("model_id"): v for v in r.get("video") or [] if v.get("seconds")}
+    if "wan22-5b" in vids and "wan22-5b-fast" not in vids:
+        tips.append(f"The test clip took {vids['wan22-5b']['seconds']:.0f}s. Wan 2.2 5B Fast (Settings → Video models) "
+                    "does it in 3 steps instead of 30, usually several times faster, at slightly softer detail.")
+    elif "wan22-5b" in vids and "wan22-5b-fast" in vids and vids["wan22-5b-fast"]["seconds"]:
+        x = vids["wan22-5b"]["seconds"] / vids["wan22-5b-fast"]["seconds"]
+        if x >= 1.5:
+            tips.append(f"Wan 2.2 5B Fast was {x:.1f}× quicker than the regular 5B here: a good default for drafts "
+                        "(Settings → Video models), switching to the regular one for keepers.")
     try:
         from . import devices
         h = devices.helper_status()

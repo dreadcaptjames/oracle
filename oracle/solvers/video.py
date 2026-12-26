@@ -149,7 +149,8 @@ class VideoSolver:
                 "fps": pick("fps"), "steps": pick("steps"), "cfg": pick("cfg"), "flow_shift": pick("flow_shift"),
                 "seed": None, "init_image": init_image, "expanded": bool(plan.get("prompt")), "question": question,
                 "first_frame": "" if init_image else (first or _plain(question)),
-                "keyframe": bool(m["image"] or videogen.model(videogen.DEFAULT)["image"]) and not init_image and keyframes_on()}
+                "keyframe": bool(m["image"] or (videogen.model(videogen.DEFAULT)["image"] and not m.get("sigmas")))
+                            and not init_image and keyframes_on()}  # a fast model is picked for speed: no detour
 
     def keyframe(self, st: dict, on_status=None) -> str | None:
         """Paint the clip's first frame with the image model, which knows what things look like far better than the

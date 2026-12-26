@@ -1596,7 +1596,7 @@ def make_handler(oracle, remote=False, lock=None):
                         self._event("done", devices.info())
                     else:
                         from . import benchmark
-                        self._event("done", benchmark.run(oracle.llm, picture=bool(body.get("picture")),
+                        self._event("done", benchmark.run(oracle.llm, picture=bool(body.get("picture")), video=bool(body.get("video")),
                                                           progress=lambda m: self._event("status", m)))
             except jobs.Cancelled:
                 self._stopped()

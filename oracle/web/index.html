@@ -2425,14 +2425,15 @@ async function loadSpeed(){try{const[b,t]=await Promise.all([fetch('/api/benchma
  SPEED.bench=b.last;SPEED.recent=(t.recent||[]).filter(r=>r.total>=1)}catch(e){}renderSpeed()}
 function benchHtml(b){if(!b)return '<p class="hint">No speed test yet.</p>';const c=b.cold||{},w=b.warm||{},p=b.picture||{};
  const rows=[b.model?`Language model ${esc(b.model)}: loads in ${c.load!=null?c.load+'s':'?'}, writes ${w.tps?Math.round(w.tps)+' tokens/s':'?'}${w.prompt_tps?', reads '+Math.round(w.prompt_tps)+' tokens/s':''}`:esc(b.llm_error||''),
-  p.seconds?`Test picture: ${p.seconds}s (${p.steps||'?'} steps${p.kept_loaded?', model kept loaded':''})`:p.error?'Test picture failed: '+esc(p.error):''].filter(Boolean);
+  p.seconds?`Test picture: ${p.seconds}s (${p.steps||'?'} steps${p.kept_loaded?', model kept loaded':''})`:p.error?'Test picture failed: '+esc(p.error):'',
+  ...(b.video||[]).map(v=>v.seconds?`Test clip, ${esc(v.model)}: ${v.seconds}s (${v.steps||'?'} steps)`:`Test clip${v.model?', '+esc(v.model):''}: ${esc(v.error||'failed')}`)].filter(Boolean);
  return `<p class="hint" style="margin:.3rem 0">Last test ${esc(b.at||'')}:<br>${rows.join('<br>')}</p><ul class="hint" style="margin:.2rem 0 .4rem 1.1rem;padding:0">${(b.advice||[]).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`}
 function renderSpeed(){const box=$('#speedbox');if(!box)return;const h=(DEV&&DEV.helper)||null;
  box.innerHTML=(h?`<div class="mrow"><span class="nm">Helper model<span class="mnote">A small, quick model (${esc(h.model)}, about 2.7 GB) for the background chores: rewriting follow-up questions and planning web searches, so the main model is free sooner. ${h.active?'In use.':'Not in use: '+esc(h.why)+'.'}</span></span><span class="seg" role="group" aria-label="Helper model">`+
    [['auto','Automatic'],['off','Off']].map(([v,t])=>`<button type="button" data-helper="${v}" aria-pressed="${h.setting===v}">${t}</button>`).join('')+`</span></div>`+
    (!h.installed&&h.setting!=='off'?`<p><button class="btn" id="helperdl"${SPEED.busy?' disabled':''}>Download the helper model</button></p>`:''):'')+
   `<div class="mrow"><span class="nm">Speed test<span class="mnote">Times this computer on the language model (cold and warm) and, if you like, one test picture, then suggests what would make ORACLE faster. Takes about a minute; a picture adds more.</span></span></div>
-  <p><button class="btn" id="benchgo"${SPEED.busy?' disabled':''}>Run the speed test</button> <label class="hint"><input type="checkbox" id="benchpic"> include a test picture</label></p>
+  <p><button class="btn" id="benchgo"${SPEED.busy?' disabled':''}>Run the speed test</button> <label class="hint"><input type="checkbox" id="benchpic"> include a test picture</label> <label class="hint"><input type="checkbox" id="benchvid"> include a test clip (each downloaded Wan 2.2 5B model)</label></p>
   <p class="hint" id="benchst">${esc(SPEED.busy)}</p>${benchHtml(SPEED.bench)}`+
   (SPEED.recent.length?`<details><summary class="hint">Recent answers: where the time went</summary><ul class="hint" style="margin:.3rem 0 0 1.1rem;padding:0">${SPEED.recent.slice(0,12).map(r=>`<li>${esc((r.label||'').slice(0,60))}: ${esc((r.line||'').replace(/^⏱\s*/,''))}</li>`).join('')}</ul></details>`:'');
  box.querySelectorAll('button[data-helper]').forEach(b=>b.onclick=async()=>{try{DEV=await jpost('/api/helper',{setting:b.dataset.helper});renderSpeed()}catch(e){toast(e.message)}});
@@ -2440,7 +2441,7 @@ function renderSpeed(){const box=$('#speedbox');if(!box)return;const h=(DEV&&DEV
   try{await sseRun(url,body,(ev,data)=>{if(ev==='status'){SPEED.busy=data;const st=$('#benchst');if(st)st.textContent=data}else if(ev==='done')got=data;else if(ev==='error')err=data})}catch(e){err=e.message}
   SPEED.busy='';if(err)toast(err);return got};
  const dl=box.querySelector('#helperdl');if(dl)dl.onclick=async()=>{const d=await run('/api/helper',{},'downloading the helper model…');if(d){DEV=d;toast('Helper model ready')}renderSpeed()};
- const bg=box.querySelector('#benchgo');if(bg)bg.onclick=async()=>{const r=await run('/api/benchmark',{picture:box.querySelector('#benchpic').checked},'starting the speed test…');
+ const bg=box.querySelector('#benchgo');if(bg)bg.onclick=async()=>{const r=await run('/api/benchmark',{picture:box.querySelector('#benchpic').checked,video:box.querySelector('#benchvid').checked},'starting the speed test…');
   if(r)SPEED.bench=r;await loadSpeed()}}
 $('#openSettings').addEventListener('click',()=>{loadSpeed()});
 let LIB=null;

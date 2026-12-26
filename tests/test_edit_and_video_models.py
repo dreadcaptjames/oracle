@@ -205,3 +205,68 @@ def test_moved_model_file_is_found_by_name():
     assert _closest("Wan2.2-T2V-A14B-LowNoise-Q4_K_M.gguf", files) == files[1]
     assert _closest("ltx-2.5-22b-dev-transformer-Q8_0.gguf", ["ltx-2.5-22b-dev-Q8_0.gguf", "x.md"]) == "ltx-2.5-22b-dev-Q8_0.gguf"
     assert _closest("thing.gguf", ["other.safetensors"]) is None
+
+
+def _fake_outputs(monkeypatch):
+    monkeypatch.setattr(videogen, "to_mp4", lambda src, dest, fps=None, **k: dest.write_bytes(b"mp4") or dest)
+    monkeypatch.setattr(videogen, "probe", lambda p: {"seconds": 2.0, "width": 1280, "height": 704})
+    monkeypatch.setattr(videogen, "thumbnail", lambda p: p.with_suffix(".jpg"))
+
+
+def _with_sigmas(engine):
+    sd = engine["root"] / "image" / "runtime" / "bin" / "sd"
+    sd.write_text(sd.read_text().replace('"  --offload-to-cpu', '"  --sigmas\\n  --offload-to-cpu'))
+    imagegen._HELP_CACHE.clear()
+
+
+@needs_posix
+def test_fastwan_uses_the_documented_three_step_preset(engine, monkeypatch):
+    _with_sigmas(engine)
+    touch_files(engine["models"], videogen.model("wan22-5b-fast")["files"])
+    _fake_outputs(monkeypatch)
+    v = videogen.generate("waves", model_id="wan22-5b-fast")
+    a = engine["args"](); o = {a[i]: a[i + 1] for i in range(len(a) - 1)}
+    assert o["--steps"] == "3" and o["--cfg-scale"] == "1" and o["--sampling-method"] == "lcm"
+    assert o["--sigmas"] == "1,0.757,0.522,0" and "--flow-shift" not in a
+    assert v["settings"]["model_id"] == "wan22-5b-fast"
+    videogen.generate("waves", model_id="wan22-5b-fast", steps=6)  # other step counts: no fixed 4-value schedule
+    assert "--sigmas" not in engine["args"]()
+
+
+@needs_posix
+def test_fastwan_needs_an_engine_with_sigmas(engine, monkeypatch):
+    imagegen._HELP_CACHE.clear()
+    touch_files(engine["models"], videogen.model("wan22-5b-fast")["files"])
+    with pytest.raises(imagegen.ImageError, match="newer|can't run"):
+        videogen.generate("waves", model_id="wan22-5b-fast")
+    m = {x["id"]: x for x in videogen.listing()["models"]}
+    assert m["wan22-5b-fast"]["ready"] is False and "newer image engine" in m["wan22-5b-fast"]["note"]
+    assert m["wan22-5b"]["ready"] is True
+
+
+@needs_posix
+def test_fastwan_photo_goes_to_the_all_rounder_with_its_own_settings(engine, monkeypatch):
+    _with_sigmas(engine)
+    touch_files(engine["models"], videogen.model("wan22-5b")["files"])
+    _fake_outputs(monkeypatch)
+    photo = engine["root"] / "p.png"; photo.write_bytes(b"x")
+    v = videogen.generate("waves", model_id="wan22-5b-fast", init_image=str(photo), steps=3, cfg=1.0)
+    a = engine["args"](); o = {a[i]: a[i + 1] for i in range(len(a) - 1)}
+    assert v["settings"]["model_id"] == "wan22-5b" and o["--steps"] == "30" and o["--cfg-scale"] == "5"
+    assert "--sigmas" not in a and o["--sampling-method"] == "euler"
+
+
+def test_fastwan_plan_skips_the_painted_first_frame(engine, monkeypatch):
+    monkeypatch.setattr(VideoSolver, "_json", lambda self, *a, **k: {"prompt": "waves rolling in at dusk, slow pan"})
+    st = VideoSolver(None).plan("make a video of waves", model_id="wan22-5b-fast")
+    assert st["model_id"] == "wan22-5b-fast" and st["keyframe"] is False and st["steps"] == 3
+
+
+def test_speed_test_advises_fastwan():
+    from oracle import benchmark
+    tips = benchmark.advice({"gpu": {"vendor": "nvidia", "vram_mb": 8192}, "ram_gb": 32,
+                             "video": [{"model_id": "wan22-5b", "seconds": 300}]})
+    assert any("5B Fast" in t for t in tips)
+    tips = benchmark.advice({"gpu": {"vendor": "nvidia", "vram_mb": 8192}, "ram_gb": 32,
+                             "video": [{"model_id": "wan22-5b-fast", "seconds": 40}, {"model_id": "wan22-5b", "seconds": 300}]})
+    assert any("7.5× quicker" in t for t in tips)

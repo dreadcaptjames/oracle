@@ -70,6 +70,17 @@ MODELS = {
         "note": "Quick, lower detail. Text only (can't start from a photo)."},
     "wan22-5b": dict(MODEL, note="Good all-rounder; text or a starting photo. Fits 8 GB cards.", image=True,
                      sizes={"landscape": (1280, 704), "portrait": (704, 1280), "square": (960, 960)}, vram=8000),  # its native 720p
+    # FastVideo's 3-step distilled Wan 2.2 5B, with the sampling preset stable-diffusion.cpp documents for it
+    # (docs/models/wan.md, "FastWan2.2 TI2V 5B three-step preset"): LCM, 3 steps, CFG 1, these sigmas.
+    "wan22-5b-fast": {"name": "Wan 2.2 5B Fast (FastWan, 3 steps)", "files": {
+        "diffusion": ["FastWan2.2-TI2V-5B-FullAttn.safetensors",
+                      f"{HF}/FastVideo/FastWan2.2-TI2V-5B-FullAttn-Diffusers/resolve/main/transformer/diffusion_pytorch_model.safetensors"],
+        "vae": MODEL["files"]["vae"], "text": MODEL["files"]["text"]},
+        "fps": 24, "steps": 3, "cfg": 1.0, "flow_shift": None, "sampler": "lcm", "sigmas": "1,0.757,0.522,0",
+        "image": False, "sizes": {"landscape": (1280, 704), "portrait": (704, 1280), "square": (960, 960)}, "vram": 8000,
+        "needs": ("--sigmas",),
+        "note": "The all-rounder sped up: 3 steps instead of 30, usually several times faster, a little softer. "
+                "Text only (a starting photo uses Wan 2.2 5B). About 10 GB to download."},
     "wan22-14b": {"name": "Wan 2.2 A14B (best quality)", "files": _a14b("T2V"), "image_files": _a14b("I2V"),
                   "fps": 16, "steps": 20, "high_noise_steps": 10, "cfg": 3.5, "flow_shift": 3.0, "sampler": "euler",
                   "image": True, "sizes": {"landscape": (832, 480), "portrait": (480, 832), "square": (640, 640)},
@@ -140,13 +151,32 @@ def model(model_id: str | None = None) -> dict:
     return m
 
 
+def missing_flags(m: dict, helptext: str | None = None) -> list:
+    """Engine options this model needs that the installed image engine lacks ([] when unknown or all there)."""
+    if not m.get("needs"):
+        return []
+    if helptext is None:
+        b = imagegen.find_binary()
+        if not b:
+            return []
+        helptext = imagegen._supported(b)
+    return [f for f in m["needs"] if not imagegen._flag(helptext, f)] if helptext else []
+
+
 def listing() -> dict:
     d = imagegen.root() / "models"
     out = []
     for mid in MODELS:
         m = model(mid)
+        try:
+            lacking = missing_flags(m)
+        except Exception:
+            lacking = []
         files = list(m["files"].values()) + list((m.get("image_files") or {}).values())
-        out.append({"id": mid, "name": m["name"], "note": m["note"], "image": m["image"], "vram": m["vram"],
+        note = m["note"] + (" Needs a newer image engine than the one installed (it updates with ORACLE's "
+                            "patch updates)." if lacking else "")
+        out.append({"id": mid, "name": m["name"], "note": note, "image": m["image"], "vram": m["vram"],
+                    "ready": not lacking,
                     "installed": all((d / f[0]).exists() for f in m["files"].values()),
                     "fps": m["fps"], "steps": m["steps"], "cfg": m["cfg"], "flow_shift": m["flow_shift"],
                     "sizes": m["sizes"]})
@@ -323,7 +353,10 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
     Returns {path, poster, seed, seconds, ..., settings}."""
     m = model(model_id)
     if init_image and not m["image"]:  # this model can't start from a picture: use the all-rounder
-        m = model(DEFAULT)
+        src, m = m, model(DEFAULT)
+        # the first model's own defaults (FastWan's 3 steps at CFG 1, say) would ruin the all-rounder's clip
+        steps, cfg, flow_shift, fps = (None if v == src.get(k) else v for k, v in
+                                       (("steps", steps), ("cfg", cfg), ("flow_shift", flow_shift), ("fps", fps)))
     ltx = m.get("family") == "ltx"
     binary = imagegen.ensure_runtime(progress, need_video=True, need=("--audio-vae",) if ltx else ())
     helptext = imagegen._supported(binary)
@@ -331,6 +364,9 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
         raise ImageError("this build of the image engine can't make video yet; try again after its next release")
     if ltx and "--audio-vae" not in helptext:
         raise ImageError("this build of the image engine can't run LTX-2.5 yet; pick a Wan video model")
+    if missing_flags(m, helptext):
+        raise ImageError(f"this build of the image engine can't run {m['name']} yet (it lacks "
+                         f"{', '.join(missing_flags(m, helptext))}); pick another video model or update the engine")
     if ltx and negative == NEGATIVE:
         negative = m["negative"]
     files = ensure_model(progress, m["id"], image=bool(init_image))
@@ -368,6 +404,8 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
     for flag, val in (("--video-frames", frames), ("--flow-shift", flow_shift), ("--sampling-method", m["sampler"])):
         if val is not None and has(flag):
             cmd += [flag, str(val)]
+    if m.get("sigmas") and steps == m["steps"] and has("--sigmas"):  # the distilled model's trained schedule
+        cmd += ["--sigmas", m["sigmas"]]
     if "high_noise" in files:  # Wan 2.2 A14B: two experts, the high-noise one shapes the motion first
         if not has("--high-noise-diffusion-model"):
             raise ImageError("this build of the image engine can't run Wan 2.2 A14B yet; pick another video model")
