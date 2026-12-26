@@ -313,6 +313,7 @@ def ensure_model(progress=None, model_id=None, image=False) -> dict:
     return paths
 
 
+@__import__("oracle.perf", fromlist=["x"]).timed("video")
 def generate(prompt: str, shape: str = "landscape", length: str = "normal", init_image: str | None = None,
              negative: str = NEGATIVE, seed: int | None = None, progress=None, model_id: str | None = None,
              width: int | None = None, height: int | None = None, seconds: float | None = None,

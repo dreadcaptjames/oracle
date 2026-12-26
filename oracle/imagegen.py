@@ -318,6 +318,9 @@ def free_gpu_memory(keep_image_model: bool = False):
         sdserver.stop()
     try:
         loaded = json.loads(urllib.request.urlopen(setup.host() + "/api/ps", timeout=5).read()).get("models", [])
+        if loaded:
+            from .solvers import llm as _llm
+            _llm.forget_sizes()
         for m in loaded:
             body = json.dumps({"model": m["name"], "keep_alive": 0}).encode()
             urllib.request.urlopen(urllib.request.Request(setup.host() + "/api/generate", body,
@@ -442,18 +445,46 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
             sdserver.stop()
     if not settings.get("kept_loaded"):
         sdserver.stop()
-        run_engine(cmd, out, progress, cwd=binary.parent, timeout=timeout)
+        preview = None
+        if _flag(helptext, "--preview") and _flag(helptext, "--preview-path"):  # watch it take shape while it paints
+            preview = Path(out).with_name(Path(out).stem + ".preview.png")
+            cmd = cmd + ["--preview", "proj", "--preview-path", str(preview)]
+            if _flag(helptext, "--preview-interval"):
+                cmd += ["--preview-interval", "1"]
+        try:
+            run_engine(cmd, out, progress, cwd=binary.parent, timeout=timeout, preview=preview)
+        finally:
+            if preview:
+                preview.unlink(missing_ok=True)
+    from . import perf
+    perf.add("painting", time.time() - t0, model=m["name"], steps=steps, kept_loaded=bool(settings.get("kept_loaded")))
     return {"path": str(out), "seed": seed, "seconds": round(time.time() - t0, 1), "settings": settings}
 
 
-def run_engine(cmd: list, out: Path, progress=None, cwd=None, verb: str = "painting", timeout: int = 900):
+PREVIEW_MARK = "\u27e6preview:{}\u27e7"  # appended to a step message; the web page shows the half-painted picture
+
+
+def _with_preview(msg: str, preview: Path | None, seen: list) -> str:
+    """Add the preview marker when sd.cpp has written a new preview picture since the last step."""
+    try:
+        t = preview.stat().st_mtime if preview else 0
+    except OSError:
+        return msg
+    if t and t != seen[0]:
+        seen[0] = t
+        return f"{msg} {PREVIEW_MARK.format(preview.name)}"
+    return msg
+
+
+def run_engine(cmd: list, out: Path, progress=None, cwd=None, verb: str = "painting", timeout: int = 900,
+               preview: Path | None = None):
     """Run stable-diffusion.cpp, report its steps, and raise ImageError with a useful hint on failure."""
     setup._say(progress, f"{verb}: loading the model")
     kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
     from . import jobs
     p = jobs.track(subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, bufsize=1,
                                     cwd=str(cwd or Path(cmd[0]).parent), start_new_session=sys.platform != "win32", **kw))
-    tail = []
+    tail, seen = [], [0.0]
     try:
         for line in p.stdout:
             line = line.rstrip()
@@ -463,7 +494,7 @@ def run_engine(cmd: list, out: Path, progress=None, cwd=None, verb: str = "paint
             if m and ("|" in line or "step" in line.lower() or "it/s" in line or "s/it" in line):
                 a, b = int(m.group(1)), int(m.group(2))
                 if 0 < b <= 200:
-                    setup._say(progress, f"{verb}: step {a} of {b} ({a * 100 // b}%)")
+                    setup._say(progress, _with_preview(f"{verb}: step {a} of {b} ({a * 100 // b}%)", preview, seen))
             elif "decod" in line.lower():
                 setup._say(progress, f"{verb}: decoding the image")
         p.wait(timeout=timeout)

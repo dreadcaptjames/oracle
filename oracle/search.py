@@ -140,20 +140,83 @@ _cache: dict = {}
 _cache_lock = _threading.Lock()
 
 
+_disk = {"db": None, "failed": False}
+DISK_ROWS = 4000
+
+
+def _db():
+    """Searches and pages are also kept on disk, so asking again after a restart is instant (same expiry)."""
+    if _disk["db"] is None and not _disk["failed"]:
+        try:
+            import sqlite3
+            from .setup import data_dir
+            d = data_dir()
+            d.mkdir(parents=True, exist_ok=True)
+            db = sqlite3.connect(str(d / "webcache.sqlite"), check_same_thread=False, timeout=5)
+            db.execute("CREATE TABLE IF NOT EXISTS c (kind TEXT, k TEXT, t REAL, v TEXT, PRIMARY KEY (kind, k))")
+            db.commit()
+            _disk["db"] = db
+        except Exception:
+            _disk["failed"] = True
+    return _disk["db"]
+
+
+def clear_cache() -> int:
+    """Empty both the memory and disk copies; returns how many entries were dropped."""
+    with _cache_lock:
+        freed = len(_cache)
+        _cache.clear()
+        try:
+            db = _db()
+            if db:
+                freed = max(freed, db.execute("SELECT COUNT(*) FROM c").fetchone()[0])
+                db.execute("DELETE FROM c")
+                db.commit()
+        except Exception:
+            pass
+    return freed
+
+
 def _cached(kind: str, key: str, ttl: int):
     with _cache_lock:
         hit = _cache.get((kind, key))
         if hit and _time.time() - hit[0] < ttl:
             return hit[1]
+        try:
+            db = _db()
+            row = db.execute("SELECT t, v FROM c WHERE kind=? AND k=?", (kind, key)).fetchone() if db else None
+        except Exception:
+            row = None
+    if row and _time.time() - row[0] < ttl:
+        try:
+            value = json.loads(row[1])
+        except Exception:
+            return None
+        if kind == "search" and isinstance(value, list):
+            value = tuple(value)
+        with _cache_lock:
+            _cache[(kind, key)] = (row[0], value)
+        return value
     return None
 
 
 def _remember(kind: str, key: str, value):
+    now = _time.time()
     with _cache_lock:
         if len(_cache) > 500:  # keep memory small: drop the oldest half
             for k, _ in sorted(_cache.items(), key=lambda kv: kv[1][0])[:250]:
                 _cache.pop(k, None)
-        _cache[(kind, key)] = (_time.time(), value)
+        _cache[(kind, key)] = (now, value)
+        try:
+            db = _db()
+            if db:
+                db.execute("INSERT OR REPLACE INTO c VALUES (?,?,?,?)", (kind, key, now, json.dumps(value)))
+                if int(now) % 50 == 0:  # now and then, drop the oldest rows
+                    db.execute("DELETE FROM c WHERE rowid IN (SELECT rowid FROM c ORDER BY t DESC LIMIT -1 OFFSET ?)",
+                               (DISK_ROWS,))
+                db.commit()
+        except Exception:
+            pass
 
 
 def search(query: str, n: int = 6) -> tuple:
@@ -480,6 +543,7 @@ def read(url: str, query: str = "", limit: int = PAGE_CHARS) -> str:
 URL_IN_TEXT = re.compile(r"https?://[^\s<>\"')\]]+", re.I)
 
 
+@__import__("oracle.perf", fromlist=["x"]).timed("web search")
 def research(question: str, on_status=None, n_results: int = 6, n_read: int = 3, queries=None,
              llm=None) -> dict:
     """Plan focused queries, search several engines at once, then read the best pages in parallel.

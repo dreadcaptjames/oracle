@@ -169,6 +169,8 @@ h1{font:400 clamp(1.8rem,4.2vw,2.8rem)/1.1 var(--display);letter-spacing:.55em;p
 .chip{background:none;border:1px solid var(--line);color:var(--dim);border-radius:2rem;padding:.4rem .9rem;font:.82rem/1.3 var(--sans);transition:.2s;text-align:left}
 .chip:hover{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 50%,transparent)}
 
+img.pv{display:block;max-width:min(256px,60%);margin:.5rem 0;border-radius:10px;opacity:.9;filter:blur(.4px)}
+.timing{font-size:.72rem;color:var(--faint);margin:.15rem 0 0}
 #feed{display:flex;flex-direction:column;gap:var(--gap);padding:var(--gap) 0 1.5rem}
 
 /* composer: always docked at the bottom */
@@ -1014,6 +1016,7 @@ body.code #q::placeholder{color:var(--accent2)}
     <p class="hint">Some Civitai downloads need a key (civitai.com → Account settings → API keys). It stays on this computer.</p></div>
   <div class="group"><div class="lbl">Processing</div><div id="devbox" class="imgmodels"><p class="hint">Loading…</p></div>
     <p class="hint">Graphics card is fastest. Choose Processor if your graphics card is old, small or unsupported but your processor is strong: it works, just slower (a picture takes minutes instead of seconds; music and video much longer).</p></div>
+  <div class="group"><div class="lbl">Speed</div><div id="speedbox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Taste engine</div><div id="tastebox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Learned subjects</div><div id="subjbox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Scheduled tasks</div><div id="schedbox"><p class="hint">Loading…</p></div></div>
@@ -1371,7 +1374,12 @@ function quipCat(t){t=(t||'').toLowerCase();
  return /research/.test(t)?'research':/song|lyric/.test(t)?'song':/search|web|duckduckgo|reading|page|source|looking up/.test(t)?'search':
   /writ|draft|revis|critique|brief|editor/.test(t)?'write':/video|frame|clip|slideshow|animat/.test(t)?'video':/music|compos|audio|melod/.test(t)?'music':
   /paint|image|picture|photo|render|lora|edit/.test(t)?'image':/code|test|python|javascript|html|design|compil/.test(t)?'code':'think'}
+const PV={file:'',n:0,raw:''};
+function pvShow(el){if(!el||!PV.file)return;let im=el.parentNode&&el.parentNode.querySelector('img.pv');
+ if(!im){im=document.createElement('img');im.className='pv';im.alt='The picture so far';im.onerror=()=>{im.style.display='none'};el.after(im)}
+ if(im.dataset.n!==String(PV.n)){im.dataset.n=PV.n;im.style.display='';im.src='/api/image/file/'+encodeURIComponent(PV.file)+'?n='+PV.n}}
 function quip(t){t=String(t||'');
+ const pm=t.match(/\s*\u27e6preview:([\w.-]+)\u27e7/);if(pm){const raw=t;t=t.replace(pm[0],'');if(raw!==PV.raw){PV.raw=raw;PV.file=pm[1];PV.n++}}
  if(/\d+\s*%|download|install|disk|space|GB\b|MB\b|setting up|starting the|waking|loading the|error|failed|queue|waiting for/i.test(t))return t;
  const cat=quipCat(t),now=Date.now();
  if(cat===quipState.cat&&now-quipState.at<2600)return quipState.last;
@@ -1387,7 +1395,9 @@ function grow(){if(!q.offsetWidth){q.style.height='';growH=0;return}  /* hidden:
  q.style.height='0px';const h=Math.min(max,Math.max(q.scrollHeight,0));
  q.style.height=(growH=Math.ceil(h))+'px';q.scrollTop=qs;scroller.scrollTop=st}
 q.addEventListener('focus',()=>grow());
-q.addEventListener('input',()=>{grow();const v=q.value.trim();setGo();
+let warmAt=0;function warmSoon(){const now=Date.now();if(busy||now-warmAt<240000)return;warmAt=now;
+ fetch('/api/warm',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'}).catch(()=>{})}
+q.addEventListener('input',()=>{grow();const v=q.value.trim();setGo();if(v.length>=3&&!v.startsWith('/'))warmSoon();
  const h=HINTS.find(([r])=>r.test(v));$('#hint').textContent=v?'⟡ '+(h?h[1]:'chat · type / for commands and reasoning methods'):''});
 q.addEventListener('keydown',e=>{
  if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();ask()}
@@ -1537,6 +1547,8 @@ function newCard(question,list){const d=document.createElement('article');d.clas
  d._q=question;d._atts=list||[];d.innerHTML=`<div class="q"><span class="qt">${esc(question)}</span><button class="qedit" title="Edit and resubmit" aria-label="Edit this question and resubmit"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg></button></div>${attRow(list)}<div class="answer-text">thinking…</div><div class="stream"></div>`;
  return d}
 const EFF_NEXT={instant:['think',uiIcon('instant')+' think harder'],think:['deep',uiIcon('deep')+' go all in']};
+function timingHtml(r){const t=r.meta&&r.meta.timing;if(!t||!t.line||!(t.total>=1))return '';
+ return `<div class="timing" title="Where the time went on this answer (Settings → Speed has more)">${esc(t.line)}</div>`}
 function useBtn(r){const m=r.meta||{};if(m.kind!=='prompt'||!m.prompt)return '';
  const t={image:'🎨 Paint it',video:'🎬 Make the video',song:'🎵 Make the song',code:'▶ Build it',chat:'▶ Ask it'}[m.target||'image'];
  return `<button class="link useprompt" title="Use this prompt now">${t}</button>`}
@@ -1562,7 +1574,7 @@ function fill(d,r){
   `<div class="meta"><span class="badge">${esc(label)}</span>${isFinite(parseFloat(r.confidence))?`<span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
    <span>${Math.round(r.confidence*100)}%</span>`:''}<span class="sp"></span>
    <button class="link ico copy" title="Copy" aria-label="Copy"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-copy"></use></svg></button><button class="link ico speak" title="Read this answer aloud" aria-label="Read this answer aloud"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-audio"></use></svg></button><button class="link ico again" title="Ask again" aria-label="Ask again"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg></button><button class="link ico reply" title="Reply: ask a follow-up about this answer" aria-label="Reply"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reply"></use></svg></button><button class="link ico rmturn" title="Remove this question and answer" aria-label="Remove this question and answer"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg></button>${knowBtn(r)}${harder(r)}${useBtn(r)}${shareLinks(r)}
-   ${steps?'<button class="link why" aria-expanded="false">reasoning ▾</button>':''}</div>
+   ${steps?'<button class="link why" aria-expanded="false">reasoning ▾</button>':''}</div>${timingHtml(r)}
   <div class="trace"><div><ol>${steps}</ol></div></div>`;
  const w=d.querySelector('.why');if(w)w.onclick=()=>{const t=d.querySelector('.trace'),o=t.classList.toggle('open');
   w.textContent=o?'reasoning ▴':'reasoning ▾';w.setAttribute('aria-expanded',o)};
@@ -1581,7 +1593,7 @@ function fill(d,r){
  const gist=d.querySelector('.gist');if(gist)gist.onclick=()=>{const m=(r.raw||r.answer).match(/```(\w*)\n([\s\S]*?)```/);
   toGitHub({kind:'code',lang:m?m[1]:'',text:m?m[2]:(r.raw||r.answer),description:r.question.slice(0,200)},{name:r.question.slice(0,40)})};
  const hb=d.querySelector('.harder');if(hb)hb.onclick=()=>ask(r.question,{effort:hb.dataset.e});
- const ub=d.querySelector('.useprompt');if(ub){const m=r.meta;ub.onclick=()=>(m.target||'image')==='image'?ask('/image '+m.prompt):m.target==='video'?ask('/video '+m.prompt):
+ const ub=d.querySelector('.useprompt');if(ub){const m=r.meta;ub.onclick=()=>(m.target||'image')==='image'?ask('/image '+m.prompt,{direction:{verbatim:{prompt:m.prompt,negative:m.negative||'',shape:m.shape||''}}}):m.target==='video'?ask('/video '+m.prompt):
   m.target==='song'?(m.lyrics?streamCard('/api/audio/rerender',{question:m.title||m.prompt,from_lyrics:true,lyrics:m.lyrics,style:m.prompt,title:m.title||''},m.title||'the song'):ask('/song '+m.prompt)):ask(m.prompt)}
  d.querySelector('.reply').onclick=()=>{const i=conv.turns.indexOf(r);if(i<0)return toast('That answer is from another conversation');setReply(i,d)};
  const lib=(r.meta&&r.meta.library)||[];
@@ -1987,7 +1999,7 @@ async function enhanceImg(d,r,op,file,seed){
  if(busy)return;setBusy(true);document.body.classList.add('thinking');d._pending=1;d._painting=op==='upscale'?'upscaling…':'fixing faces…';fillImage(d,r);
  let got=null,err=null;
  try{await sseRun('/api/image/enhance',{op,file,scale:2,seed,edited:!!r.meta.edit,prompt:r.meta.prompt,negative:r.meta.negative,settings:Object.assign({},r.meta.settings||{},{seed})},
-   (ev,data)=>{if(ev==='status'){d._painting=quip(data);const sp=d.querySelector('.painting span');if(sp)sp.textContent=d._painting}
+   (ev,data)=>{if(ev==='status'){d._painting=quip(data);const sp=d.querySelector('.painting span');if(sp){sp.textContent=d._painting;pvShow(sp)}}
     else if(ev==='image')got=data;else if(ev==='error')err=data},ctrl.signal)}catch(e){}
  if(got)r.meta.images.push(got);else if(!ctrl.signal.aborted)toast((op==='upscale'?'Upscale':'Face fix')+' failed: '+(err||'unknown error'));
  d._painting=null;d._pending=0;fillImage(d,r);updateHist(r);setBusy(false);document.body.classList.remove('thinking')}
@@ -1997,7 +2009,7 @@ async function vary(d,r,n){
   if(ctrl.signal.aborted)break;
   let got=null,err=null;
   try{await sseRun('/api/image/generate',{prompt:r.meta.prompt,negative:r.meta.negative,width:r.meta.width,height:r.meta.height,settings:r.meta.settings||null},
-   (ev,data)=>{if(ev==='status'){d._painting=quip(data);const sp=d.querySelector('.painting span');if(sp)sp.textContent=d._painting}
+   (ev,data)=>{if(ev==='status'){d._painting=quip(data);const sp=d.querySelector('.painting span');if(sp){sp.textContent=d._painting;pvShow(sp)}}
     else if(ev==='image')got=data;else if(ev==='error')err=data},ctrl.signal)}catch(e){break}
   if(got)r.meta.images.push(got);else{if(!ctrl.signal.aborted)toast('Variation failed: '+(err||'unknown error'));break}}
  d._painting=null;d._pending=0;fillImage(d,r);updateHist(r);setBusy(false);document.body.classList.remove('thinking')}
@@ -2388,7 +2400,7 @@ function renderStorage(){const box=$('#stobox');if(!box||!STO)return;const rem=d
   try{STO=await jpost('/api/storage/move',{path:p});renderStorage();const t=setInterval(async()=>{await loadStorage();if(!STO.moving.busy){clearInterval(t);toast(STO.moving.error?'Move failed':'Moved to '+p)}},2000)}catch(e){toast(e.message)}}}
 $('#openSettings').addEventListener('click',loadStorage);
 let DEV=null;
-async function loadDevices(){try{DEV=await fetch('/api/devices').then(x=>x.json())}catch(e){DEV=null}renderDevices()}
+async function loadDevices(){try{DEV=await fetch('/api/devices').then(x=>x.json())}catch(e){DEV=null}renderDevices();if(typeof renderSpeed==='function')renderSpeed()}
 function renderDevices(){const box=$('#devbox');if(!box||!DEV)return;const g=DEV.gpu||{},has=!!g.vendor;
  box.innerHTML=`<p class="hint" style="margin:0 0 .4rem">Graphics card: ${esc(has?g.name+(g.vram_mb?' · '+Math.round(g.vram_mb/1024)+' GB':''):'none found')} · Processor: ${DEV.cores||'?'} threads</p>`+
   Object.entries(DEV.tasks).map(([k,label])=>`<div class="mrow"><span class="nm">${esc(label)}</span><span class="seg" role="group" aria-label="${esc(label)}">`+
@@ -2408,6 +2420,29 @@ function renderDevices(){const box=$('#devbox');if(!box||!DEV)return;const g=DEV
  box.querySelectorAll('button[data-task]').forEach(b=>b.onclick=async()=>{try{DEV=await jpost('/api/devices',{task:b.dataset.task,value:b.dataset.v});renderDevices();
   toast(b.dataset.v==='cpu'?'Now using the processor for this':'Now using the graphics card for this')}catch(e){toast(e.message)}})}
 $('#openSettings').addEventListener('click',loadDevices);
+let SPEED={bench:null,recent:[],busy:''};
+async function loadSpeed(){try{const[b,t]=await Promise.all([fetch('/api/benchmark').then(x=>x.json()),fetch('/api/timings').then(x=>x.json())]);
+ SPEED.bench=b.last;SPEED.recent=(t.recent||[]).filter(r=>r.total>=1)}catch(e){}renderSpeed()}
+function benchHtml(b){if(!b)return '<p class="hint">No speed test yet.</p>';const c=b.cold||{},w=b.warm||{},p=b.picture||{};
+ const rows=[b.model?`Language model ${esc(b.model)}: loads in ${c.load!=null?c.load+'s':'?'}, writes ${w.tps?Math.round(w.tps)+' tokens/s':'?'}${w.prompt_tps?', reads '+Math.round(w.prompt_tps)+' tokens/s':''}`:esc(b.llm_error||''),
+  p.seconds?`Test picture: ${p.seconds}s (${p.steps||'?'} steps${p.kept_loaded?', model kept loaded':''})`:p.error?'Test picture failed: '+esc(p.error):''].filter(Boolean);
+ return `<p class="hint" style="margin:.3rem 0">Last test ${esc(b.at||'')}:<br>${rows.join('<br>')}</p><ul class="hint" style="margin:.2rem 0 .4rem 1.1rem;padding:0">${(b.advice||[]).map(t=>`<li>${esc(t)}</li>`).join('')}</ul>`}
+function renderSpeed(){const box=$('#speedbox');if(!box)return;const h=(DEV&&DEV.helper)||null;
+ box.innerHTML=(h?`<div class="mrow"><span class="nm">Helper model<span class="mnote">A small, quick model (${esc(h.model)}, about 2.7 GB) for the background chores: rewriting follow-up questions and planning web searches, so the main model is free sooner. ${h.active?'In use.':'Not in use: '+esc(h.why)+'.'}</span></span><span class="seg" role="group" aria-label="Helper model">`+
+   [['auto','Automatic'],['off','Off']].map(([v,t])=>`<button type="button" data-helper="${v}" aria-pressed="${h.setting===v}">${t}</button>`).join('')+`</span></div>`+
+   (!h.installed&&h.setting!=='off'?`<p><button class="btn" id="helperdl"${SPEED.busy?' disabled':''}>Download the helper model</button></p>`:''):'')+
+  `<div class="mrow"><span class="nm">Speed test<span class="mnote">Times this computer on the language model (cold and warm) and, if you like, one test picture, then suggests what would make ORACLE faster. Takes about a minute; a picture adds more.</span></span></div>
+  <p><button class="btn" id="benchgo"${SPEED.busy?' disabled':''}>Run the speed test</button> <label class="hint"><input type="checkbox" id="benchpic"> include a test picture</label></p>
+  <p class="hint" id="benchst">${esc(SPEED.busy)}</p>${benchHtml(SPEED.bench)}`+
+  (SPEED.recent.length?`<details><summary class="hint">Recent answers: where the time went</summary><ul class="hint" style="margin:.3rem 0 0 1.1rem;padding:0">${SPEED.recent.slice(0,12).map(r=>`<li>${esc((r.label||'').slice(0,60))}: ${esc((r.line||'').replace(/^⏱\s*/,''))}</li>`).join('')}</ul></details>`:'');
+ box.querySelectorAll('button[data-helper]').forEach(b=>b.onclick=async()=>{try{DEV=await jpost('/api/helper',{setting:b.dataset.helper});renderSpeed()}catch(e){toast(e.message)}});
+ const run=async(url,body,label)=>{SPEED.busy=label;renderSpeed();let got=null,err=null;
+  try{await sseRun(url,body,(ev,data)=>{if(ev==='status'){SPEED.busy=data;const st=$('#benchst');if(st)st.textContent=data}else if(ev==='done')got=data;else if(ev==='error')err=data})}catch(e){err=e.message}
+  SPEED.busy='';if(err)toast(err);return got};
+ const dl=box.querySelector('#helperdl');if(dl)dl.onclick=async()=>{const d=await run('/api/helper',{},'downloading the helper model…');if(d){DEV=d;toast('Helper model ready')}renderSpeed()};
+ const bg=box.querySelector('#benchgo');if(bg)bg.onclick=async()=>{const r=await run('/api/benchmark',{picture:box.querySelector('#benchpic').checked},'starting the speed test…');
+  if(r)SPEED.bench=r;await loadSpeed()}}
+$('#openSettings').addEventListener('click',()=>{loadSpeed()});
 let LIB=null;
 async function loadLibrary(){try{LIB=await fetch('/api/library').then(x=>x.json())}catch(e){LIB=null}renderLibrary()}
 function renderLibrary(){const box=$('#libbox');if(!box||!LIB)return;const ix=LIB.indexing||{},rem=document.body.classList.contains('is-remote');
@@ -3091,7 +3126,7 @@ async function ask(text,opts){opts=opts||{};
    if(ev==='job'){jobId=data;sessionStorage.setItem('oracle.job',JSON.stringify({id:jobId,q:question}));return}
    got++;
    if(ev==='token'){thought+=data;stream.classList.add('on');stream.innerHTML=esc(thought)+'<span class="cur"></span>';stream.scrollTop=stream.scrollHeight;toBottom()}
-   else if(ev==='status'){rawSt=data;status.textContent=quip(data)}
+   else if(ev==='status'){rawSt=data;status.textContent=quip(data);pvShow(status)}
    else if(ev==='answer'){final=data}
    else if(ev==='error'){final={question,answer:'That did not work: '+data,kind:'unknown',confidence:0,solver:'error',reasoning:[]}}
    else if(ev==='stopped'){final=stoppedCard(question,thought,attMeta)}};

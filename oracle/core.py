@@ -94,7 +94,10 @@ class Oracle:
             deep = kind in ("howto", "opinion")
             planner = None
             if e["name"] != "instant" and self.llm is not None and self.llm.available():
-                planner = lambda p: self.llm.generate(p, system="You write web search queries.", temperature=0.2)
+                from . import devices
+                helper = devices.helper_model() or None
+                planner = lambda p: self.llm.generate(p, system="You write web search queries.", temperature=0.2,
+                                                      model=helper)
             found = search.research(question, on_status, n_results=e["web_results"] + (2 if deep else 0),
                                     n_read=e["web_read"] + (2 if deep else 1), llm=planner)
             self._search_log = found.get("log", [])
@@ -777,8 +780,28 @@ class Oracle:
         attachments: upload ids (see oracle.attachments).
         history: earlier turns of this conversation (answers as returned to the window), oldest first;
         reply_to: index into history of the turn the user is replying to, if any."""
+        from . import perf
+        if perf.current() is not None:  # an answer inside an answer: its time counts toward the outer one
+            return self._ask_timed(question, on_token, on_status, web, attachments, history, reply_to, image_mode,
+                                   effort, direction, force)
+        rec = perf.start(question)
+        try:
+            a = self._ask_timed(question, on_token, on_status, web, attachments, history, reply_to, image_mode,
+                                effort, direction, force)
+        finally:
+            timing = perf.finish(rec)
+        if a is not None and a.meta is not None and timing:
+            a.meta["timing"] = timing
+        return a
+
+    def _ask_timed(self, question, on_token, on_status, web, attachments, history, reply_to, image_mode, effort,
+                   direction, force):
         from . import effort as eff
         self._effort = eff.level(effort or getattr(self, "default_effort", None))
+        v = direction.get("verbatim") if isinstance(direction, dict) else None
+        self._verbatim = v if isinstance(v, dict) and isinstance(v.get("prompt"), str) and v["prompt"].strip() else None
+        if v is not None:  # "Paint it" on a written prompt: paint it as written, not a design concept
+            direction = None
         self._direction = direction if isinstance(direction, dict) else None  # a design concept the user picked
         if force:  # a slash command (/image, /video, …): go straight to that engine
             a = self._forced(force, question.strip(), on_token, on_status, web, attachments, history)
@@ -1104,8 +1127,10 @@ class Oracle:
                 return Answer(f"I couldn't plan that picture: {e}", "image", 0.0, [], meta={"kind": "unknown"})
             return Answer(st["prompt"], "image:studio", 0.5, ["Waiting for you to adjust the settings and paint."],
                           format="image_plan", meta={"kind": "plan", "settings": st})
+        verbatim = getattr(self, "_verbatim", None)
+        self._verbatim = None
         return solver.solve(question, on_status=on_status, init_image=init_image, base=base,
-                            **({"revise": True} if revise else {}))
+                            **({"revise": True} if revise else {}), **({"verbatim": verbatim} if verbatim else {}))
 
     def _learn_subject(self, question, on_status):
         """"Learn what X looks like": train an add-on for X in the background; paint now too if asked."""

@@ -301,7 +301,7 @@ def make_handler(oracle, remote=False, lock=None):
                 self.wfile.write(body)
                 return
             if self.path.startswith("/api/image/file/"):
-                return self._image_file(self.path.rsplit("/", 1)[-1])
+                return self._image_file(self.path.split("?")[0].rsplit("/", 1)[-1])
             if self.path == "/api/clipboard":  # right-click Paste in the desktop window
                 from . import clipboard
                 return self._send(200, json.dumps({"text": clipboard.read_text()[:1_000_000]}).encode(), "application/json")
@@ -349,6 +349,13 @@ def make_handler(oracle, remote=False, lock=None):
             if self.path == "/api/devices":
                 from . import devices
                 return self._send(200, json.dumps(devices.info()).encode(), "application/json")
+            if self.path == "/api/timings":
+                from . import perf
+                return self._send(200, json.dumps({"recent": perf.recent()[:30]}).encode(), "application/json")
+            if self.path == "/api/benchmark":
+                from . import benchmark
+                return self._send(200, json.dumps({"last": benchmark.last(), "history": benchmark.history()}).encode(),
+                                  "application/json")
             if self.path == "/api/convs" or self.path.startswith("/api/convs/get?"):
                 from . import library
                 if self.path == "/api/convs":
@@ -633,6 +640,8 @@ def make_handler(oracle, remote=False, lock=None):
                 except ValueError as e:
                     return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
                 return self._send(200, json.dumps({"subjects": subjects.listing()}).encode(), "application/json")
+            if self.path in ("/api/benchmark", "/api/warm", "/api/helper"):
+                return self._speed_api()
             if self.path == "/api/devices":
                 from . import devices
                 if not self._same_origin():
@@ -1542,6 +1551,62 @@ def make_handler(oracle, remote=False, lock=None):
             else:
                 return self._send(404, b"not found", "text/plain")
             self._send(200, json.dumps(out).encode(), "application/json")
+
+        def _speed_api(self):
+            """The speed test, loading the language model ahead of a question, and the small helper model."""
+            from . import devices
+            if not self._same_origin():
+                return self._send(403, b'{"error":"refused"}', "application/json")
+            try:
+                n = int(self.headers.get("Content-Length", 0))
+                body = json.loads(self.rfile.read(min(n, 10_000)) or b"{}")
+            except Exception:
+                return self._send(400, b'{"error":"bad request"}', "application/json")
+            if self.path == "/api/warm":  # typing has started: load the model now, unless something is working
+                if lock.locked() or jobs.any_active() or not oracle.llm:
+                    return self._send(200, b'{"warmed":false}', "application/json")
+                import threading as _th
+
+                def _go():
+                    try:
+                        from .solvers import llm as _llm
+                        if not lock.locked() and not jobs.any_active():
+                            _llm.warm(oracle.llm.model, oracle.llm.host)
+                    except Exception:
+                        pass
+                _th.Thread(target=_go, daemon=True).start()
+                return self._send(200, b'{"warmed":true}', "application/json")
+            if self.path == "/api/helper" and "setting" in body:
+                try:
+                    devices.set_helper(str(body["setting"]))
+                except ValueError as e:
+                    return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                return self._send(200, json.dumps(devices.info()).encode(), "application/json")
+            self.send_response(200)
+            self.send_header("Content-Type", "text/event-stream")
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            try:
+                if lock.locked():
+                    return self._event("error", "ORACLE is busy; try again when it has finished")
+                with lock:
+                    if self.path == "/api/helper":  # download the helper model
+                        setup.pull_model(devices.HELPER_MODEL, lambda m: self._event("status", m))
+                        devices._tags_cache["t"] = 0.0
+                        self._event("done", devices.info())
+                    else:
+                        from . import benchmark
+                        self._event("done", benchmark.run(oracle.llm, picture=bool(body.get("picture")),
+                                                          progress=lambda m: self._event("status", m)))
+            except jobs.Cancelled:
+                self._stopped()
+            except (BrokenPipeError, ConnectionResetError):
+                pass
+            except Exception as e:
+                try:
+                    self._event("error", str(e)[:500])
+                except Exception:
+                    pass
 
         def _stopped(self):
             try:

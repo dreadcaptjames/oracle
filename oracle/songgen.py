@@ -411,6 +411,7 @@ def _gpu_report(tried: list) -> str:
     return "\n".join(lines)[:2500]
 
 
+@__import__("oracle.perf", fromlist=["x"]).timed("song")
 def generate(tags: str, lyrics: str, duration: float = 90, seed: int | None = None, progress=None,
              steps: int | None = None, quality: str = "") -> dict:
     """Render a song. lyrics may be '[instrumental]'. Returns music.compose-like info.

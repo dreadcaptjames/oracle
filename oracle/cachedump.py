@@ -18,9 +18,7 @@ import gc
 def clear(server_state: dict | None = None) -> dict:
     done, freed = [], 0
     from . import search
-    with search._cache_lock:
-        freed = len(search._cache)
-        search._cache.clear()
+    freed = search.clear_cache()
     search._pace["cool_until"] = 0.0
     done.append(f"forgot {freed} remembered searches and pages")
     try:

@@ -9,6 +9,7 @@ import collections
 import json
 import os
 import re
+import time
 import urllib.request
 
 from ..core import Answer, Solver
@@ -46,8 +47,53 @@ VERIFY_SYSTEM = (
 
 CHARS_PER_TOKEN = 3.2       # a cautious estimate (English prose is ~4, code and numbers less)
 REPLY_ROOM = 3072           # tokens kept free for the answer
+_sticky: dict = {}  # model → the context size it was last loaded with
+
+
+_ps = {"t": 0.0, "host": "", "models": {}}
+
+
+def _loaded_size(host: str, model: str) -> int:
+    """The context size Ollama has this model loaded with right now (0 if it isn't loaded or can't tell)."""
+    if time.time() - _ps["t"] > 3 or _ps["host"] != host:
+        got = {}
+        try:
+            for x in json.loads(urllib.request.urlopen(f"{host}/api/ps", timeout=1).read()).get("models", []):
+                got[x.get("name") or x.get("model")] = int(x.get("context_length") or 0) or _sticky.get(x.get("name"), 0)
+        except Exception:
+            pass
+        _ps.update(t=time.time(), host=host, models=got)
+    return _ps["models"].get(model, 0)
+
+
+def forget_sizes():
+    """The language models were unloaded: the next load may start small again."""
+    _sticky.clear()
+    _ps.update(t=0.0, models={})
+
+
+def warm(model=None, host=None):
+    """Load the model ahead of the question, at the size it will be asked with (no reply is generated)."""
+    s = LocalLLMSolver(model=model, host=host)
+    from ..setup import effective
+    m = effective(model or s.model)
+    opts = {"num_ctx": s.num_ctx(0, m)}
+    if _on_cpu():
+        opts["num_gpu"] = 0
+    req = urllib.request.Request(f"{s.host}/api/generate", json.dumps({"model": m, "prompt": "", "options": opts,
+                                                                         "keep_alive": "30m"}).encode(),
+                                 {"Content-Type": "application/json"})
+    urllib.request.urlopen(req, timeout=300).read()
+    return {"model": m, "num_ctx": opts["num_ctx"]}
+
+
 _BUCKETS = (8192, 16384, 24576, 32768, 49152, 65536, 98304, 131072)
 _ctx_cache: dict = {}
+
+
+def _kind(model: str) -> str:
+    from .. import devices
+    return "helper model" if model and model == devices.helper_model() else "language model"
 
 
 def tokens(text: str) -> int:
@@ -141,10 +187,19 @@ class LocalLLMSolver(Solver):
         return max(4096, min(self.trained_context(model), memory_cap()))
 
     def num_ctx(self, used_tokens: int, model=None, reply: int | None = None) -> int:
-        """The smallest standard size that holds the prompt plus room for the reply (fewer model reloads)."""
+        """A standard size that holds the prompt plus room for the reply. Ollama reloads the model whenever this
+        changes, so it only grows: once a model has needed 32K, later short questions use 32K too and the
+        model stays loaded (reset when the model is unloaded)."""
+        from ..setup import effective
+        m = effective(model or self.model)
         need = used_tokens + (reply or REPLY_ROOM)
-        top = self.max_context(model)
-        return next((b for b in _BUCKETS if b >= need and b <= top), top)
+        top = self.max_context(m)
+        size = next((b for b in _BUCKETS if b >= need and b <= top), top)
+        loaded = _loaded_size(self.host, m)
+        if loaded and size < loaded <= top:
+            return loaded  # already loaded with room to spare: a smaller size would only force a reload
+        _sticky[m] = size
+        return size
 
     def room_for_text(self, model=None, used_chars: int = 0) -> int:
         """Characters of documents that still fit next to `used_chars` of other prompt text."""
@@ -179,9 +234,13 @@ class LocalLLMSolver(Solver):
             payload["images"] = [base64.b64encode(open(p, "rb").read()).decode() for p in images]
         body = json.dumps(payload).encode()
         req = urllib.request.Request(f"{self.host}/api/generate", body, {"Content-Type": "application/json"})
+        from .. import perf
+        t0 = time.time()
         with urllib.request.urlopen(req, timeout=300) as r:
             if on_token is None:
-                return json.loads(r.read())["response"]
+                data = json.loads(r.read())
+                perf.from_ollama(data, m, _kind(m), time.time() - t0)
+                return data["response"]
             parts = []
             for line in r:  # Ollama streams one JSON object per line
                 if not line.strip():
@@ -193,6 +252,7 @@ class LocalLLMSolver(Solver):
                 if tok:
                     parts.append(tok); on_token(tok)
                 if chunk.get("done"):
+                    perf.from_ollama(chunk, m, _kind(m), time.time() - t0)
                     break
             return "".join(parts)
 
@@ -220,9 +280,13 @@ class LocalLLMSolver(Solver):
             payload["options"]["num_predict"] = max_tokens
         req = urllib.request.Request(f"{self.host}/api/chat", json.dumps(payload).encode(),
                                      {"Content-Type": "application/json"})
+        from .. import perf
+        t0 = time.time()
         with urllib.request.urlopen(req, timeout=600) as r:
             if on_token is None:
-                msg = json.loads(r.read())["message"]
+                data = json.loads(r.read())
+                perf.from_ollama(data, m, _kind(m), time.time() - t0)
+                msg = data["message"]
                 th = (msg.get("thinking") or "").strip()
                 return (f"<think>{th}</think>\n" if th else "") + msg.get("content", "")
             parts, thinking = [], None  # the model's own thinking is passed on inside <think> tags
@@ -243,6 +307,7 @@ class LocalLLMSolver(Solver):
                         thinking = False; parts.append("</think>\n"); on_token("</think>\n")
                     parts.append(tok); on_token(tok)
                 if chunk.get("done"):
+                    perf.from_ollama(chunk, m, _kind(m), time.time() - t0)
                     break
             if thinking:
                 parts.append("</think>\n"); on_token("</think>\n")

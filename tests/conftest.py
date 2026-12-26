@@ -28,7 +28,7 @@ def _no_internet(monkeypatch):
 @pytest.fixture(autouse=True)
 def _fresh_search_memory():
     from oracle import search
-    search._cache.clear()
+    search.clear_cache()  # memory and disk
     search._pace.update(last=0.0, cool_until=0.0)
     yield
 

@@ -100,6 +100,77 @@ def set_thinking(value: str) -> str:
     return value
 
 
+HELPER_MODEL = "qwen3.5:2b"  # small and quick: follow-up rewrites, search queries
+HELPERS = ("auto", "off")
+HELPER_VRAM_MB = 10000  # both models must fit on the card together, or Ollama swaps them (slower, not faster)
+_tags_cache = {"t": 0.0, "names": set()}
+
+
+def helper() -> str:
+    try:
+        v = json.loads(_path().read_text()).get("helper", "auto")
+    except Exception:
+        v = "auto"
+    return v if v in HELPERS else "auto"
+
+
+def set_helper(value: str) -> str:
+    if value not in HELPERS:
+        raise ValueError("unknown helper setting")
+    try:
+        d = json.loads(_path().read_text())
+    except Exception:
+        d = {}
+    d["helper"] = value
+    p = _path()
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(d))
+    return value
+
+
+def installed_models() -> set:
+    import time
+    import urllib.request
+    if time.time() - _tags_cache["t"] > 60:
+        try:
+            got = json.loads(urllib.request.urlopen(setup.host() + "/api/tags", timeout=3).read()).get("models", [])
+            _tags_cache["names"] = {m.get("name", "") for m in got}
+        except Exception:
+            pass
+        _tags_cache["t"] = time.time()
+    return _tags_cache["names"]
+
+
+def helper_status() -> dict:
+    """Whether the small helper model is in use, and why not if it isn't."""
+    from . import imagegen
+    vram = imagegen.gpu().get("vram_mb") or 0
+    import os
+    main = setup.effective(os.environ.get("ORACLE_MODEL") or setup.recommended_model())
+    have = HELPER_MODEL in installed_models()
+    if helper() == "off":
+        why = "turned off"
+    elif cpu("text"):
+        why = "the language model runs on the processor"
+    elif vram < HELPER_VRAM_MB:
+        why = f"needs a graphics card with {HELPER_VRAM_MB // 1000} GB or more, so both models stay loaded"
+    elif main.endswith(":4b") or main == HELPER_MODEL:
+        why = "the main model is already small"
+    elif not have:
+        why = "not downloaded yet"
+    else:
+        why = ""
+    return {"model": HELPER_MODEL, "setting": helper(), "installed": have, "active": not why, "why": why}
+
+
+def helper_model() -> str:
+    """The helper model's name when it should be used, else ''."""
+    try:
+        return HELPER_MODEL if helper_status()["active"] else ""
+    except Exception:
+        return ""
+
+
 def cpu(task: str) -> bool:
     return load().get(task) == "cpu"
 
@@ -114,7 +185,7 @@ def info() -> dict:
     import os
     g = imagegen.gpu()
     return {"choices": load(), "tasks": TASKS, "gpu": g, "cores": os.cpu_count() or 0, "context": context(),
-            "contexts": list(CONTEXTS), "thinking": thinking(),
+            "contexts": list(CONTEXTS), "thinking": thinking(), "helper": helper_status(),
             "adult": __import__("oracle.adult", fromlist=["x"]).enabled(),
             "adult_model": {"url": __import__("oracle.adult", fromlist=["x"]).MODEL_URL,
                             "name": __import__("oracle.adult", fromlist=["x"]).MODEL_NAME},

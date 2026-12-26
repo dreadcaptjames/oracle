@@ -195,7 +195,8 @@ class ImageSolver:
             out.update(prompt=p["prompt"], negative=p["negative"] or out["negative"], expanded=True)
         return out
 
-    def plan(self, question, on_status=None, init_image=None, model_id=None, base=None, revise=False) -> dict:
+    def plan(self, question, on_status=None, init_image=None, model_id=None, base=None, revise=False,
+             verbatim: dict | None = None) -> dict:
         """Everything needed to paint, without painting: the image studio shows this for editing.
         base: settings from an earlier picture in the conversation (model, sampler, LoRAs… are kept)."""
         from .. import imagemodels
@@ -219,7 +220,12 @@ class ImageSolver:
                 pass
             for line in col["said"]:
                 say(line)
-        if revise and base.get("prompt") and (question or "").strip():  # a reply to a picture: change its prompt
+        if verbatim:  # a prompt the prompt writer already wrote: paint it as written (saves a second rewrite)
+            say("painting the prompt as written")
+            self.refs = []
+            p = {"prompt": str(verbatim["prompt"]).strip()[:4000], "negative": str(verbatim.get("negative") or "")[:2000],
+                 "shape": verbatim.get("shape") if verbatim.get("shape") in SIZES else "square", "expanded": True}
+        elif revise and base.get("prompt") and (question or "").strip():  # a reply to a picture: change its prompt
             say("changing the picture's prompt")
             self.refs = []
             p = self.revise_prompt(base["prompt"], base.get("negative", ""), question, preset["style"])
@@ -246,7 +252,7 @@ class ImageSolver:
             from .. import taste
             negative = ", ".join(x for x in (negative, taste.negative_words(style)) if x)
         sizes = sizes_for(preset)
-        shape = shape_of(question) or p["shape"]
+        shape = (p["shape"] if verbatim and verbatim.get("shape") in SIZES else None) or shape_of(question) or p["shape"]
         w, h = sizes.get(shape, sizes["square"])
         strength = 0.6
         if init_image:  # keep the picture's own shape, and the user's sense of how far to go
@@ -397,9 +403,11 @@ class ImageSolver:
                 trace.append(f"Upscale skipped: {e}")
         return path, extra
 
-    def solve(self, question, on_status=None, init_image=None, model_id=None, base=None, revise=False) -> Answer:
+    def solve(self, question, on_status=None, init_image=None, model_id=None, base=None, revise=False,
+              verbatim: dict | None = None) -> Answer:
         try:
-            st = self.plan(question, on_status, init_image, model_id, base, revise=revise)
+            st = self.plan(question, on_status, init_image, model_id, base, revise=revise,
+                           **({"verbatim": verbatim} if verbatim else {}))
         except Exception as e:
             return Answer(f"I couldn't paint that: {e}", "image", 0.0, [], meta={"kind": "unknown"})
         a = self.paint(st, on_status)

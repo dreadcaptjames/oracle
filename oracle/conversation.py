@@ -267,8 +267,9 @@ def resolve(question: str, history: list, llm=None, reply_to: Optional[int] = No
     if refers and llm is not None:
         try:
             if llm.available():
+                from . import devices
                 raw = llm.generate(f"Conversation so far:\n{ctx}\n\nNew message: {q}", system=REWRITE_SYSTEM,
-                                   temperature=0.1)
+                                   temperature=0.1, model=devices.helper_model() or None)
                 m = re.search(r"\{.*\}", raw, re.S)
                 data = json.loads(m.group(0)) if m else {}
                 if isinstance(data.get("standalone"), str) and len(data["standalone"].strip()) >= 2:
