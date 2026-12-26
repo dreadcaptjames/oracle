@@ -1401,7 +1401,7 @@ const COMMANDS=[
 ['Create','write',uiIcon('edit'),'Creative writing: story, poem, script, speech… (brief, draft, critique, revise)','force','a short story about a lighthouse keeper who finds a letter'],
 ['Create','image',uiIcon('image'),'Paint a picture','force','a lighthouse at dusk, oil painting'],
 ['Create','sketch',uiIcon('image'),'Sketch artist: a face from a photo or a link → a prompt that paints that person, checked against test drafts','force',''],
-['Create','prompt',uiIcon('image'),'Photo → prompt: attach a photo, get a prompt that recreates the shot','force',''],
+['Create','prompt',uiIcon('image'),'Prompt writer: a few words → a finished prompt for pictures, video, songs, code or any question (attach a photo to recreate it)','force',''],
 ['Create','studio',uiIcon('settings'),'Image studio: model, size, steps, face fix, upscale (prompt optional)','force',''],
 ['Create','cut',uiIcon('video'),'Edit an attached video: keep the best parts, cut dead air, export for Shorts or Discord','force','a 60 second highlight for Shorts'],
 ['Create','clone',uiIcon('image'),'Clone the exact subject of a photo into a new scene (attach one, or the last picture)','force','having a coffee in a diner'],
@@ -1476,7 +1476,7 @@ function useCmd(c){
 const MODE_GROUPS=[
  ['Quick','How to answer this one message',[['instant','Instant','Fast, short answer'],['think','Think','Careful answer'],['allin','All in','Biggest model, slowest'],['search','Search the web','Answer from the web'],['noweb','No web','Answer from what it knows']]],
  ['Do & find','Let ORACLE go and get it',[['agent','Agent','Does a task in a browser for you'],['computer','Use my computer','Controls your apps (mouse, keyboard)'],['research','Deep research','Many searches, cited report'],['browse','Browse a site','Find something on a website'],['library','My library','Your files and past chats']]],
- ['Pictures','',[['image','Paint','A picture from words'],['studio','Image studio','Model, size, steps, upscale'],['edit','Edit a photo','Change part of a picture'],['clone','Clone subject','Same subject, new scene'],['sketch','Sketch artist','Photo or link → a face-exact prompt'],['prompt','Photo → prompt','Prompt that recreates a photo'],['thumbnail','Thumbnail','YouTube thumbnail with text'],['poster','Poster','Poster with text'],['cover','Cover art','Album / podcast cover']]],
+ ['Pictures','',[['image','Paint','A picture from words'],['studio','Image studio','Model, size, steps, upscale'],['edit','Edit a photo','Change part of a picture'],['clone','Clone subject','Same subject, new scene'],['sketch','Sketch artist','Photo or link → a face-exact prompt'],['prompt','Prompt writer','A few words → a finished prompt (or a photo → its prompt)'],['thumbnail','Thumbnail','YouTube thumbnail with text'],['poster','Poster','Poster with text'],['cover','Cover art','Album / podcast cover']]],
  ['Video & music','',[['video','Video','A clip from words'],['animate','Animate a photo','Bring a picture to life'],['cut','Edit a video','Cut to the best parts, export'],['slideshow','Slideshow','Painted shots in a row'],['videostudio','Video studio','Length, fps, size, seed'],['song','Song','With vocals and lyrics'],['music','Instrumental','Music without vocals'],['musicstudio','Music studio','Lyrics, style, mix, master']]],
  ['Write & build','',[['write','Creative writing','Story, poem, script, speech'],['code','Code','Write and test code'],['design','Web page / UI','HTML design or graphic'],['game','Game','HTML5 game or 3D project']]],
  ['Reasoning','For hard questions',[['oracle','ORACLE (all methods)','Every method, cross-checked']],
@@ -1537,6 +1537,9 @@ function newCard(question,list){const d=document.createElement('article');d.clas
  d._q=question;d._atts=list||[];d.innerHTML=`<div class="q"><span class="qt">${esc(question)}</span><button class="qedit" title="Edit and resubmit" aria-label="Edit this question and resubmit"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-edit"></use></svg></button></div>${attRow(list)}<div class="answer-text">thinking…</div><div class="stream"></div>`;
  return d}
 const EFF_NEXT={instant:['think',uiIcon('instant')+' think harder'],think:['deep',uiIcon('deep')+' go all in']};
+function useBtn(r){const m=r.meta||{};if(m.kind!=='prompt'||!m.prompt)return '';
+ const t={image:'🎨 Paint it',video:'🎬 Make the video',song:'🎵 Make the song',code:'▶ Build it',chat:'▶ Ask it'}[m.target||'image'];
+ return `<button class="link useprompt" title="Use this prompt now">${t}</button>`}
 function harder(r){const e=r.meta&&r.meta.effort,n=EFF_NEXT[e];
  if(!n||!/^(local-llm|code|design)/.test(r.solver||'')||(r.meta.kind==='plan'))return '';
  return `<button class="link harder" data-e="${n[0]}" title="Ask again with more reasoning power">${n[1]}</button>`}
@@ -1558,7 +1561,7 @@ function fill(d,r){
   (isPlan||isVPlan?'<div class="studio-slot"></div>':isAudio?'<div class="aud-slot"></div>':isVideo?'<div class="vid-slot"></div>':isImage?'<div class="img-slot"></div>':isDesign?'<div class="md-slot"></div><div class="dstatus"></div>':isMd?`<div class="md">${md(r.answer)}</div>`:`<div class="answer-text">${esc(r.answer)}</div>`)+
   `<div class="meta"><span class="badge">${esc(label)}</span>${isFinite(parseFloat(r.confidence))?`<span class="conf" title="confidence"><i style="width:${Math.round(r.confidence*100)}%"></i></span>
    <span>${Math.round(r.confidence*100)}%</span>`:''}<span class="sp"></span>
-   <button class="link ico copy" title="Copy" aria-label="Copy"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-copy"></use></svg></button><button class="link ico speak" title="Read this answer aloud" aria-label="Read this answer aloud"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-audio"></use></svg></button><button class="link ico again" title="Ask again" aria-label="Ask again"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg></button><button class="link ico reply" title="Reply: ask a follow-up about this answer" aria-label="Reply"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reply"></use></svg></button><button class="link ico rmturn" title="Remove this question and answer" aria-label="Remove this question and answer"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg></button>${knowBtn(r)}${harder(r)}${shareLinks(r)}
+   <button class="link ico copy" title="Copy" aria-label="Copy"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-copy"></use></svg></button><button class="link ico speak" title="Read this answer aloud" aria-label="Read this answer aloud"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-audio"></use></svg></button><button class="link ico again" title="Ask again" aria-label="Ask again"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reload"></use></svg></button><button class="link ico reply" title="Reply: ask a follow-up about this answer" aria-label="Reply"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-reply"></use></svg></button><button class="link ico rmturn" title="Remove this question and answer" aria-label="Remove this question and answer"><svg class="ui-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><use href="#ui-delete"></use></svg></button>${knowBtn(r)}${harder(r)}${useBtn(r)}${shareLinks(r)}
    ${steps?'<button class="link why" aria-expanded="false">reasoning ▾</button>':''}</div>
   <div class="trace"><div><ol>${steps}</ol></div></div>`;
  const w=d.querySelector('.why');if(w)w.onclick=()=>{const t=d.querySelector('.trace'),o=t.classList.toggle('open');
@@ -1578,6 +1581,8 @@ function fill(d,r){
  const gist=d.querySelector('.gist');if(gist)gist.onclick=()=>{const m=(r.raw||r.answer).match(/```(\w*)\n([\s\S]*?)```/);
   toGitHub({kind:'code',lang:m?m[1]:'',text:m?m[2]:(r.raw||r.answer),description:r.question.slice(0,200)},{name:r.question.slice(0,40)})};
  const hb=d.querySelector('.harder');if(hb)hb.onclick=()=>ask(r.question,{effort:hb.dataset.e});
+ const ub=d.querySelector('.useprompt');if(ub){const m=r.meta;ub.onclick=()=>(m.target||'image')==='image'?ask('/image '+m.prompt):m.target==='video'?ask('/video '+m.prompt):
+  m.target==='song'?(m.lyrics?streamCard('/api/audio/rerender',{question:m.title||m.prompt,from_lyrics:true,lyrics:m.lyrics,style:m.prompt,title:m.title||''},m.title||'the song'):ask('/song '+m.prompt)):ask(m.prompt)}
  d.querySelector('.reply').onclick=()=>{const i=conv.turns.indexOf(r);if(i<0)return toast('That answer is from another conversation');setReply(i,d)};
  const lib=(r.meta&&r.meta.library)||[];
  if(lib.length){const box=document.createElement('div');box.className='sources';

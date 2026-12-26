@@ -643,10 +643,21 @@ class Oracle:
             cmd, q = "clone", re.sub(r"^\s*boost\b", "", q, flags=re.I).strip()
         if cmd == "sketch":
             return self._sketch(q, images, on_status)
+        if cmd == "prompt" and not images:  # the prompt writer: a few words in, a finished prompt out
+            from . import adult, promptcraft
+            if not (q or "").strip():
+                return Answer("Tell me what the prompt is for, e.g. /prompt super car, neon lights, wet pavement, or "
+                              "/prompt code: a budget tracker in python. Attach a photo to get a prompt that recreates "
+                              "it.", "command", 0.0, [], meta={"kind": "unknown"})
+            try:
+                r = promptcraft.write(q, self.llm, on_status=on_status)
+            except (adult.Refused, ValueError) as e:
+                return Answer(str(e), "command", 0.0, [], meta={"kind": "unknown"})
+            return Answer(promptcraft.as_markdown(r), "prompt", 0.8, [], format="markdown",
+                          meta={"kind": "prompt", "target": r["target"], "prompt": r["prompt"],
+                                "negative": r["negative"], "shape": r["shape"], "lyrics": r["lyrics"],
+                                "title": r["title"], "alternates": r["alternates"]})
         if cmd == "prompt":
-            if not images:
-                return Answer("Attach a photo (📎), then use /prompt to get a prompt that recreates it.", "command", 0.0, [],
-                              meta={"kind": "unknown"})
             from . import reprompt
             try:
                 r = reprompt.from_photo(images[0], self.llm, q, on_status)
