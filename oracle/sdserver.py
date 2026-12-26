@@ -23,7 +23,7 @@ MIN_VRAM_MB = 16000         # smaller cards need the memory for the language mod
 
 # Options that change per picture: sent in each request, not used to start the server.
 PER_PICTURE = {"-p", "--prompt", "-n", "--negative-prompt", "-W", "--width", "-H", "--height", "--steps",
-               "--cfg-scale", "-s", "--seed", "-o", "--output", "--sampling-method", "--clip-skip"}
+               "--cfg-scale", "-s", "--seed", "-o", "--output", "--sampling-method", "--clip-skip", "--cache-mode"}
 
 _lock = threading.RLock()
 _state = {"proc": None, "key": None, "port": None, "last": 0.0, "timer": None, "broken": set()}
@@ -70,6 +70,8 @@ def request_body(pic: dict) -> dict:
         body["sampler_name"] = g("--sampling-method")
     if g("--clip-skip"):
         body["clip_skip"] = int(g("--clip-skip"))
+    if g("--cache-mode"):  # native options ride in the prompt (the server's documented sd_cpp_extra_args)
+        body["prompt"] += "<sd_cpp_extra_args>" + json.dumps({"cache_mode": g("--cache-mode")}) + "</sd_cpp_extra_args>"
     return body
 
 

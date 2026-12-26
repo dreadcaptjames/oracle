@@ -1100,6 +1100,13 @@ def make_handler(oracle, remote=False, lock=None):
                 return self._send(400, b'{"error":"bad request"}', "application/json")
             try:
                 if self.path == "/api/video/models/default":
+                    if "step_cache" in body:
+                        from . import imagegen as _ig
+                        sc = body.get("step_cache") or {}
+                        for k in ("video", "pictures"):
+                            if k in sc:
+                                _ig.set_step_cache(k, bool(sc[k]))
+                        return self._send(200, json.dumps(_ig.step_cache_settings()).encode(), "application/json")
                     if "hf_token" in body:
                         from . import imagegen as _ig
                         _ig.set_hf_token(str(body.get("hf_token") or ""))

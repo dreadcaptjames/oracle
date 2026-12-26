@@ -270,3 +270,46 @@ def test_speed_test_advises_fastwan():
     tips = benchmark.advice({"gpu": {"vendor": "nvidia", "vram_mb": 8192}, "ram_gb": 32,
                              "video": [{"model_id": "wan22-5b-fast", "seconds": 40}, {"model_id": "wan22-5b", "seconds": 300}]})
     assert any("7.5× quicker" in t for t in tips)
+
+
+def _with_cache(engine):
+    sd = engine["root"] / "image" / "runtime" / "bin" / "sd"
+    sd.write_text(sd.read_text().replace('"  --offload-to-cpu', '"  --cache-mode\\n  --sigmas\\n  --offload-to-cpu'))
+    imagegen._HELP_CACHE.clear()
+
+
+@needs_posix
+def test_video_uses_step_caching_by_default_but_not_on_three_step_models(engine, monkeypatch):
+    _with_cache(engine)
+    _fake_outputs(monkeypatch)
+    for mid in ("wan22-5b", "wan22-5b-fast"):
+        touch_files(engine["models"], videogen.model(mid)["files"])
+    v = videogen.generate("waves", model_id="wan22-5b")
+    a = engine["args"](); o = {a[i]: a[i + 1] for i in range(len(a) - 1)}
+    assert o["--cache-mode"] == "easycache" and v["settings"]["step_cache"] is True
+    v = videogen.generate("waves", model_id="wan22-5b-fast")
+    assert "--cache-mode" not in engine["args"]() and v["settings"]["step_cache"] is False
+    imagegen.set_step_cache("video", False)
+    videogen.generate("waves", model_id="wan22-5b")
+    assert "--cache-mode" not in engine["args"]()
+    assert videogen.listing()["step_cache"] == {"video": False, "pictures": False}
+
+
+def test_step_cache_picks_the_method_for_the_model_kind(engine):
+    help_ = "  --cache-mode\n  --steps\n"
+    assert imagegen.cache_args(help_, 30, "pictures", "sdxl") == []  # pictures: off until switched on
+    imagegen.set_step_cache("pictures", True)
+    assert imagegen.cache_args(help_, 30, "pictures", "sdxl") == ["--cache-mode", "ucache"]
+    assert imagegen.cache_args(help_, 30, "pictures", "flux") == ["--cache-mode", "easycache"]
+    assert imagegen.cache_args(help_, 8, "pictures", "sdxl") == []  # Lightning: too few steps to skip any
+    assert imagegen.cache_args("  --steps\n", 30, "pictures", "sdxl") == []  # older engine
+    with pytest.raises(imagegen.ImageError):
+        imagegen.set_step_cache("music", True)
+
+
+def test_kept_loaded_server_gets_step_caching_through_the_prompt():
+    from oracle import sdserver
+    start, pic = sdserver.split(["sd", "-m", "x.safetensors", "-p", "a cat", "--steps", "30", "--cache-mode", "ucache"])
+    assert "--cache-mode" not in start and "ucache" not in start
+    body = sdserver.request_body(pic)
+    assert body["prompt"] == 'a cat<sd_cpp_extra_args>{"cache_mode": "ucache"}</sd_cpp_extra_args>'

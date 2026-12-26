@@ -2283,6 +2283,11 @@ function renderVModels(){const box=$('#vidmodels');if(!box)return;if(!VMODELS){b
   <span class="nm">${esc(m.name)}${m.installed?'':' <i class="hint">(downloads on first use)</i>'}<span class="mnote">${esc(m.note)}${vram&&vram<m.vram?' ⚠ more video memory than this card has':''}</span></span></label>`).join('');
  box.innerHTML+=`<label class="mrow" style="display:block">Hugging Face token <span class="hint">(${VMODELS.hf_token?'saved':'only for models behind a licence, e.g. LTX-2.5'})</span>
   <input id="hftok" type="password" placeholder="${VMODELS.hf_token?'••••••• (paste a new one to replace)':'hf_…'}" style="width:100%"></label>`;
+ const sc=VMODELS.step_cache||{video:true,pictures:false};
+ box.innerHTML+=`<div class="mrow" style="display:block">Step caching <span class="hint">(skips steps that would barely change the result; not used by 3–8 step models)</span><br>
+  <label><input type="checkbox" id="scvid"${sc.video?' checked':''}> faster videos</label> <span class="hint">usually much quicker, tiny loss of detail</span><br>
+  <label><input type="checkbox" id="scpic"${sc.pictures?' checked':''}> faster pictures</label> <span class="hint">off by default: faces and fine detail can soften</span></div>`;
+ ['scvid','scpic'].forEach(id=>$('#'+id).onchange=e=>jpost('/api/video/models/default',{step_cache:{[id==='scvid'?'video':'pictures']:e.target.checked}}).then(loadVModels));
  box.querySelectorAll('input[name=defvmodel]').forEach(i=>i.onchange=()=>jpost('/api/video/models/default',{id:i.value}).then(loadVModels));
  $('#hftok').onchange=e=>jpost('/api/video/models/default',{hf_token:e.target.value}).then(loadVModels)}
 $('#openSettings').addEventListener('click',loadVModels);

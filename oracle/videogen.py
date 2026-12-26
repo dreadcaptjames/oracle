@@ -181,7 +181,7 @@ def listing() -> dict:
                     "fps": m["fps"], "steps": m["steps"], "cfg": m["cfg"], "flow_shift": m["flow_shift"],
                     "sizes": m["sizes"]})
     return {"models": out, "default": default_id(), "exports": EXPORTS, "gpu": imagegen.gpu(),
-            "hf_token": bool(imagegen.hf_token())}
+            "hf_token": bool(imagegen.hf_token()), "step_cache": imagegen.step_cache_settings()}
 
 
 def frames_for(seconds: float, fps: int, step: int = 4) -> int:
@@ -423,6 +423,7 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
     for flag in savers:
         if has(flag):
             cmd.append(flag)
+    cmd += imagegen.cache_args(helptext, steps, "video")  # skips near-identical steps: the biggest saving on 30-step clips
     if init_image:
         cmd += ["-i", str(init_image)]
     setup._say(progress, "filming: loading the video model (this takes a minute)")
@@ -486,7 +487,7 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
               str(tmp)])
         tmp.replace(out)
     info = probe(out)
-    settings = {"model_id": m["id"], "model": m["name"], "prompt": prompt, "negative": negative, "width": w, "height": h,
+    settings = {"step_cache": "--cache-mode" in cmd, "model_id": m["id"], "model": m["name"], "prompt": prompt, "negative": negative, "width": w, "height": h,
                 "seconds": round(frames / m["fps"], 1), "fps": fps, "steps": steps, "cfg": cfg, "flow_shift": flow_shift,
                 "seed": seed, "shape": shape}
     return {"path": str(out), "poster": str(thumbnail(out)), "seed": seed, "seconds": round(time.time() - t0, 1),

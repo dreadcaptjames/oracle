@@ -338,6 +338,39 @@ def ensure_vae(progress=None) -> Path:
     return vae
 
 
+CACHE_MIN_STEPS = 10  # distilled 3-8 step models have no near-duplicate steps to skip
+
+
+def _speed_path() -> Path:
+    return root() / "speed-settings.json"
+
+
+def step_cache_settings() -> dict:
+    """Step caching (reuse a step's result when the next would barely change it): on for video, off for pictures."""
+    try:
+        d = json.loads(_speed_path().read_text())
+    except Exception:
+        d = {}
+    return {"video": d.get("video", True) is not False, "pictures": d.get("pictures", False) is True}
+
+
+def set_step_cache(kind: str, on: bool) -> dict:
+    if kind not in ("video", "pictures"):
+        raise ImageError(f"no step-cache setting called {kind!r}")
+    d = step_cache_settings()
+    d[kind] = bool(on)
+    _speed_path().write_text(json.dumps(d))
+    return d
+
+
+def cache_args(helptext: str, steps: int, kind: str, arch: str = "dit") -> list:
+    """--cache-mode for this run, or [] (switched off, too few steps, or an engine without step caching).
+    SDXL and SD 1.5 are UNET models (UCache); FLUX, Qwen and the video models are DiT (EasyCache)."""
+    if int(steps or 0) < CACHE_MIN_STEPS or not step_cache_settings().get(kind) or not _flag(helptext, "--cache-mode"):
+        return []
+    return ["--cache-mode", "ucache" if arch in ("sdxl", "sd15", "sd1", "sd2") else "easycache"]
+
+
 def _flag(helptext: str, flag: str) -> bool:
     return re.search(re.escape(flag) + r"[\s,=\[<{]", helptext) is not None
 
@@ -421,6 +454,7 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
             cmd += ["--vae-tiling"]  # keeps the final decode within 8 GB cards
         if _flag(helptext, "--diffusion-fa"):
             cmd += ["--diffusion-fa"]  # flash attention: faster and leaner on every card
+    cmd += cache_args(helptext, steps, "pictures", m["arch"])
     if init_image:  # restyle an existing picture: strength 0 keeps it, 1 ignores it
         if not _flag(helptext, "--strength"):
             raise ImageError("this build of the image engine can't restyle pictures")
@@ -432,7 +466,8 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
             cmd += ["--mask", str(mask)]
     settings = {"model_id": m["id"], "model": m["name"], "preset": m["preset"], "steps": steps, "cfg": cfg,
                 "sampler": sampler, "clip_skip": clip_skip, "width": width, "height": height, "seed": seed,
-                "loras": lora_used, "prompt": prompt, "negative": negative}
+                "loras": lora_used, "prompt": prompt, "negative": negative,
+                "step_cache": "--cache-mode" in cmd}
     t0 = time.time()
     timeout = 2700 if m["arch"] in ("qwen", "flux") else 900
     from . import sdserver
