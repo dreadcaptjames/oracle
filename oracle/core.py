@@ -516,8 +516,29 @@ class Oracle:
             a = DeepResearch(self.llm, model, eff, on_token, on_status, hist).run(q, know)
         else:
             from .writing import LyricsSolver, WritingSolver
+            from . import adult
             cls = LyricsSolver if kind == "lyrics" else WritingSolver
-            a = cls(self.llm, model, hist, eff, on_token, on_status).solve(q2)
+            explicit, fallback = adult.explicit_story(q), None
+            if explicit:
+                try:
+                    adult.check_story(q)
+                except adult.Refused as e:
+                    return Answer(str(e), solver="writing", confidence=0.0, reasoning=["Under-18 check."])
+                from . import vaults
+                real = vaults.real_people(q)
+                if real:
+                    return Answer(f"ORACLE won't write sexual content about {', '.join(real)}: they're a real person "
+                                  "(from your collections). Use fictional characters instead.", solver="writing",
+                                  confidence=0.0, reasoning=["Real-person check."])
+                writer = adult.writer_model()
+                if writer:
+                    if on_status:
+                        on_status(f"writing with the uncensored model ({writer.split('/')[-1]})")
+                    model = writer
+                elif self.auto_setup:
+                    fallback = lambda: adult.ensure_writer(on_status)
+            a = cls(self.llm, model, hist, eff, on_token, on_status, adult=adult.enabled(),
+                    fallback=fallback).solve(q2)
         if a is not None and col_note:
             a.reasoning.insert(0, col_note)
             a.meta["library"] = col_srcs + list(a.meta.get("library") or [])

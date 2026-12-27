@@ -598,6 +598,14 @@ _NUDE_SEX = re.compile(r"\b(nsfw|nude|nudes|nudity|naked|topless|bottomless|undr
 NO_NUDE = "nude, naked, nipples, genitals, sex"
 
 
+def real_people(question: str) -> list:
+    """Names of the real people (collections with a learned likeness) that the request names."""
+    try:
+        return [m["name"] for d, m, g in matching(question) if g.get("likeness")]
+    except Exception:
+        return []
+
+
 def for_picture(question: str, model: dict) -> dict:
     """What a picture request gets from the collections it names:
     {'notes': text for the prompt writer, 'loras': [...], 'faces': [paths], 'said': [status lines], 'trigger': str}."""

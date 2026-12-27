@@ -640,7 +640,7 @@ def make_handler(oracle, remote=False, lock=None):
                 except ValueError as e:
                     return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
                 return self._send(200, json.dumps({"subjects": subjects.listing()}).encode(), "application/json")
-            if self.path in ("/api/benchmark", "/api/warm", "/api/helper"):
+            if self.path in ("/api/benchmark", "/api/warm", "/api/helper", "/api/adult/writer"):
                 return self._speed_api()
             if self.path == "/api/devices":
                 from . import devices
@@ -1597,7 +1597,12 @@ def make_handler(oracle, remote=False, lock=None):
                 if lock.locked():
                     return self._event("error", "ORACLE is busy; try again when it has finished")
                 with lock:
-                    if self.path == "/api/helper":  # download the helper model
+                    if self.path == "/api/adult/writer":  # download the uncensored writing model
+                        from . import adult
+                        adult.ensure_writer(lambda m: self._event("status", m))
+                        devices._tags_cache["t"] = 0.0
+                        self._event("done", devices.info())
+                    elif self.path == "/api/helper":  # download the helper model
                         setup.pull_model(devices.HELPER_MODEL, lambda m: self._event("status", m))
                         devices._tags_cache["t"] = 0.0
                         self._event("done", devices.info())

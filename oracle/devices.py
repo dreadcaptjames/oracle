@@ -191,7 +191,16 @@ def info() -> dict:
                             "name": __import__("oracle.adult", fromlist=["x"]).MODEL_NAME},
             "adult_model_id": __import__("oracle.adult", fromlist=["x"]).model_id(),
             "adult_pinned": _adult_pinned(),
-            "adult_choices": __import__("oracle.adult", fromlist=["x"]).choices()}
+            "adult_choices": __import__("oracle.adult", fromlist=["x"]).choices(),
+            "adult_writer": _adult_writer()}
+
+
+def _adult_writer() -> dict:
+    try:
+        from . import adult
+        return adult.writer_status() if adult.enabled() else {}
+    except Exception:
+        return {}
 
 
 def _adult_pinned() -> str:

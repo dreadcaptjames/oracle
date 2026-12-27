@@ -136,14 +136,20 @@ opening and the ending, form rules, and whether every user requirement is met. R
 
 
 class WritingSolver:
-    def __init__(self, llm, model=None, history=None, effort="think", on_token=None, on_status=None):
+    def __init__(self, llm, model=None, history=None, effort="think", on_token=None, on_status=None,
+                 adult=False, fallback=None):
         from . import effort as eff
         self.llm, self.model = llm, model or getattr(llm, "model", None)
         self.history = list(history or [])
         self.level = eff.level(effort)
         self.on_token, self.say = on_token, (on_status or (lambda m: None))
+        self.adult = adult  # the Adult content switch is on: explicit writing is allowed
+        self.fallback = fallback  # () -> the uncensored model's name, for retrying a refused piece
 
     def _call(self, prompt, system, temperature=0.7, stream=False, context=True):
+        if self.adult:
+            from .adult import WRITING_NOTE
+            system = system + "\n\n" + WRITING_NOTE
         msgs = (self.history if context else []) + [{"role": "user", "content": prompt}]
         if hasattr(self.llm, "chat"):
             return self.llm.chat(msgs, system=system, temperature=temperature,
@@ -152,6 +158,33 @@ class WritingSolver:
                                  temperature=temperature, on_token=self.on_token if stream else None)
 
     def solve(self, q: str) -> Answer:
+        a = self._solve(q)
+        if not self.adult:
+            return a
+        from . import adult
+        if adult.story_refused(a.answer) and self.fallback:
+            first = self.model
+            self.say("the model declined; writing it again with the uncensored writing model")
+            try:
+                m = self.fallback()
+            except Exception as e:
+                m = None
+                a.reasoning.append(f"Couldn't get the uncensored writing model: {str(e)[:200]}")
+            if m and m != first:
+                self.model = m
+                a = self._solve(q)
+                a.reasoning.insert(0, f"{first} declined, so this was written by {m}.")
+        bad = adult.story_problem(a.answer)
+        if bad:
+            return Answer(f"ORACLE won't show this piece: a passage mixed sexual content with someone who may be under "
+                          f"18 (it read \"{bad}\"). Ask again with clearly adult characters.", f"writing:{self.model}",
+                          0.0, ["The draft was withheld by the under-18 check."])
+        if adult.story_refused(a.answer):
+            a.reasoning.append("The writing model declined. Download the uncensored writing model in Settings → "
+                               "Adult content, then ask again.")
+        return a
+
+    def _solve(self, q: str) -> Answer:
         self.say("writing: setting the brief")
         brief = _json(self._call(f"Request: {q}", BRIEF_SYSTEM, 0.3), {})
         form = str(brief.get("form") or "piece")
@@ -337,7 +370,7 @@ def sung_seconds(lyrics: str, bpm: float = 100) -> float:
 
 
 class LyricsSolver(WritingSolver):
-    def solve(self, q: str) -> Answer:
+    def _solve(self, q: str) -> Answer:
         self.say("songwriting: shaping the idea")
         b = _json(self._call(f"Request: {q}", SONG_BRIEF, 0.5), {})
         trace = ["Song brief: " + "; ".join(f"{k}: {v}" for k, v in b.items() if k != "assumptions" and v)]
