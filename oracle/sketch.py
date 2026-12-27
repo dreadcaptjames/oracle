@@ -281,7 +281,7 @@ def tighten(prompt: str, words: int) -> str:
     return ", ".join(out)
 
 
-LONG_PROMPT = ("flux-dev", "qwen-image", "flux-schnell")
+LONG_PROMPT = ("flux-dev", "qwen-image", "z-image-turbo", "flux-schnell")
 
 
 def pick_model(listing: dict) -> dict:
@@ -299,7 +299,7 @@ def pick_model(listing: dict) -> dict:
 
 
 def long_prompt(m: dict) -> bool:
-    return (m.get("arch") in ("flux", "qwen")) or str(m.get("id") or "") in LONG_PROMPT
+    return (m.get("arch") in ("flux", "qwen", "zimage")) or str(m.get("id") or "") in LONG_PROMPT
 
 
 def short_model(listing: dict) -> dict:

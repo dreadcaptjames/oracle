@@ -147,7 +147,7 @@ def _image_model():
         m = imagemodels.get(None)
         preset = imagemodels.PRESETS.get(m.get("preset"), {})
         arch = m.get("arch", "sdxl")
-        style = "tags" if preset.get("style") == "tags" else "natural" if arch in ("flux", "qwen") else "prose"
+        style = "tags" if preset.get("style") == "tags" else "natural" if arch in ("flux", "qwen", "zimage") else "prose"
         return style, m.get("name", "")
     except Exception:
         return "prose", ""

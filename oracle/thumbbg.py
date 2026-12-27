@@ -19,7 +19,7 @@ from . import imagegen
 STYLE = ("epic cinematic video game key art, dramatic volumetric lighting, god rays, smoke, embers and sparks in the "
          "air, deep atmospheric perspective, rich saturated colour, extreme detail, sharp focus, 4k, AAA game poster")
 CENTER_CLEAR = "the centre of the frame open, no person in the middle, the action at the sides and far background"
-BEST = ("flux-dev", "qwen-image", "flux-schnell")
+BEST = ("flux-dev", "qwen-image", "z-image-turbo", "flux-schnell")
 
 
 def best_model() -> str | None:

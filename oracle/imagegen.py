@@ -401,6 +401,10 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
         from . import qwenimage
         qwenimage.ensure(progress)
         model = vae = None
+    elif m["arch"] == "zimage":
+        from . import zimage
+        zimage.ensure(progress)
+        model = vae = None
     elif m["arch"] == "flux":
         from . import flux
         flux.ensure(m["id"], progress, diffusion=None if m.get("builtin") else imagemodels.models_dir() / m["file"])
@@ -431,6 +435,10 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
         from . import qwenimage
         lora_used, clip_skip = [], 0
         cmd = qwenimage.command(binary, helptext, prompt, negative, width, height, steps, cfg, seed, out, sampler)
+    elif m["arch"] == "zimage":  # Qwen3 reads the prompt; LoRAs and CLIP skip don't apply
+        from . import zimage
+        lora_used, clip_skip = [], 0
+        cmd = zimage.command(binary, helptext, prompt, negative, width, height, steps, cfg, seed, out, sampler)
     elif m["arch"] == "flux":  # FLUX has no negative prompt; guidance replaces CFG
         from . import flux
         lora_used, clip_skip = [], 0
@@ -441,9 +449,9 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
     else:
         cmd = [str(binary), "-m", str(model), "-p", full_prompt, "-n", negative, "-W", str(width), "-H", str(height),
                "--steps", str(steps), "--cfg-scale", f"{cfg:g}", "-s", str(seed), "-o", str(out)]
-    if vae and m["arch"] not in ("qwen", "flux") and _flag(helptext, "--vae"):
+    if vae and m["arch"] not in ("qwen", "flux", "zimage") and _flag(helptext, "--vae"):
         cmd += ["--vae", str(vae)]
-    if m["arch"] not in ("qwen", "flux"):
+    if m["arch"] not in ("qwen", "flux", "zimage"):
         if _flag(helptext, "--sampling-method"):
             cmd += ["--sampling-method", sampler]
         if clip_skip and _flag(helptext, "--clip-skip"):
@@ -469,7 +477,7 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
                 "loras": lora_used, "prompt": prompt, "negative": negative,
                 "step_cache": "--cache-mode" in cmd}
     t0 = time.time()
-    timeout = 2700 if m["arch"] in ("qwen", "flux") else 900
+    timeout = 2700 if m["arch"] in ("qwen", "flux", "zimage") else 900
     from . import sdserver
     if not init_image and not lora_used and sdserver.usable(binary, gpu().get("vram_mb") or 0):
         try:

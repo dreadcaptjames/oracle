@@ -45,10 +45,13 @@ PRESETS = {
 from .qwenimage import PRESET as _QWEN_PRESET, ID as QWEN  # noqa: E402
 
 PRESETS["qwen"] = _QWEN_PRESET
+from .zimage import PRESET as _Z_PRESET, ID as ZIMAGE  # noqa: E402
+
+PRESETS["zimage"] = _Z_PRESET
 from .flux import PRESETS as _FLUX_PRESETS  # noqa: E402
 
 PRESETS.update(_FLUX_PRESETS)
-OPTIONAL = ("qwen-image", "flux-schnell", "flux-dev")
+OPTIONAL = ("qwen-image", "z-image-turbo", "flux-schnell", "flux-dev")
 SAMPLERS = ["euler", "euler_a", "heun", "dpm2", "dpm++2s_a", "dpm++2m", "dpm++2mv2", "ipndm", "ipndm_v", "lcm", "ddim_trailing", "tcd"]
 
 
@@ -191,8 +194,8 @@ def listing() -> dict:
     builtin = {"id": BUILTIN, "name": MODEL["name"], "arch": "sdxl", "preset": "lightning", "builtin": True,
                "installed": (models_dir() / MODEL["file"]).exists()}
     from . import qwenimage
-    from . import flux
-    models = [builtin, qwenimage.entry()] + [flux.entry(v) for v in flux.VARIANTS] + [dict(v, installed=(models_dir() / v["file"]).exists()) for v in reg["models"].values()]
+    from . import flux, zimage
+    models = [builtin, zimage.entry(), qwenimage.entry()] + [flux.entry(v) for v in flux.VARIANTS] + [dict(v, installed=(models_dir() / v["file"]).exists()) for v in reg["models"].values()]
     loras = [dict(v, installed=(loras_dir() / v["file"]).exists()) for v in reg["loras"].values()]
     default = reg.get("default", BUILTIN)
     if default not in (BUILTIN,) + OPTIONAL and default not in reg["models"]:
@@ -206,6 +209,9 @@ def get(model_id: str | None) -> dict:
     if model_id == QWEN:
         from . import qwenimage
         return qwenimage.entry()
+    if model_id == ZIMAGE:
+        from . import zimage
+        return zimage.entry()
     if model_id in ("flux-schnell", "flux-dev"):
         from . import flux
         return flux.entry(model_id)
