@@ -285,3 +285,111 @@ def test_refusal_and_error_explanations():
     assert "CheckpointLoaderSimple" in msg and "not in list" in msg
     assert comfy._explain_error("torch.OutOfMemoryError", "CUDA out of memory") == comfy.OUT_OF_MEMORY
     assert "don't fit" in comfy._explain_error("RuntimeError", "size mismatch for x")
+
+
+# ------------------------------------------------------------------ every kind of computer
+
+def nv(name, driver="581.15", gb=12):
+    return {"vendor": "nvidia", "name": name, "vram_gb": gb, "driver": driver, "gfx": ""}
+
+
+@pytest.mark.parametrize("hw,plat,mach,kind,ok", [
+    (nv("NVIDIA GeForce RTX 4070"), "win32", "amd64", "nvidia", True),
+    (nv("NVIDIA GeForce RTX 3060", "572.16"), "win32", "amd64", "nvidia-cu128", True),
+    (nv("NVIDIA GeForce RTX 3060", "546.33"), "linux", "x86_64", "nvidia-legacy", True),
+    (nv("NVIDIA GeForce RTX 5090", "546.33"), "win32", "amd64", "cpu", False),
+    (nv("NVIDIA GeForce RTX 5080", "576.02"), "win32", "amd64", "nvidia-cu128", True),
+    (nv("NVIDIA GeForce GTX 1080 Ti"), "win32", "amd64", "nvidia-legacy", True),
+    (nv("NVIDIA GeForce GTX 970"), "linux", "x86_64", "nvidia-legacy", True),
+    (nv("NVIDIA GeForce GTX 750 Ti"), "win32", "amd64", "nvidia-legacy", True),
+    (nv("Tesla V100-PCIE-16GB"), "linux", "x86_64", "nvidia-legacy", True),
+    (nv("NVIDIA GeForce GTX 780"), "win32", "amd64", "cpu", False),
+    (nv("NVIDIA GeForce GT 730"), "win32", "amd64", "cpu", False),
+    (nv("NVIDIA GeForce RTX 2060", "472.12"), "win32", "amd64", "cpu", False),
+    (nv("NVIDIA GeForce RTX 2060", ""), "win32", "amd64", "cpu", False),
+    ({"vendor": "amd", "name": "AMD Radeon RX 7900 XTX", "gfx": ""}, "win32", "amd64", "amd", True),
+    ({"vendor": "amd", "name": "AMD Radeon RX 9070 XT", "gfx": ""}, "win32", "amd64", "amd", True),
+    ({"vendor": "amd", "name": "AMD Radeon RX 5700 XT", "gfx": ""}, "win32", "amd64", "amd", True),
+    ({"vendor": "amd", "name": "AMD Radeon RX 6600", "gfx": ""}, "win32", "amd64", "amd", True),
+    ({"vendor": "amd", "name": "Radeon RX Vega", "gfx": ""}, "win32", "amd64", "cpu", False),
+    ({"vendor": "amd", "name": "Radeon RX 580 Series", "gfx": ""}, "win32", "amd64", "cpu", False),
+    ({"vendor": "amd", "name": "AMD Radeon RX 6700 XT", "gfx": "gfx1031"}, "linux", "x86_64", "amd", True),
+    ({"vendor": "amd", "name": "AMD Radeon RX 6800", "gfx": "gfx1030"}, "linux", "x86_64", "amd", True),
+    ({"vendor": "amd", "name": "Radeon RX 580", "gfx": "gfx803"}, "linux", "x86_64", "cpu", False),
+    ({"vendor": "amd", "name": "Radeon RX 5700", "gfx": "gfx1010"}, "linux", "x86_64", "cpu", False),
+    ({"vendor": "amd", "name": "Radeon VII", "gfx": "gfx906"}, "linux", "x86_64", "cpu", False),
+    ({"vendor": "intel", "name": "Intel(R) Arc(TM) A770 Graphics"}, "win32", "amd64", "intel", True),
+    ({"vendor": "intel", "name": "Intel Arc"}, "linux", "x86_64", "intel", True),
+    ({"vendor": "apple", "name": "Apple Silicon"}, "darwin", "arm64", "apple", True),
+    ({"vendor": None, "name": "Intel Mac"}, "darwin", "x86_64", "cpu", False),
+    ({"vendor": None, "name": ""}, "win32", "arm64", "cpu", True),
+    ({"vendor": None, "name": ""}, "linux", "x86_64", "cpu", True),
+])
+def test_plan_covers_every_kind_of_computer(hw, plat, mach, kind, ok):
+    p = comfy.plan(hw, plat, mach)
+    assert (p["vendor"], p["ok"]) == (kind, ok)
+    assert p["ok"] or p["why"]  # a refusal always says why
+    assert p["gpu"] == (kind != "cpu")
+
+
+def test_plan_sets_amd_override_only_where_needed():
+    assert comfy.plan({"vendor": "amd", "name": "RX 6600", "gfx": "gfx1032"}, "linux", "x86_64")["env"] == \
+        {"HSA_OVERRIDE_GFX_VERSION": "10.3.0"}
+    assert comfy.plan({"vendor": "amd", "name": "RX 7900", "gfx": "gfx1100"}, "linux", "x86_64")["env"] == {}
+    assert comfy.plan({"vendor": "amd", "name": "RX 7900", "gfx": ""}, "win32", "amd64")["env"] == {}
+
+
+def test_torch_for_each_kind():
+    assert comfy.torch_args("nvidia-cu128", "win32")[-1].endswith("/cu128")
+    assert comfy.torch_args("nvidia-legacy", "linux")[-1].endswith("/cu126")
+    assert comfy.torch_args("cpu", "win32")[-1].endswith("/cpu")
+
+
+def test_rocm_target_from_kernel(tmp_path):
+    (tmp_path / "0").mkdir()
+    (tmp_path / "0" / "properties").write_text("cpu_cores_count 8\ngfx_target_version 0\n")
+    (tmp_path / "1").mkdir()
+    (tmp_path / "1" / "properties").write_text("simd_count 64\ngfx_target_version 100301\n")
+    assert comfy._rocm_target(str(tmp_path)) == "gfx1031"
+    (tmp_path / "1" / "properties").write_text("gfx_target_version 110001\n")
+    assert comfy._rocm_target(str(tmp_path)) == "gfx1101"
+
+
+def test_windows_registry_cards():
+    out = ("AMD Radeon RX 7800 XT|17163091968|\nMicrosoft Basic Display Adapter||\n"
+           "Intel(R) UHD Graphics 770||134217728\n")
+    cards = imagegen.parse_windows_gpus(out)
+    assert cards == [{"name": "AMD Radeon RX 7800 XT", "vram_mb": 16368}, {"name": "Intel(R) UHD Graphics 770", "vram_mb": 128}]
+
+
+def test_windows_amd_and_arc_get_the_vulkan_engine(monkeypatch):
+    assets = [{"name": n} for n in ("sd-master-abc-bin-win-avx2-x64.zip", "sd-master-abc-bin-win-vulkan-x64.zip",
+                                     "sd-master-abc-bin-win-cuda12-x64.zip", "cudart-sd-bin-win-cu12-x64.zip")]
+    monkeypatch.setattr(imagegen.sys, "platform", "win32")
+    pick = lambda v: [a["name"] for a in imagegen._pick_asset(assets, {"vendor": v})]
+    assert pick("amd") == ["sd-master-abc-bin-win-vulkan-x64.zip"]
+    assert pick("intel") == ["sd-master-abc-bin-win-vulkan-x64.zip"]
+    assert pick(None) == ["sd-master-abc-bin-win-avx2-x64.zip"]
+    monkeypatch.setattr(imagegen, "_WIN_GPUS", [{"name": "Intel(R) UHD Graphics", "vram_mb": 128},
+                                                {"name": "Intel(R) Arc(TM) B580 Graphics", "vram_mb": 12000}])
+    assert imagegen.vulkan_card()["vendor"] == "intel"
+    monkeypatch.setattr(imagegen, "_WIN_GPUS", [{"name": "AMD Radeon(TM) Graphics", "vram_mb": 512}])
+    assert imagegen.vulkan_card() is None  # built-in graphics: the processor build stays
+
+
+def test_engine_uses_processor_when_card_check_failed(home, monkeypatch):
+    root = comfy.own_root()
+    root.mkdir(parents=True)
+    (root / "installed.json").write_text(json.dumps({"comfy": "x", "vendor": "nvidia", "device": "cpu", "why": "no card"}))
+    assert comfy._installed_info(root)["device"] == "cpu"
+    monkeypatch.setattr(comfy, "_HW", {"vendor": None, "name": "", "vram_gb": 0, "driver": "", "gfx": ""})
+    st = comfy.status()
+    assert st["possible"] and not st["gpu"] and st["setup_gb"] == 6
+
+
+def test_install_refuses_with_reason(home, monkeypatch):
+    monkeypatch.setattr(comfy, "_HW", {"vendor": None, "name": "Intel Mac", "vram_gb": 0, "driver": "", "gfx": ""})
+    monkeypatch.setattr(comfy.sys, "platform", "darwin")
+    monkeypatch.setattr(comfy, "_machine", lambda: "x86_64")
+    with pytest.raises(comfy.ComfyError, match="Intel Mac"):
+        comfy.install()

@@ -496,31 +496,193 @@ def enabled() -> bool:
 
 def status() -> dict:
     e = engine()
+    p = plan()
+    note = _installed_info(e["root"]).get("why", "") if e else ""
     return {"installed": bool(e), "shared": bool(e and e["shared"]), "enabled": enabled(),
             "running": _proc is not None and _proc.poll() is None and bool(_url), "device": _device,
-            "version": COMFY_VERSION, "setup_gb": 6 if vendor() == "cpu" else 16, "vendor": vendor(),
+            "version": COMFY_VERSION, "setup_gb": p["gb"], "vendor": p["vendor"], "card": p["card"],
+            "gpu": p["gpu"], "possible": p["ok"], "why": p["why"], "note": note,
             "root": str(e["root"]) if e else str(own_root())}
+
+
+def _installed_info(root: Path) -> dict:
+    try:
+        return json.loads((Path(root) / "installed.json").read_text())
+    except Exception:
+        return {}
 
 
 # ---------------------------------------------------------------- installing
 
-def vendor() -> str:
-    from .imagegen import gpu
-    g = gpu()
-    v = g.get("vendor")
+# Graphics cards, oldest first, and what current PyTorch can still do with them.
+KEPLER = re.compile(r"\bgtx?\s*(6\d\d|7[0-46-9]\d|74[0-4])\b|\bgt\s*7[1-4]0\b|quadro k(?!620|1200|2200)\d|tesla k\d|\bnvs\b|titan (black|z)\b"
+                    r"|^(nvidia )?(geforce )?gtx titan$", re.I)
+# Maxwell, Pascal and Volta: the CUDA 12.6 build is the last that has them.
+LEGACY = re.compile(r"\b(gtx|gt)\s*(745|750|9\d\d|10\d\d)\b|\bmx\s*\d{3}\b|titan (x|v|xp)\b|quadro [pm]\d|"
+                    r"quadro gv|tesla [pmv]\d|\bp\d{3,4}\b", re.I)
+AMD_WINDOWS = re.compile(r"\brx\s*(5[3-7]\d{2}|6\d{3}|7\d{3}|9\d{3})|radeon (pro )?w(5|6|7|9)\d{3}|"
+                         r"radeon\s*(8060s|8050s|890m|880m|8\d0m|7\d0m|6\d0m)|"
+                         r"radeon ai pro", re.I)
+NO_INTEL_MAC = ("PyTorch, which ComfyUI runs on, no longer makes a version for Intel Macs, so ComfyUI can't run here. "
+                "The built-in engine keeps making your pictures.")
+_HW = None
+
+
+def _machine() -> str:
+    import platform
+    return platform.machine().lower()
+
+
+def hardware(refresh: bool = False) -> dict:
+    """The graphics card ComfyUI could use: {'vendor', 'name', 'vram_gb', 'driver', 'gfx'} (vendor None: none)."""
+    global _HW
+    if _HW is not None and not refresh:
+        return _HW
+    from . import imagegen
+    hw = {"vendor": None, "name": "", "vram_gb": 0, "driver": "", "gfx": ""}
+    smi = shutil.which("nvidia-smi") or (r"C:\Windows\System32\nvidia-smi.exe" if sys.platform == "win32" else None)
+    if smi and Path(smi).exists():
+        try:
+            kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+            out = subprocess.run([smi, "--query-gpu=name,memory.total,driver_version", "--format=csv,noheader,nounits"],
+                                 capture_output=True, text=True, timeout=15, **kw).stdout
+            cards = []
+            for line in out.strip().splitlines():
+                parts = [x.strip() for x in line.split(",")]
+                if len(parts) >= 3:
+                    try:
+                        cards.append({"vendor": "nvidia", "name": ",".join(parts[:-2]), "vram_gb": round(float(parts[-2]) / 1024),
+                                      "driver": parts[-1], "gfx": ""})
+                    except ValueError:
+                        pass
+            if cards:
+                _HW = max(cards, key=lambda c: c["vram_gb"])
+                return _HW
+        except Exception:
+            pass
+    if sys.platform == "darwin":
+        hw.update(vendor="apple", name="Apple Silicon") if _machine() in ("arm64", "aarch64") else hw.update(name="Intel Mac")
+    elif sys.platform == "win32":
+        cards = []
+        for c in imagegen.windows_gpus():
+            n, gb = c["name"], round(c["vram_mb"] / 1024)
+            if re.search(r"nvidia|geforce|quadro|tesla|rtx", n, re.I):
+                cards.append(dict(hw, vendor="nvidia", name=n, vram_gb=gb))  # its driver isn't answering
+            elif re.search(r"\b(amd|radeon)\b", n, re.I) and c["vram_mb"] >= 3500:
+                cards.append(dict(hw, vendor="amd", name=n, vram_gb=gb))
+            elif re.search(r"intel.*\barc\b", n, re.I):
+                cards.append(dict(hw, vendor="intel", name=n, vram_gb=gb))
+        if cards:
+            hw = max(cards, key=lambda c: c["vram_gb"])
+    elif sys.platform.startswith("linux"):
+        amd = imagegen.amd_gpu()
+        if amd:
+            hw.update(vendor="amd", name=amd["name"], vram_gb=round(amd["vram_mb"] / 1024), gfx=_rocm_target())
+        else:
+            for dev in sorted(Path("/sys/class/drm").glob("card[0-9]*/device")):
+                try:
+                    ven, cls = (dev / "vendor").read_text().strip().lower(), (dev / "class").read_text().strip().lower()
+                except OSError:
+                    continue
+                if ven == "0x10de":
+                    hw.update(vendor="nvidia", name="NVIDIA graphics card")  # but no working driver
+                    break
+                if ven == "0x8086" and cls.startswith("0x0380"):  # a separate Intel Arc card, not built-in graphics
+                    hw.update(vendor="intel", name="Intel Arc")
+    _HW = hw
+    return hw
+
+
+def _rocm_target(root: str = "/sys/class/kfd/kfd/topology/nodes") -> str:
+    """Linux AMD: the chip family as ROCm names it, e.g. gfx1031 (from the kernel driver's own list)."""
+    best = ""
+    for props in Path(root).glob("*/properties"):
+        try:
+            m = re.search(r"^gfx_target_version\s+(\d+)", props.read_text(), re.M)
+        except OSError:
+            continue
+        if m and int(m.group(1)):
+            v = int(m.group(1))
+            name = f"gfx{v // 10000}{(v // 100) % 100:x}{v % 100:x}"
+            best = best or name
+    return best
+
+
+def plan(hw: dict | None = None, platform: str | None = None, machine: str | None = None) -> dict:
+    """What setting up ComfyUI would do on this computer: which PyTorch, whether the graphics card is used, or why not.
+    ok False means ComfyUI can't help here and the built-in engine stays in charge."""
+    hw = hw or hardware()
+    platform = platform or sys.platform
+    arm = (machine or _machine()) in ("arm64", "aarch64")
+    name = hw.get("name") or ""
+
+    def result(kind, gpu=True, ok=True, why="", env=None):
+        return {"vendor": kind, "gpu": gpu, "ok": ok, "why": why, "env": env or {}, "card": name or "no graphics card",
+                "gb": 6 if kind == "cpu" else 16}
+
+    def no(why):
+        return result("cpu", False, False, why)
+    v = hw.get("vendor")
+    if platform == "darwin":
+        return result("apple") if arm else no(NO_INTEL_MAC)
     if v == "nvidia":
-        name = g.get("name", "")
-        legacy = re.search(r"\b(gtx|gt)\s*(7|8|9|10)\d\d\b|titan (x|v|xp)\b|quadro [pmk]\d|tesla [pmkv]\d", name, re.I)
-        return "nvidia-legacy" if legacy else "nvidia"
-    if v in ("amd", "apple", "intel"):
-        return v
-    return "cpu"
+        if KEPLER.search(name):
+            return no(f"The {name} is too old for current PyTorch, which ComfyUI runs on. "
+                      "The built-in engine keeps making your pictures.")
+        try:
+            drv = float(".".join(hw.get("driver", "").split(".")[:2]))
+        except ValueError:
+            drv = 0
+        if not drv:
+            return no("ORACLE can't reach the NVIDIA driver (nvidia-smi doesn't answer). Install or update the driver "
+                      "from nvidia.com/drivers, restart the computer, then set up ComfyUI.")
+        if drv < 525:
+            return no(f"The NVIDIA driver (version {hw['driver']}) is too old for ComfyUI. Update it from "
+                      "nvidia.com/drivers (free), then set up ComfyUI.")
+        if LEGACY.search(name):
+            return result("nvidia-legacy")
+        if drv >= 580:
+            return result("nvidia")
+        if drv >= 570:
+            return result("nvidia-cu128")
+        if re.search(r"rtx\s*50\d\d|rtx pro \d+ blackwell|\bb\d{3}\b", name, re.I):
+            return no(f"The {name} needs NVIDIA driver 570 or newer (this one is {hw['driver']}). Update it from "
+                      "nvidia.com/drivers, then set up ComfyUI.")
+        return result("nvidia-legacy")  # the CUDA 12.6 build works with every driver from 525 on
+    if v == "amd":
+        if arm:
+            return no("There is no PyTorch for AMD graphics on ARM computers. The built-in engine keeps making your pictures.")
+        if platform == "win32":
+            if AMD_WINDOWS.search(name):
+                return result("amd")
+            return no(f"AMD's PyTorch for Windows covers Radeon RX 5000, 6000, 7000 and 9000 cards; the {name} isn't one of them. "
+                      "The built-in engine uses it directly and keeps making your pictures.")
+        gfx = hw.get("gfx") or ""
+        env = {}
+        if re.match(r"gfx(8|90[0-9c]$|101)", gfx):
+            return no(f"The {name} ({gfx}) is too old for ROCm, AMD's PyTorch for Linux. "
+                      "The built-in engine uses it directly through Vulkan.")
+        if gfx.startswith("gfx103") and gfx != "gfx1030":
+            env["HSA_OVERRIDE_GFX_VERSION"] = "10.3.0"  # RX 6600/6700 etc. run ROCm's RX 6800 kernels
+        elif gfx.startswith("gfx11") and gfx not in ("gfx1100", "gfx1101", "gfx1102", "gfx1150", "gfx1151", "gfx1152"):
+            env["HSA_OVERRIDE_GFX_VERSION"] = "11.0.0"
+        return result("amd", env=env)
+    if v == "intel":
+        if arm:
+            return no("There is no PyTorch for Intel graphics on ARM computers.")
+        return result("intel")
+    return result("cpu", False)
+
+
+def vendor() -> str:
+    return plan()["vendor"]
 
 
 def torch_args(vend: str, platform: str = sys.platform) -> list:
     """How to get PyTorch for each kind of graphics card (from ComfyUI's installation notes)."""
     base = ["torch", "torchvision", "torchaudio"]
-    idx = {"nvidia": "cu130", "nvidia-legacy": "cu126", "intel": "xpu", "cpu": "cpu", "amd": "rocm7.2"}.get(vend)
+    idx = {"nvidia": "cu130", "nvidia-cu128": "cu128", "nvidia-legacy": "cu126", "intel": "xpu", "cpu": "cpu",
+           "amd": "rocm7.2"}.get(vend)
     if vend == "apple":
         return base
     if vend == "amd" and platform == "win32":
@@ -599,7 +761,10 @@ def _run(cmd: list, env: dict, cwd: Path, progress, label: str):
 
 def install(progress=None, vend: str | None = None) -> dict:
     """Build a private Python + PyTorch + ComfyUI in ORACLE's data folder. Running it again picks up where it stopped."""
-    vend = vend or vendor()
+    p = plan()
+    if vend is None and not p["ok"]:
+        raise ComfyError(p["why"])
+    vend = vend or p["vendor"]
     root = own_root()
     root.mkdir(parents=True, exist_ok=True)
     (root / "installed.json").unlink(missing_ok=True)
@@ -636,15 +801,55 @@ def install(progress=None, vend: str | None = None) -> dict:
          f"4 of {steps}: the remaining parts")
     _run([python, "-c", "import torch, torchvision, safetensors, aiohttp, av; print('PyTorch', torch.__version__)"],
          env, root, progress, f"5 of {steps}: checking it all works")
-    (root / "installed.json").write_text(json.dumps({"comfy": COMFY_VERSION, "vendor": vend}))
+    setup._say(progress, f"5 of {steps}: checking the graphics card")
+    found = _device_check(python, dict(env, **p["env"]), root) if vend != "cpu" else {"device": "cpu"}
+    info = {"comfy": COMFY_VERSION, "vendor": vend, "device": found.get("device", "cpu"), "card": found.get("name", "")}
+    if vend != "cpu" and info["device"] == "cpu":
+        info["why"] = ("ComfyUI couldn't use the graphics card" + (f" ({found['error'][:200]})" if found.get("error") else "")
+                       + ", so it would run on the processor; the built-in engine stays in charge. "
+                       "Updating the graphics driver and setting up again may fix it.")
+    (root / "installed.json").write_text(json.dumps(info))
     shutil.rmtree(root / "cache", ignore_errors=True)  # several GB, of no further use
     for old in root.glob("ComfyUI-*"):
         if old != comfy:
             shutil.rmtree(old, ignore_errors=True)
     s = _settings()
-    s["comfy"] = True
+    s["comfy"] = "why" not in info  # on the processor alone, the built-in engine is usually as quick
     _settings_path().write_text(json.dumps(s))
     return status()
+
+
+DEVICE_CHECK = """import json, torch
+r = {"device": "cpu"}
+try:
+    if torch.cuda.is_available():
+        r = {"device": "cuda", "name": torch.cuda.get_device_name(0)}
+    elif hasattr(torch, "xpu") and torch.xpu.is_available():
+        r = {"device": "xpu", "name": torch.xpu.get_device_name(0)}
+    elif torch.backends.mps.is_available():
+        r = {"device": "mps", "name": "Apple GPU"}
+    if r["device"] != "cpu":
+        x = torch.ones(256, 256, device=r["device"])
+        float((x @ x).sum().item())
+except Exception as e:
+    r = {"device": "cpu", "error": str(e).splitlines()[0] if str(e) else type(e).__name__}
+print("ORACLE-DEVICE " + json.dumps(r))
+"""
+
+
+def _device_check(python: Path, env: dict, cwd: Path) -> dict:
+    """Does PyTorch really reach the graphics card (driver, chip family)? A small sum on it shows."""
+    kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
+    try:
+        out = subprocess.run([str(python), "-c", DEVICE_CHECK], cwd=str(cwd), env=env, capture_output=True, text=True,
+                             errors="replace", timeout=600, **kw)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        return {"device": "cpu", "error": str(e)}
+    for line in (out.stdout or "").splitlines():
+        if line.startswith("ORACLE-DEVICE "):
+            return json.loads(line[len("ORACLE-DEVICE "):])
+    tail = [x for x in (out.stderr or "").strip().splitlines() if x.strip()]
+    return {"device": "cpu", "error": tail[-1] if tail else f"exit code {out.returncode}"}
 
 
 # ---------------------------------------------------------------- running the engine
@@ -720,12 +925,13 @@ def start(progress=None) -> str:
                 "--base-directory", str(own_root() / "data"), "--models-directory", str(models_dir()),
                 "--output-directory", str(_data_dir("output")), "--input-directory", str(_data_dir("input")),
                 "--extra-model-paths-config", str(_extra_paths_file()), "--disable-metadata"]
-        if vendor() == "cpu":
+        done = _installed_info(e["root"])
+        if done.get("device", "cpu" if done.get("vendor") == "cpu" else "") == "cpu":
             args.append("--cpu")
         args += os.environ.get("ORACLE_COMFY_ARGS", "").split() + ["--port", str(port)]
         kw = {"creationflags": 0x08000000} if sys.platform == "win32" else {}
         _log.clear()
-        _proc = subprocess.Popen(args, cwd=str(e["comfy"]), env=dict(clean_env(), PYTHONUNBUFFERED="1"),
+        _proc = subprocess.Popen(args, cwd=str(e["comfy"]), env=dict(clean_env(), PYTHONUNBUFFERED="1", **plan()["env"]),
                                  stdin=subprocess.DEVNULL if sys.platform == "win32" else subprocess.PIPE,
                                  stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace", **kw)
         threading.Thread(target=_remember, args=(_proc.stdout,), daemon=True).start()

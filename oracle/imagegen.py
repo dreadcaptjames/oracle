@@ -77,6 +77,57 @@ def gpu() -> dict:
     return {"vendor": None, "name": "CPU only"}
 
 
+_WIN_GPUS = None
+WIN_GPU_SCRIPT = ("Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Control\\Class\\"
+                  "{4d36e968-e325-11ce-bfc1-08002be10318}\\0*' -ErrorAction SilentlyContinue | ForEach-Object "
+                  "{ \"$($_.DriverDesc)|$($_.'HardwareInformation.qwMemorySize')|$($_.'HardwareInformation.MemorySize')\" }")
+
+
+def windows_gpus() -> list:
+    """Windows: every graphics adapter the drivers list, [{'name', 'vram_mb'}]. The registry holds the real memory
+    size (the usual WMI number stops at 4 GB)."""
+    global _WIN_GPUS
+    if _WIN_GPUS is not None:
+        return _WIN_GPUS
+    _WIN_GPUS = []
+    if sys.platform != "win32":
+        return _WIN_GPUS
+    try:
+        out = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", WIN_GPU_SCRIPT],
+                             capture_output=True, text=True, timeout=20, creationflags=0x08000000).stdout
+    except Exception:
+        return _WIN_GPUS
+    _WIN_GPUS = parse_windows_gpus(out)
+    return _WIN_GPUS
+
+
+def parse_windows_gpus(out: str) -> list:
+    cards = []
+    for line in out.splitlines():
+        name, *sizes = (line.split("|") + ["", ""])[:3]
+        size = next((int(x) for x in (s.strip() for s in sizes) if x.isdigit() and int(x)), 0)
+        if name.strip() and "microsoft basic" not in name.lower():
+            cards.append({"name": name.strip(), "vram_mb": size // 2**20})
+    return cards
+
+
+def vulkan_card() -> dict | None:
+    """Windows: an AMD or Intel Arc card that the Vulkan build of the image engine can use (built-in graphics with
+    little memory of its own don't count)."""
+    best = None
+    for c in windows_gpus():
+        n = c["name"]
+        if re.search(r"\b(amd|radeon)\b", n, re.I) and c["vram_mb"] >= 3500:
+            v = "amd"
+        elif re.search(r"intel.*\barc\b", n, re.I):
+            v = "intel"
+        else:
+            continue
+        if not best or c["vram_mb"] > best["vram_mb"]:
+            best = {"vendor": v, "name": n, "vram_mb": c["vram_mb"]}
+    return best
+
+
 def amd_gpu(root: str = "/sys/class/drm") -> dict | None:
     """Linux: the AMD card with the most video memory (ignores integrated graphics)."""
     if not sys.platform.startswith("linux"):
@@ -118,6 +169,10 @@ def _pick_asset(assets: list, g: dict) -> list:
             cudart = find("cudart", "win", "x64")
             if main:
                 return [main] + ([cudart] if cudart and "cudart" not in main["name"].lower() else [])
+        if g["vendor"] in ("amd", "intel"):  # Vulkan runs on any recent AMD or Intel card
+            main = find("bin", "win", "vulkan", "x64")
+            if main:
+                return [main]
         main = find("bin", "win", "avx2", "x64") or find("bin", "win", "x64", avoid=("cuda", "rocm", "vulkan", "cudart"))
         return [main] if main else []
     if sys.platform == "darwin":
@@ -158,6 +213,9 @@ def find_binary(base: Path | None = None) -> Path | None:
     return None
 
 
+_VULKAN_CHECKED = False
+
+
 def ensure_runtime(progress=None, need_video=False, need=()) -> Path:
     """need: option names (e.g. "--audio-vae") a newer model requires; an older engine is replaced."""
     base = runtime_dir()
@@ -167,11 +225,38 @@ def ensure_runtime(progress=None, need_video=False, need=()) -> Path:
         shutil.rmtree(base, ignore_errors=True)
         _HELP_CACHE.pop(str(b), None)
         b = None
+    global _VULKAN_CHECKED
+    if b and not _VULKAN_CHECKED and base.name == "runtime" and sys.platform == "win32" \
+            and _runtime_gpu().get("vendor") in ("amd", "intel") \
+            and not any("vulkan" in a.lower() for a in _runtime_assets(base)):
+        _VULKAN_CHECKED = True  # once per run: an older ORACLE fetched the processor build for this card
+        try:
+            rel = latest_runtime_release()
+            if any("vulkan" in a["name"].lower() for a in _pick_asset(rel.get("assets", []), _runtime_gpu())):
+                setup._say(progress, "switching the image engine to the graphics-card version (Vulkan)")
+                free_gpu_memory()
+                return install_runtime(rel, base, progress)
+        except Exception:
+            return find_binary(base) or b
     if b:
         return b
     cpu = base.name == "runtime-cpu"
     setup._say(progress, "finding the image engine (stable-diffusion.cpp" + (", processor version)" if cpu else ")"))
     return install_runtime(latest_runtime_release(), base, progress, cpu=cpu)
+
+
+def _runtime_gpu() -> dict:
+    g = gpu()
+    if sys.platform == "win32" and g.get("vendor") is None:
+        return vulkan_card() or g
+    return g
+
+
+def _runtime_assets(base: Path) -> list:
+    try:
+        return json.loads((base / "oracle-version.json").read_text()).get("assets") or []
+    except Exception:
+        return []
 
 
 def latest_runtime_release() -> dict:
@@ -188,7 +273,7 @@ def runtime_tag(base: Path | None = None) -> str | None:
 
 def install_runtime(rel: dict, dest: Path, progress=None, cpu: bool = False) -> Path:
     """Unpack the build of `rel` for this computer into dest. Returns the sd program."""
-    g = {"vendor": None} if cpu else gpu()
+    g = {"vendor": None} if cpu else _runtime_gpu()
     picks = _pick_asset(rel.get("assets", []), g)
     if not picks:
         raise ImageError("no stable-diffusion.cpp build for this computer in release "
