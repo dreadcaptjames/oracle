@@ -51,6 +51,10 @@ PRESETS["zimage"] = _Z_PRESET
 from .flux import PRESETS as _FLUX_PRESETS  # noqa: E402
 
 PRESETS.update(_FLUX_PRESETS)
+# Models only ComfyUI reads: its recipe for the kind of model picks steps, guidance and sampler.
+PRESETS["comfy"] = {"label": "ComfyUI recipe", "steps": 0, "cfg": 0, "sampler": "", "clip_skip": 0, "style": "prose",
+                    "prefix": "", "negative": "blurry, low quality, deformed, bad anatomy, watermark, text",
+                    "base": 1024, "recipe": True}
 OPTIONAL = ("qwen-image", "z-image-turbo", "flux-schnell", "flux-dev")
 SAMPLERS = ["euler", "euler_a", "heun", "dpm2", "dpm++2s_a", "dpm++2m", "dpm++2mv2", "ipndm", "ipndm_v", "lcm", "ddim_trailing", "tcd"]
 
@@ -141,13 +145,26 @@ def classify(path: Path, hint: str = "") -> dict:
 def _unique_id(name: str, taken) -> str:
     base = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-")[:40] or "model"
     i, mid = 1, base
-    while mid in taken or mid == BUILTIN:
+    while mid in taken or mid == BUILTIN or mid in OPTIONAL:
         i += 1; mid = f"{base}-{i}"
     return mid
 
 
 def register(path: Path, name: str = "", hint: str = "", source: str = "", preset: str = "") -> dict:
     info = classify(path, hint)
+    family = None
+    if info["arch"] in ("sd3", "unknown", "flux"):
+        # Kinds stable-diffusion.cpp can't take from a .safetensors file (Z-Image, Qwen-Image, FLUX.2, Chroma,
+        # SD 3, bare FLUX.1 diffusion models...) can still be painted with through ComfyUI.
+        from . import comfy
+        try:
+            ci = comfy.identify(comfy.read_shapes(path), path.name)
+        except Exception:
+            ci = {"kind": "unknown"}
+        if ci.get("kind") in ("checkpoint", "diffusion_model") and not comfy.unsupported(ci):
+            if info["arch"] != "flux" or ci["kind"] == "diffusion_model" or ci["family"] != "flux1":
+                info = {"kind": "model", "arch": "comfy", "preset": "comfy"}
+                family = ci["family"]
     if info["kind"] == "model" and info["arch"] == "sd3":
         raise ModelError(f"{path.name} is an SD3 model, which ORACLE can't run yet; SDXL (incl. Illustrious, NoobAI, "
                          "Pony), SD 1.5 and FLUX.1 work.")
@@ -166,6 +183,9 @@ def register(path: Path, name: str = "", hint: str = "", source: str = "", prese
     entry = {"id": mid, "name": name or path.stem, "file": path.name, "arch": info["arch"],
              "preset": preset if preset in PRESETS else info["preset"], "source": source,
              "size": path.stat().st_size, "added": time.time()}
+    if family:
+        entry["family"] = family
+        entry["preset"] = "comfy"
     reg[group][mid] = entry
     _save(reg)
     return dict(entry, kind=info["kind"])

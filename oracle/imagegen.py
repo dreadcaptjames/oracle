@@ -314,8 +314,9 @@ def free_gpu_memory(keep_image_model: bool = False):
     """Unload language models from Ollama (and, unless keep_image_model, the kept-loaded image model) so the
     next job gets the whole GPU."""
     if not keep_image_model:
-        from . import sdserver
+        from . import sdserver, comfy
         sdserver.stop()
+        comfy.free()
     try:
         loaded = json.loads(urllib.request.urlopen(setup.host() + "/api/ps", timeout=5).read()).get("models", [])
         if loaded:
@@ -396,6 +397,10 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
     negative = adult.negative(negative)
     m = imagemodels.get(model_id)
     preset = imagemodels.PRESETS[m["preset"]]
+    painted = _paint_with_comfy(m, preset, prompt, negative, width, height, seed, progress, init_image, strength,
+                                steps, cfg, sampler, clip_skip, loras, mask)
+    if painted:
+        return painted
     binary = ensure_runtime(progress)
     if m["arch"] == "qwen":
         from . import qwenimage
@@ -501,6 +506,56 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
                 preview.unlink(missing_ok=True)
     from . import perf
     perf.add("painting", time.time() - t0, model=m["name"], steps=steps, kept_loaded=bool(settings.get("kept_loaded")))
+    return {"path": str(out), "seed": seed, "seconds": round(time.time() - t0, 1), "settings": settings}
+
+
+def _paint_with_comfy(m, preset, prompt, negative, width, height, seed, progress, init_image, strength,
+                      steps, cfg, sampler, clip_skip, loras, mask) -> dict | None:
+    """Paint through ComfyUI when it's set up and knows the model; None means use stable-diffusion.cpp."""
+    from . import comfy, imagemodels, sdserver, perf
+    if not comfy.enabled():
+        if m["arch"] == "comfy":
+            raise ImageError(f"{m['name']} needs the ComfyUI picture engine: Settings -> Picture engine -> Set up")
+        return None
+    if m.get("builtin") and m["arch"] == "sdxl":
+        ensure_model(progress)
+    if not comfy.can_paint(m):
+        if m["arch"] == "comfy":
+            info = comfy.model_info(m) or {}
+            raise ImageError(f"ComfyUI can't paint with {m['name']}: {comfy.unsupported(info) or 'unknown file'}")
+        return None
+    seed = random.randint(1, 2**31 - 1) if seed in (None, "", -1) else int(seed)
+    use_preset = m["preset"] != "comfy"
+    steps = int(steps or (preset["steps"] if use_preset else 0)) or None
+    cfg = float(cfg) if cfg not in (None, "") else (float(preset["cfg"]) if use_preset else None)
+    sampler = sampler or (preset["sampler"] if use_preset else None)
+    clip_skip = int(clip_skip if clip_skip not in (None, "") else preset.get("clip_skip", 0) or 0)
+    lora_used, lora_files = [], []
+    for item in loras or []:
+        lm = imagemodels._load()["loras"].get(str(item.get("id")))
+        if lm and (imagemodels.loras_dir() / lm["file"]).exists():
+            w = max(-2.0, min(float(item.get("weight", 0.8)), 2.0))
+            lora_files.append((lm["file"], w))
+            lora_used.append({"id": lm["id"], "name": lm["name"], "weight": w})
+    out = images_dir() / f"oracle-{time.strftime('%Y%m%d-%H%M%S')}-{seed}.png"
+    sdserver.stop()  # two engines can't share an 8 GB card
+    free_gpu_memory(keep_image_model=True)
+    t0 = time.time()
+    try:
+        used = comfy.paint(m, prompt=prompt, negative=negative, width=width, height=height, seed=seed, steps=steps,
+                           cfg=cfg, sampler=sampler, clip_skip=clip_skip, loras=lora_files, out=out, progress=progress,
+                           init_image=init_image, strength=strength, mask=mask)
+    except comfy.ComfyError as e:
+        if m["arch"] in ("sdxl", "sd15"):  # the built-in engine can still paint this one
+            setup._say(progress, f"ComfyUI couldn't paint this ({str(e)[:160]}); using the built-in engine")
+            comfy.free()
+            return None
+        raise ImageError(str(e))
+    settings = {"model_id": m["id"], "model": m["name"], "preset": m["preset"], "steps": used["steps"],
+                "cfg": used["cfg"], "sampler": used["sampler"], "scheduler": used["scheduler"], "clip_skip": clip_skip,
+                "width": used["width"], "height": used["height"], "seed": seed, "loras": lora_used, "prompt": prompt,
+                "negative": negative, "engine": "comfyui", "kept_loaded": True}
+    perf.add("painting", time.time() - t0, model=m["name"], steps=used["steps"], kept_loaded=True)
     return {"path": str(out), "seed": seed, "seconds": round(time.time() - t0, 1), "settings": settings}
 
 

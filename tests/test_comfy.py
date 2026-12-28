@@ -1,0 +1,287 @@
+"""ComfyUI as the picture engine: recognising models, recipes, graphs, finding Easy AI Images, and routing."""
+import json
+import struct
+from pathlib import Path
+
+import pytest
+
+from oracle import comfy, imagegen, imagemodels
+
+
+def fake_st(path, shapes):
+    header = {k: {"dtype": "F16", "shape": v, "data_offsets": [0, 2]} for k, v in shapes.items()}
+    raw = json.dumps(header).encode()
+    path.write_bytes(struct.pack("<Q", len(raw)) + raw + b"\0\0")
+    return path
+
+
+ZIMAGE = {"cap_embedder.1.bias": [3840], "cap_pad_token": [1, 3840], "x_embedder.weight": [3840, 64],
+          "noise_refiner.0.attention.k_norm.weight": [128]}
+SDXL_CKPT = {"model.diffusion_model.input_blocks.0.0.weight": [320, 4, 3, 3],
+             "model.diffusion_model.input_blocks.4.1.transformer_blocks.0.attn2.to_k.weight": [640, 2048],
+             "conditioner.embedders.1.model.ln_final.weight": [1280], "first_stage_model.decoder.conv_in.weight": [1]}
+SD15_CKPT = {"model.diffusion_model.input_blocks.0.0.weight": [320, 4, 3, 3],
+             "model.diffusion_model.input_blocks.1.1.transformer_blocks.0.attn2.to_k.weight": [320, 768],
+             "cond_stage_model.transformer.text_model.final_layer_norm.weight": [768],
+             "first_stage_model.decoder.conv_in.weight": [1]}
+FLUX_DEV = {"double_blocks.0.img_attn.norm.key_norm.scale": [128], "img_in.weight": [3072, 64],
+            "guidance_in.in_layer.weight": [3072, 256]}
+QWEN = {"txt_norm.weight": [3584], "transformer_blocks.0.attn.add_k_proj.weight": [3072, 3072]}
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setattr(imagegen.setup, "data_dir", lambda: tmp_path)
+    monkeypatch.setattr(comfy.Path, "home", staticmethod(lambda: tmp_path / "user"))
+    monkeypatch.delenv("ORACLE_COMFY_ROOT", raising=False)
+    monkeypatch.delenv("XDG_CONFIG_HOME", raising=False)
+    return tmp_path
+
+
+def test_identifies_model_kinds():
+    assert comfy.identify(ZIMAGE, "z_image_turbo_bf16.safetensors") == {
+        "kind": "diffusion_model", "family": "zimage", "variant": None, "distilled": True, "text": False, "vae": False}
+    xl = comfy.identify(SDXL_CKPT, "juggernaut.safetensors")
+    assert (xl["kind"], xl["family"], xl["text"], xl["vae"]) == ("checkpoint", "sdxl", True, True)
+    assert comfy.identify(SD15_CKPT, "dreamshaper.safetensors")["family"] == "sd15"
+    dev = comfy.identify(FLUX_DEV, "flux1-dev.safetensors")
+    assert (dev["family"], dev["variant"]) == ("flux1", "dev")
+    schnell = comfy.identify({k: v for k, v in FLUX_DEV.items() if not k.startswith("guidance")}, "flux1-schnell.safetensors")
+    assert (schnell["variant"], schnell["distilled"]) == ("schnell", True)
+    assert comfy.identify(QWEN, "qwen_image.safetensors")["family"] == "qwen"
+    assert comfy.identify(QWEN, "qwen_image_edit.safetensors")["variant"] == "special"
+    lora = comfy.identify({"lora_unet_input_blocks_4_1_transformer_blocks_0_attn2_to_k.lora_down.weight": [16, 2048]}, "x")
+    assert lora == {"kind": "lora", "family": "sdxl"}
+    assert comfy.identify({"foo": [1]}, "x") == {"kind": "unknown"}
+
+
+def test_helpers_and_recipes():
+    z = comfy.identify(ZIMAGE, "z_image_turbo.safetensors")
+    assert comfy.helpers_for(z) == ["qwen3-4b", "vae-flux"]
+    assert comfy.settings_for(z)["steps"] == 8 and comfy.settings_for(z)["cfg"] == 1.0
+    assert comfy.helpers_for(comfy.identify(SDXL_CKPT, "a.safetensors")) == []  # a full checkpoint has them built in
+    assert comfy.unsupported(comfy.identify(QWEN, "qwen_image_edit.safetensors"))
+    assert comfy.unsupported(z) is None
+
+
+def _classes(graph):
+    return [n["class_type"] for n in graph.values()]
+
+
+def test_graph_for_a_full_checkpoint_with_lora_and_clip_skip():
+    info = comfy.identify(SDXL_CKPT, "pony.safetensors")
+    g = comfy.build_graph(info, "pony.safetensors", prompt="a fox", negative="blurry", width=832, height=1216,
+                          steps=25, cfg=6, sampler="euler_ancestral", scheduler="normal", seed=7, clip_skip=2,
+                          loras=[("style.safetensors", 0.8)])
+    cls = _classes(g)
+    assert cls[0] == "CheckpointLoaderSimple" and "LoraLoader" in cls and "CLIPSetLastLayer" in cls
+    assert cls.count("CLIPTextEncode") == 2 and cls[-1] == "SaveImage"
+    ks = next(n for n in g.values() if n["class_type"] == "KSampler")["inputs"]
+    assert (ks["seed"], ks["steps"], ks["denoise"]) == (7, 25, 1.0)
+    lat = next(n for n in g.values() if n["class_type"] == "EmptyLatentImage")["inputs"]
+    assert (lat["width"], lat["height"]) == (832, 1216)
+    skip = next(n for n in g.values() if n["class_type"] == "CLIPSetLastLayer")["inputs"]
+    assert skip["stop_at_clip_layer"] == -2
+    # every link points at a node that exists
+    for n in g.values():
+        for v in n["inputs"].values():
+            if isinstance(v, list):
+                assert v[0] in g
+
+
+def test_graph_for_a_bare_diffusion_model_and_picture_to_picture():
+    info = comfy.identify(ZIMAGE, "z_image_turbo.safetensors")
+    helpers = {"qwen3-4b": "qwen_3_4b_fp8_mixed.safetensors", "vae-flux": "ae.safetensors"}
+    g = comfy.build_graph(info, "z.safetensors", prompt="a fox", width=1024, height=1024, steps=8, cfg=1.0,
+                          sampler="res_multistep", scheduler="simple", seed=1, helpers=helpers,
+                          init_image="start.png", strength=0.5, mask="mask.png")
+    cls = _classes(g)
+    for c in ("UNETLoader", "CLIPLoader", "VAELoader", "ModelSamplingAuraFlow", "ConditioningZeroOut", "LoadImage",
+              "ImageScale", "VAEEncode", "LoadImageMask", "SetLatentNoiseMask"):
+        assert c in cls, c
+    assert next(n for n in g.values() if n["class_type"] == "CLIPLoader")["inputs"]["type"] == "lumina2"
+    assert next(n for n in g.values() if n["class_type"] == "KSampler")["inputs"]["denoise"] == 0.5
+
+
+def test_flux_dev_uses_guidance_not_cfg():
+    info = comfy.identify(FLUX_DEV, "flux1-dev.safetensors")
+    helpers = {"clip-l": "clip_l.safetensors", "t5": "t5.safetensors", "vae-flux": "ae.safetensors"}
+    g = comfy.build_graph(info, "f.safetensors", prompt="a fox", cfg=3.5, helpers=helpers)
+    assert next(n for n in g.values() if n["class_type"] == "FluxGuidance")["inputs"]["guidance"] == 3.5
+    assert next(n for n in g.values() if n["class_type"] == "KSampler")["inputs"]["cfg"] == 1.0
+    assert next(n for n in g.values() if n["class_type"] == "DualCLIPLoader")["inputs"]["type"] == "flux"
+
+
+def test_sampler_names_and_pytorch_choice():
+    assert comfy.SAMPLER_NAMES["euler_a"] == "euler_ancestral"
+    assert comfy.SAMPLER_NAMES["dpm++2m"] == "dpmpp_2m"
+    assert comfy.torch_args("nvidia", "linux")[-1].endswith("/cu130")
+    assert comfy.torch_args("nvidia-legacy", "win32")[-1].endswith("/cu126")
+    assert comfy.torch_args("cpu", "linux")[-1].endswith("/cpu")
+    assert comfy.torch_args("apple", "darwin") == ["torch", "torchvision", "torchaudio"]
+    assert "rocm" in " ".join(comfy.torch_args("amd", "win32"))
+
+
+def _fake_engine(root: Path):
+    (root / f"ComfyUI-{comfy.COMFY_VERSION}").mkdir(parents=True)
+    (root / f"ComfyUI-{comfy.COMFY_VERSION}" / "main.py").write_text("")
+    py = comfy._python_in(root)
+    py.parent.mkdir(parents=True)
+    py.write_text("")
+    (root / "installed.json").write_text(json.dumps({"comfy": comfy.COMFY_VERSION, "vendor": "cpu"}))
+
+
+def test_uses_easy_ai_images_engine_and_its_helper_files(home, monkeypatch):
+    monkeypatch.delenv("ORACLE_COMFY", raising=False)
+    assert comfy.engine() is None and not comfy.enabled()
+    easy = home / "user" / "EasyAI"
+    _fake_engine(easy / "engine")
+    e = comfy.engine()
+    assert e["shared"] and e["comfy"] == easy / "engine" / f"ComfyUI-{comfy.COMFY_VERSION}"
+    assert comfy.enabled()
+    (easy / "models" / "vae").mkdir(parents=True)
+    (easy / "models" / "vae" / "ae.safetensors").write_text("x")
+    assert comfy.find_helper("vae-flux") == easy / "models" / "vae" / "ae.safetensors"
+    conf = json.loads(comfy._extra_paths_file().read_text())
+    assert any(v.get("vae") == str(easy / "models" / "vae") for v in conf.values())
+    comfy.set_enabled(False)
+    assert not comfy.enabled() and comfy.status()["installed"]
+    comfy.set_enabled(True)
+    # its own engine, once set up, wins
+    _fake_engine(comfy.own_root())
+    assert not comfy.engine()["shared"]
+
+
+def test_easy_ai_images_data_folder_from_its_settings(home, monkeypatch):
+    other = home / "D" / "Pictures AI"
+    _fake_engine(other / "engine")
+    conf = home / "user" / ".config" / "Easy AI Images"
+    conf.mkdir(parents=True)
+    (conf / "settings.json").write_text(json.dumps({"dataDir": str(other)}))
+    monkeypatch.setattr(comfy.sys, "platform", "linux")
+    assert comfy.engine()["root"] == other / "engine"
+
+
+def test_registers_models_only_comfy_reads(home):
+    f = fake_st(imagemodels.models_dir() / "z_image_turbo_bf16.safetensors", ZIMAGE)
+    e = imagemodels.register(f)
+    assert (e["arch"], e["preset"], e["family"]) == ("comfy", "comfy", "zimage")
+    with pytest.raises(imagemodels.ModelError):
+        imagemodels.register(fake_st(imagemodels.models_dir() / "weird.safetensors", {"foo": [1]}))
+
+
+def test_comfy_only_model_needs_the_engine(home):
+    e = imagemodels.register(fake_st(imagemodels.models_dir() / "z.safetensors", ZIMAGE))
+    with pytest.raises(imagegen.ImageError, match="ComfyUI"):
+        imagegen.generate("a fox", model_id=e["id"])
+
+
+def test_generate_routes_through_comfy(home, monkeypatch):
+    monkeypatch.delenv("ORACLE_COMFY", raising=False)
+    _fake_engine(comfy.own_root())
+    e = imagemodels.register(fake_st(imagemodels.models_dir() / "z_image_turbo.safetensors", ZIMAGE))
+    seen = {}
+
+    def fake_paint(m, **kw):
+        seen.update(kw, model=m["id"])
+        Path(kw["out"]).write_bytes(b"png")
+        return {"steps": 8, "cfg": 1.0, "sampler": "res_multistep", "scheduler": "simple", "width": 1024,
+                "height": 1024, "device": "cpu", "extra": []}
+    monkeypatch.setattr(comfy, "paint", fake_paint)
+    monkeypatch.setattr(imagegen, "ensure_runtime", lambda *a: pytest.fail("the built-in engine was used"))
+    r = imagegen.generate("a fox in snow", model_id=e["id"], seed=5, steps=0, cfg=0)
+    assert Path(r["path"]).exists() and r["settings"]["engine"] == "comfyui" and r["seed"] == 5
+    assert seen["model"] == e["id"] and seen["steps"] is None and seen["prompt"].startswith("a fox")
+
+
+def test_generate_keeps_the_safety_checks_with_comfy(home, monkeypatch):
+    monkeypatch.delenv("ORACLE_COMFY", raising=False)
+    _fake_engine(comfy.own_root())
+    e = imagemodels.register(fake_st(imagemodels.models_dir() / "z.safetensors", ZIMAGE))
+    monkeypatch.setattr(comfy, "paint", lambda *a, **k: pytest.fail("painted"))
+    from oracle import adult
+    monkeypatch.setattr(adult, "enabled", lambda: True)
+    with pytest.raises(Exception):
+        imagegen.generate("a nude 12 year old girl", model_id=e["id"])
+
+
+class _FakeComfy:
+    """A tiny stand-in for ComfyUI's web API and WebSocket, to test the job runner."""
+
+    def __init__(self, tmp):
+        import http.server
+        import socketserver
+        import threading
+        out = tmp
+        fake = self
+
+        class H(http.server.BaseHTTPRequestHandler):
+            def log_message(self, *a):
+                pass
+
+            def do_POST(self):
+                body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+                fake.posted = body
+                data = json.dumps({"prompt_id": "p1"}).encode()
+                self.send_response(200)
+                self.send_header("Content-Length", str(len(data)))
+                self.end_headers()
+                self.wfile.write(data)
+
+            def do_GET(self):
+                import base64
+                import hashlib
+                key = self.headers["Sec-WebSocket-Key"]
+                acc = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest())
+                self.wfile.write(b"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                                 b"Sec-WebSocket-Accept: " + acc + b"\r\n\r\n")
+                import time
+                while not getattr(fake, "posted", None):
+                    time.sleep(0.02)
+                (out / "oracle-1_00001_.png").write_bytes(b"png")
+
+                def send(obj, op=1):
+                    p = json.dumps(obj).encode() if op == 1 else obj
+                    head = bytes([0x80 | op]) + (bytes([len(p)]) if len(p) < 126 else bytes([126]) + struct.pack(">H", len(p)))
+                    self.wfile.write(head + p)
+                send({"type": "progress", "data": {"value": 1, "max": 2, "prompt_id": "p1"}})
+                send(struct.pack(">II", 1, 1) + b"\xff\xd8jpeg", op=2)
+                send({"type": "progress", "data": {"value": 2, "max": 2, "prompt_id": "p1"}})
+                send({"type": "executed", "data": {"prompt_id": "p1", "output": {"images": [
+                    {"filename": "oracle-1_00001_.png", "subfolder": "", "type": "output"}]}}})
+                send({"type": "execution_success", "data": {"prompt_id": "p1"}})
+                self.wfile.flush()
+                time.sleep(0.3)
+
+        self.srv = socketserver.ThreadingTCPServer(("127.0.0.1", 0), H)
+        self.srv.daemon_threads = True
+        self.url = f"http://127.0.0.1:{self.srv.server_address[1]}"
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+
+
+def test_job_runner_follows_progress_and_collects_the_picture(home, monkeypatch):
+    out = comfy._data_dir("output")
+    fake = _FakeComfy(out)
+
+    class Proc:
+        def poll(self):
+            return None
+    monkeypatch.setattr(comfy, "_url", fake.url)
+    monkeypatch.setattr(comfy, "_proc", Proc())
+    said = []
+    preview = home / "x.preview.png"
+    files = comfy.run({"1": {"class_type": "SaveImage", "inputs": {}}}, said.append, preview=preview)
+    assert files == [out / "oracle-1_00001_.png"]
+    assert fake.posted["prompt"]["1"]["class_type"] == "SaveImage"
+    assert any("step 2 of 2 (100%)" in s for s in said)
+    assert preview.read_bytes() == b"\xff\xd8jpeg"
+    fake.srv.shutdown()
+
+
+def test_refusal_and_error_explanations():
+    msg = comfy._explain_refusal({"error": {"message": "Prompt outputs failed validation"},
+                                  "node_errors": {"1": {"class_type": "CheckpointLoaderSimple", "errors": [
+                                      {"message": "Value not in list", "details": "ckpt_name: 'x' not in []"}]}}})
+    assert "CheckpointLoaderSimple" in msg and "not in list" in msg
+    assert comfy._explain_error("torch.OutOfMemoryError", "CUDA out of memory") == comfy.OUT_OF_MEMORY
+    assert "don't fit" in comfy._explain_error("RuntimeError", "size mismatch for x")

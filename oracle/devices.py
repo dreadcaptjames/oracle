@@ -192,7 +192,15 @@ def info() -> dict:
             "adult_model_id": __import__("oracle.adult", fromlist=["x"]).model_id(),
             "adult_pinned": _adult_pinned(),
             "adult_choices": __import__("oracle.adult", fromlist=["x"]).choices(),
-            "adult_writer": _adult_writer()}
+            "adult_writer": _adult_writer(), "comfy": _comfy()}
+
+
+def _comfy() -> dict:
+    try:
+        from . import comfy
+        return comfy.status()
+    except Exception:
+        return {}
 
 
 def _adult_writer() -> dict:

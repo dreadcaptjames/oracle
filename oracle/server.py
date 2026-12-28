@@ -640,7 +640,7 @@ def make_handler(oracle, remote=False, lock=None):
                 except ValueError as e:
                     return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
                 return self._send(200, json.dumps({"subjects": subjects.listing()}).encode(), "application/json")
-            if self.path in ("/api/benchmark", "/api/warm", "/api/helper", "/api/adult/writer"):
+            if self.path in ("/api/benchmark", "/api/warm", "/api/helper", "/api/adult/writer", "/api/comfy/setup"):
                 return self._speed_api()
             if self.path == "/api/devices":
                 from . import devices
@@ -657,6 +657,9 @@ def make_handler(oracle, remote=False, lock=None):
                     elif "adult" in body:
                         from . import adult
                         adult.set_enabled(bool(body["adult"]))
+                    elif "comfy" in body:
+                        from . import comfy
+                        comfy.set_enabled(bool(body["comfy"]))
                     elif "thinking" in body:
                         devices.set_thinking(str(body["thinking"]))
                     else:
@@ -1597,7 +1600,11 @@ def make_handler(oracle, remote=False, lock=None):
                 if lock.locked():
                     return self._event("error", "ORACLE is busy; try again when it has finished")
                 with lock:
-                    if self.path == "/api/adult/writer":  # download the uncensored writing model
+                    if self.path == "/api/comfy/setup":  # build the ComfyUI picture engine
+                        from . import comfy
+                        comfy.install(lambda m: self._event("status", m))
+                        self._event("done", devices.info())
+                    elif self.path == "/api/adult/writer":  # download the uncensored writing model
                         from . import adult
                         adult.ensure_writer(lambda m: self._event("status", m))
                         devices._tags_cache["t"] = 0.0
