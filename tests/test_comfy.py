@@ -393,3 +393,114 @@ def test_install_refuses_with_reason(home, monkeypatch):
     monkeypatch.setattr(comfy, "_machine", lambda: "x86_64")
     with pytest.raises(comfy.ComfyError, match="Intel Mac"):
         comfy.install()
+
+
+# ---------------------------------------------------------------- video
+
+def _video(mid, image=False, cfg=5.0):
+    files = {h: Path(comfy.HELPERS[h][2]).name for h in comfy.film_files(mid, image)}
+    return comfy.build_video_graph(mid, files, prompt="a fox runs", negative="still", width=832, height=480,
+                                   frames=33, fps=16, seed=9, steps=20, cfg=cfg, shift=8,
+                                   start_image="start.png" if image else None)
+
+
+def _node(g, cls):
+    return [n["inputs"] for n in g.values() if n["class_type"] == cls]
+
+
+def test_wan21_text_to_video_graph():
+    g = _video("wan21-1.3b")
+    assert _node(g, "UNETLoader")[0]["unet_name"] == "wan2.1_t2v_1.3B_fp16.safetensors"
+    assert _node(g, "CLIPLoader")[0] == {"clip_name": "umt5_xxl_fp8_e4m3fn_scaled.safetensors", "type": "wan",
+                                         "device": "default"}
+    assert _node(g, "VAELoader")[0]["vae_name"] == "wan_2.1_vae.safetensors"
+    assert _node(g, "EmptyHunyuanLatentVideo")[0]["length"] == 33
+    k = _node(g, "KSampler")[0]
+    assert (k["sampler_name"], k["scheduler"], k["steps"], k["seed"]) == ("uni_pc", "simple", 20, 9)
+    assert _node(g, "CreateVideo")[0]["fps"] == 16.0
+    assert _node(g, "SaveVideo")[0]["format"] == "mp4" and _node(g, "SaveVideo")[0]["format.codec"] == "h264"
+    assert "ConditioningZeroOut" not in _classes(g)
+
+
+def test_wan22_5b_starts_from_a_photo_in_its_latent():
+    g = _video("wan22-5b", image=True)
+    lat = _node(g, "Wan22ImageToVideoLatent")[0]
+    assert "start_image" in lat and _node(g, "LoadImage")[0]["image"] == "start.png"
+    assert _node(g, "VAELoader")[0]["vae_name"] == "wan2.2_vae.safetensors"
+    assert "start_image" not in _node(_video("wan22-5b"), "Wan22ImageToVideoLatent")[0]
+
+
+def test_wan22_14b_hands_over_between_its_two_experts():
+    g = _video("wan22-14b")
+    assert [u["unet_name"] for u in _node(g, "UNETLoader")] == [
+        "wan2.2_t2v_high_noise_14B_fp8_scaled.safetensors", "wan2.2_t2v_low_noise_14B_fp8_scaled.safetensors"]
+    first, second = _node(g, "KSamplerAdvanced")
+    assert (first["start_at_step"], first["end_at_step"], first["return_with_leftover_noise"]) == (0, 10, "enable")
+    assert (second["start_at_step"], second["add_noise"]) == (10, "disable")
+    assert second["latent_image"][0] in g and g[second["latent_image"][0]]["class_type"] == "KSamplerAdvanced"
+    assert len(_node(g, "ModelSamplingSD3")) == 2
+    gi = _video("wan22-14b", image=True)
+    assert _node(gi, "UNETLoader")[0]["unet_name"].startswith("wan2.2_i2v_high")
+    assert _node(gi, "WanImageToVideo") and not _node(gi, "EmptyHunyuanLatentVideo")
+
+
+def test_video_at_cfg_1_skips_the_negative():
+    g = _video("wan21-1.3b", cfg=1.0)
+    assert "ConditioningZeroOut" in _classes(g) and len(_node(g, "CLIPTextEncode")) == 1
+
+
+def test_video_files_reuse_what_is_on_disk(home):
+    have = imagemodels.models_dir() / "wan_2.1_vae.safetensors"  # the built-in engine's copy
+    have.write_bytes(b"x")
+    assert comfy.find_helper("vae-wan21") == have
+    assert comfy.film_files("wan22-14b", image=True) == ["wan22-i2v-high", "wan22-i2v-low", "umt5", "vae-wan21"]
+
+
+def test_video_goes_through_comfy_when_it_is_on(home, monkeypatch, tmp_path):
+    from oracle import videogen, sdserver
+    monkeypatch.setattr(comfy, "can_film", lambda mid: True)
+    monkeypatch.setattr(sdserver, "stop", lambda: None)
+    monkeypatch.setattr(imagegen, "free_gpu_memory", lambda **k: None)
+    monkeypatch.setattr(imagegen, "ensure_runtime", lambda *a, **k: pytest.fail("used the built-in engine"))
+    seen = {}
+
+    def film(mid, **kw):
+        seen.update(kw, mid=mid)
+        clip = tmp_path / "clip.mp4"
+        clip.write_bytes(b"v")
+        return {"path": clip, "width": kw["width"], "height": kw["height"], "frames": kw["frames"], "steps": 20,
+                "cfg": 5.0, "shift": 8.0, "sampler": "uni_pc", "device": "cuda"}
+
+    monkeypatch.setattr(comfy, "film", film)
+    monkeypatch.setattr(videogen, "to_mp4", lambda src, dest, **k: dest.write_bytes(src.read_bytes()) and dest)
+    monkeypatch.setattr(videogen, "probe", lambda p: {"seconds": 2.0, "width": 1280, "height": 704})
+    monkeypatch.setattr(videogen, "thumbnail", lambda p: p.with_suffix(".jpg"))
+    r = videogen.generate("a fox", model_id="wan22-5b", steps=30, cfg=5.0, seed=4)
+    assert seen["mid"] == "wan22-5b" and seen["steps"] is None and seen["seed"] == 4  # 30 is the built-in default
+    assert (seen["width"], seen["height"], seen["frames"]) == (1280, 704, 65)
+    assert r["settings"]["engine"] == "comfyui" and Path(r["path"]).exists() and not (tmp_path / "clip.mp4").exists()
+
+
+def test_video_comfy_failure_without_builtin_files_is_reported(home, monkeypatch):
+    from oracle import videogen
+
+    def boom(mid, **kw):
+        raise comfy.ComfyError("the GPU ran out of memory")
+
+    monkeypatch.setattr(comfy, "can_film", lambda mid: True)
+    monkeypatch.setattr(comfy, "film", boom)
+    monkeypatch.setattr(imagegen, "free_gpu_memory", lambda **k: None)
+    monkeypatch.setattr(imagegen, "ensure_runtime", lambda *a, **k: pytest.fail("would download the built-in engine"))
+    with pytest.raises(imagegen.ImageError, match="out of memory"):
+        videogen.generate("a fox", model_id="wan22-5b")
+
+
+def test_video_listing_names_the_engine(home, monkeypatch):
+    from oracle import videogen
+    monkeypatch.setattr(imagegen, "gpu", lambda: {"vendor": None})
+    monkeypatch.setattr(imagegen, "find_binary", lambda: None)
+    monkeypatch.setattr(comfy, "can_film", lambda mid: mid in comfy.FILMS)
+    rows = {r["id"]: r for r in videogen.listing()["models"]}
+    assert rows["wan22-5b"]["engine"] == "comfyui" and rows["wan22-5b"]["steps"] == 20
+    assert "18.1 GB" in rows["wan22-5b"]["note"] and not rows["wan22-5b"]["installed"]
+    assert rows["ltx25"]["engine"] == "built-in" and rows["wan22-5b-fast"]["engine"] == "built-in"

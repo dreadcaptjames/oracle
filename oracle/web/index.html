@@ -2280,7 +2280,7 @@ async function loadVModels(){try{VMODELS=await fetch('/api/video/models').then(x
 function renderVModels(){const box=$('#vidmodels');if(!box)return;if(!VMODELS){box.innerHTML='<p class="hint">Video models are not available.</p>';return}
  const vram=(VMODELS.gpu&&VMODELS.gpu.vram_mb)||0;
  box.innerHTML=VMODELS.models.map(m=>`<label class="mrow"><input type="radio" name="defvmodel" value="${m.id}"${m.id===VMODELS.default?' checked':''}>
-  <span class="nm">${esc(m.name)}${m.installed?'':' <i class="hint">(downloads on first use)</i>'}<span class="mnote">${esc(m.note)}${vram&&vram<m.vram?' ⚠ more video memory than this card has':''}</span></span></label>`).join('');
+  <span class="nm">${esc(m.name)}${m.engine==='comfyui'?' <i class="hint">· ComfyUI</i>':''}${m.installed?'':' <i class="hint">(downloads on first use)</i>'}<span class="mnote">${esc(m.note)}${vram&&vram<m.vram?' ⚠ more video memory than this card has':''}</span></span></label>`).join('');
  box.innerHTML+=`<label class="mrow" style="display:block">Hugging Face token <span class="hint">(${VMODELS.hf_token?'saved':'only for models behind a licence, e.g. LTX-2.5'})</span>
   <input id="hftok" type="password" placeholder="${VMODELS.hf_token?'••••••• (paste a new one to replace)':'hf_…'}" style="width:100%"></label>`;
  const sc=VMODELS.step_cache||{video:true,pictures:false};

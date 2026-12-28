@@ -1135,7 +1135,7 @@ def run(graph: dict, progress=None, preview: Path | None = None, verb: str = "pa
             elif t == "executing":
                 cls = (graph.get(str(d["node"])) or {}).get("class_type", "")
                 if cls == "VAEDecode":
-                    setup._say(progress, f"{verb}: decoding the image")
+                    setup._say(progress, f"{verb}: decoding the " + ("frames" if verb == "filming" else "image"))
             elif t == "executed":
                 for img in (d.get("output") or {}).get("images", []):
                     if img.get("type") == "output":
@@ -1281,3 +1281,141 @@ def paint(m: dict, *, prompt: str, negative: str, width: int, height: int, seed:
         extra.append(str(dest))
     return {"engine": "comfyui", "family": info["family"], "steps": steps, "cfg": cfg, "sampler": comfy_sampler,
             "scheduler": scheduler, "width": width, "height": height, "device": _device, "extra": extra}
+
+
+# ---------------------------------------------------------------- video (Wan, filmed the way Easy AI Images does)
+
+W21 = "Comfy-Org/Wan_2.1_ComfyUI_repackaged"
+W22 = "Comfy-Org/Wan_2.2_ComfyUI_Repackaged"
+HELPERS.update({
+    "umt5": ("text_encoders", W22, "split_files/text_encoders/umt5_xxl_fp8_e4m3fn_scaled.safetensors"),
+    "vae-wan21": ("vae", W21, "split_files/vae/wan_2.1_vae.safetensors"),
+    "vae-wan22": ("vae", W22, "split_files/vae/wan2.2_vae.safetensors"),
+    "wan21-1.3b": ("diffusion_models", W21, "split_files/diffusion_models/wan2.1_t2v_1.3B_fp16.safetensors"),
+    "wan22-5b": ("diffusion_models", W22, "split_files/diffusion_models/wan2.2_ti2v_5B_fp16.safetensors"),
+    "wan22-t2v-high": ("diffusion_models", W22, "split_files/diffusion_models/wan2.2_t2v_high_noise_14B_fp8_scaled.safetensors"),
+    "wan22-t2v-low": ("diffusion_models", W22, "split_files/diffusion_models/wan2.2_t2v_low_noise_14B_fp8_scaled.safetensors"),
+    "wan22-i2v-high": ("diffusion_models", W22, "split_files/diffusion_models/wan2.2_i2v_high_noise_14B_fp8_scaled.safetensors"),
+    "wan22-i2v-low": ("diffusion_models", W22, "split_files/diffusion_models/wan2.2_i2v_low_noise_14B_fp8_scaled.safetensors"),
+})
+
+# ORACLE's video model id -> how ComfyUI films it (Easy AI Images' settings; sizes are multiples of `mult`).
+# GB: what the first clip downloads, before any file already on the computer is counted.
+FILMS = {
+    "wan21-1.3b": dict(kind="wan21", model="wan21-1.3b", vae="vae-wan21", steps=25, cfg=6.0, sampler="uni_pc",
+                       shift=8.0, mult=16, gb=9.8),
+    "wan22-5b": dict(kind="wan22-5b", model="wan22-5b", vae="vae-wan22", steps=20, cfg=5.0, sampler="uni_pc",
+                     shift=8.0, mult=32, gb=18.1),
+    "wan22-14b": dict(kind="wan22-14b", model="wan22-t2v-high", partner="wan22-t2v-low",
+                      image_model="wan22-i2v-high", image_partner="wan22-i2v-low", vae="vae-wan21", steps=20,
+                      cfg=3.5, sampler="euler", shift=5.0, mult=16, gb=35.6),
+}
+
+
+def can_film(model_id: str) -> bool:
+    """True when ComfyUI is on and has a recipe for this video model."""
+    return enabled() and model_id in FILMS
+
+
+def film_files(model_id: str, image: bool = False) -> list:
+    """Helper ids one clip needs (the diffusion model first)."""
+    r = FILMS[model_id]
+    pick = (lambda k: r.get("image_" + k) or r.get(k)) if image else r.get
+    return [h for h in (pick("model"), pick("partner"), "umt5", r["vae"]) if h]
+
+
+def build_video_graph(model_id: str, files: dict, *, prompt: str, negative: str, width: int, height: int,
+                      frames: int, fps: int, seed: int, steps: int, cfg: float, shift: float,
+                      start_image: str | None = None, prefix: str = "oracle-video") -> dict:
+    """A ComfyUI API graph for one Wan clip. files: helper id -> file name; start_image: in the input folder."""
+    r = FILMS[model_id]
+    image = bool(start_image)
+    names = film_files(model_id, image)
+    g = _Graph()
+
+    def unet(hid):
+        u = [g.add("UNETLoader", unet_name=files[hid], weight_dtype="default"), 0]
+        return [g.add("ModelSamplingSD3", model=u, shift=shift), 0]
+
+    model = unet(names[0])
+    partner = unet(names[1]) if r.get("partner") else None
+    clip = [g.add("CLIPLoader", clip_name=files["umt5"], type="wan", device="default"), 0]
+    vae = [g.add("VAELoader", vae_name=files[r["vae"]]), 0]
+    positive = [g.add("CLIPTextEncode", clip=clip, text=prompt), 0]
+    if cfg > 1:
+        negative_c = [g.add("CLIPTextEncode", clip=clip, text=negative), 0]
+    else:  # at CFG 1 the negative side is never read
+        negative_c = [g.add("ConditioningZeroOut", conditioning=positive), 0]
+    picture = None
+    if image:
+        picture = [g.add("LoadImage", image=start_image), 0]
+        picture = [g.add("ImageScale", image=picture, upscale_method="lanczos", width=width, height=height,
+                         crop="center"), 0]
+    size = dict(width=width, height=height, length=frames, batch_size=1)
+    if r["kind"] == "wan22-5b":
+        latent = [g.add("Wan22ImageToVideoLatent", vae=vae, **size, **({"start_image": picture} if picture else {})), 0]
+    elif picture:
+        node = g.add("WanImageToVideo", positive=positive, negative=negative_c, vae=vae, start_image=picture, **size)
+        positive, negative_c, latent = [node, 0], [node, 1], [node, 2]
+    else:
+        latent = [g.add("EmptyHunyuanLatentVideo", **size), 0]
+    common = dict(steps=steps, cfg=cfg, sampler_name=r["sampler"], scheduler="simple", positive=positive,
+                  negative=negative_c)
+    if partner:  # Wan 2.2 14B: the high-noise expert shapes the motion, the low-noise one finishes it
+        half = max(1, steps // 2)
+        begun = [g.add("KSamplerAdvanced", model=model, add_noise="enable", noise_seed=seed, latent_image=latent,
+                       start_at_step=0, end_at_step=half, return_with_leftover_noise="enable", **common), 0]
+        done = [g.add("KSamplerAdvanced", model=partner, add_noise="disable", noise_seed=0, latent_image=begun,
+                      start_at_step=half, end_at_step=10000, return_with_leftover_noise="disable", **common), 0]
+    else:
+        done = [g.add("KSampler", model=model, seed=seed, latent_image=latent, denoise=1.0, **common), 0]
+    pixels = [g.add("VAEDecode", samples=done, vae=vae), 0]
+    clip_out = [g.add("CreateVideo", images=pixels, fps=float(fps)), 0]
+    g.add("SaveVideo", video=clip_out, filename_prefix=prefix, format="mp4", **{"format.codec": "h264"})
+    return g.nodes
+
+
+def ensure_film_files(model_id: str, image: bool = False, progress=None) -> dict:
+    """Download what a clip needs (once), reusing any copy already on the computer. Returns id -> file name."""
+    from .imagegen import download
+    out = {}
+    for hid in film_files(model_id, image):
+        have = find_helper(hid)
+        if not have:
+            kind, repo, file = HELPERS[hid]
+            have = models_dir() / kind / Path(file).name
+            have.parent.mkdir(parents=True, exist_ok=True)
+            what = "the video model" if kind == "diffusion_models" else "a video helper file"
+            download(HF.format(repo=repo, file=file), have, progress, f"downloading {what} ({have.name})")
+        out[hid] = have.name
+    return out
+
+
+def film(model_id: str, *, prompt: str, negative: str, width: int, height: int, frames: int, fps: int, seed: int,
+         steps: int | None = None, cfg: float | None = None, shift: float | None = None,
+         init_image: str | None = None, progress=None) -> dict:
+    """Film one clip with ComfyUI. Returns {path (an MP4 in the engine's output folder), settings used}."""
+    if model_id not in FILMS:
+        raise ComfyError(f"ComfyUI has no recipe for the video model {model_id!r}")
+    r = FILMS[model_id]
+    files = ensure_film_files(model_id, bool(init_image), progress)
+    start(progress)
+    steps = max(1, min(int(steps or r["steps"]), 80))
+    cfg = float(r["cfg"] if cfg in (None, "") else cfg)
+    shift = float(r["shift"] if shift in (None, "") else shift)
+    mult = r["mult"]
+    width, height = (max(256, min(int(v) // mult * mult, 1280)) for v in (width, height))
+    frames = max(5, (int(frames) - 1) // 4 * 4 + 1)
+    staged = _stage_input(init_image, "start") if init_image else None
+    try:
+        graph = build_video_graph(model_id, files, prompt=prompt, negative=negative, width=width, height=height,
+                                  frames=frames, fps=fps, seed=seed, steps=steps, cfg=cfg, shift=shift,
+                                  start_image=staged, prefix=f"oracle-video-{seed}")
+        out = [f for f in run(graph, progress, verb="filming", timeout=3 * 3600) if f.exists()]
+    finally:
+        if staged:
+            (_data_dir("input") / staged).unlink(missing_ok=True)
+    if not out:
+        raise ComfyError("the video engine finished without saving a clip")
+    return {"path": out[0], "width": width, "height": height, "frames": frames, "steps": steps, "cfg": cfg,
+            "shift": shift, "sampler": r["sampler"], "device": _device}

@@ -164,6 +164,7 @@ def missing_flags(m: dict, helptext: str | None = None) -> list:
 
 
 def listing() -> dict:
+    from . import comfy
     d = imagegen.root() / "models"
     out = []
     for mid in MODELS:
@@ -175,11 +176,20 @@ def listing() -> dict:
         files = list(m["files"].values()) + list((m.get("image_files") or {}).values())
         note = m["note"] + (" Needs a newer image engine than the one installed (it updates with ORACLE's "
                             "patch updates)." if lacking else "")
+        installed = all((d / f[0]).exists() for f in m["files"].values())
+        engine = "built-in"
+        if comfy.can_film(mid):  # ComfyUI films it, from its own (safetensors) copies of the files
+            engine, lacking = "comfyui", []
+            installed = all(comfy.find_helper(h) for h in comfy.film_files(mid))
+            note = m["note"]
+            if not installed:
+                note += f" Films with ComfyUI; the first clip downloads up to {comfy.FILMS[mid]['gb']:g} GB."
         out.append({"id": mid, "name": m["name"], "note": note, "image": m["image"], "vram": m["vram"],
-                    "ready": not lacking,
-                    "installed": all((d / f[0]).exists() for f in m["files"].values()),
-                    "fps": m["fps"], "steps": m["steps"], "cfg": m["cfg"], "flow_shift": m["flow_shift"],
-                    "sizes": m["sizes"]})
+                    "ready": not lacking, "engine": engine,
+                    "installed": installed,
+                    "fps": m["fps"], "sizes": m["sizes"],
+                    **({k: comfy.FILMS[mid][c] for k, c in (("steps", "steps"), ("cfg", "cfg"), ("flow_shift", "shift"))}
+                       if engine == "comfyui" else {"steps": m["steps"], "cfg": m["cfg"], "flow_shift": m["flow_shift"]})})
     return {"models": out, "default": default_id(), "exports": EXPORTS, "gpu": imagegen.gpu(),
             "hf_token": bool(imagegen.hf_token()), "step_cache": imagegen.step_cache_settings()}
 
@@ -357,6 +367,16 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
         # the first model's own defaults (FastWan's 3 steps at CFG 1, say) would ruin the all-rounder's clip
         steps, cfg, flow_shift, fps = (None if v == src.get(k) else v for k, v in
                                        (("steps", steps), ("cfg", cfg), ("flow_shift", flow_shift), ("fps", fps)))
+    from . import comfy
+    if not _safe and comfy.can_film(m["id"]):
+        try:
+            return _film_with_comfy(m, prompt, shape, length, init_image, negative, seed, progress, width, height,
+                                    seconds, fps, steps, cfg, flow_shift)
+        except comfy.ComfyError as e:
+            if not _builtin_ready(m, bool(init_image)):
+                raise ImageError(str(e))
+            setup._say(progress, f"ComfyUI couldn't film this ({str(e)[:160]}); using the built-in engine")
+            comfy.free()
     ltx = m.get("family") == "ltx"
     binary = imagegen.ensure_runtime(progress, need_video=True, need=("--audio-vae",) if ltx else ())
     helptext = imagegen._supported(binary)
@@ -493,6 +513,46 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
     return {"path": str(out), "poster": str(thumbnail(out)), "seed": seed, "seconds": round(time.time() - t0, 1),
             "duration": info["seconds"], "width": info["width"] or w, "height": info["height"] or h,
             "mode": "image" if init_image else "text", "settings": settings}
+
+
+def _builtin_ready(m: dict, image: bool = False) -> bool:
+    """True when the built-in engine already has this model's files (so falling back downloads nothing)."""
+    files = m.get("image_files") if image and m.get("image_files") else m["files"]
+    return all((imagegen.root() / "models" / name).exists() for name, _url in files.values())
+
+
+def _film_with_comfy(m, prompt, shape, length, init_image, negative, seed, progress, width, height, seconds, fps,
+                     steps, cfg, flow_shift) -> dict:
+    """Film through ComfyUI. Settings left at the built-in engine's defaults take ComfyUI's own recipe."""
+    from . import comfy, sdserver
+    w, h = m["sizes"].get(shape, m["sizes"]["landscape"])
+    if width and height:
+        w, h = int(width), int(height)
+    frames = frames_for(seconds, m["fps"]) if seconds else FRAMES.get(length, FRAMES["normal"])
+    fps = max(8, min(int(fps or m["fps"]), 30))
+    keep = lambda v, k: None if v in (None, "") or v == m.get(k) else v  # noqa: E731
+    seed = random.randint(1, 2**31 - 1) if seed in (None, "", -1) else int(seed)
+    sdserver.stop()  # two engines can't share an 8 GB card
+    imagegen.free_gpu_memory(keep_image_model=True)
+    t0 = time.time()
+    used = comfy.film(m["id"], prompt=prompt, negative=negative, width=w, height=h, frames=frames, fps=fps,
+                      seed=seed, steps=keep(steps, "steps"), cfg=keep(cfg, "cfg"), shift=keep(flow_shift, "flow_shift"),
+                      init_image=init_image, progress=progress)
+    setup._say(progress, "filming: encoding the MP4")
+    out = videos_dir() / f"oracle-{time.strftime('%Y%m%d-%H%M%S')}-{seed}.mp4"
+    try:
+        to_mp4(Path(used["path"]), out)
+    finally:
+        Path(used["path"]).unlink(missing_ok=True)
+    info = probe(out)
+    settings = {"engine": "comfyui", "model_id": m["id"], "model": m["name"], "prompt": prompt, "negative": negative,
+                "width": used["width"], "height": used["height"], "seconds": round(used["frames"] / m["fps"], 1),
+                "fps": fps, "steps": used["steps"], "cfg": used["cfg"], "flow_shift": used["shift"],
+                "sampler": used["sampler"], "seed": seed, "shape": shape}
+    return {"path": str(out), "poster": str(thumbnail(out)), "seed": seed, "seconds": round(time.time() - t0, 1),
+            "duration": info["seconds"], "width": info["width"] or used["width"],
+            "height": info["height"] or used["height"], "mode": "image" if init_image else "text",
+            "settings": settings}
 
 
 def export(path: Path, fmt: str) -> Path:
