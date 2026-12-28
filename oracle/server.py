@@ -640,7 +640,8 @@ def make_handler(oracle, remote=False, lock=None):
                 except ValueError as e:
                     return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
                 return self._send(200, json.dumps({"subjects": subjects.listing()}).encode(), "application/json")
-            if self.path in ("/api/benchmark", "/api/warm", "/api/helper", "/api/adult/writer", "/api/comfy/setup"):
+            if self.path in ("/api/benchmark", "/api/warm", "/api/helper", "/api/adult/writer", "/api/comfy/setup",
+                             "/api/comfy/editor"):
                 return self._speed_api()
             if self.path == "/api/devices":
                 from . import devices
@@ -1600,7 +1601,12 @@ def make_handler(oracle, remote=False, lock=None):
                 if lock.locked():
                     return self._event("error", "ORACLE is busy; try again when it has finished")
                 with lock:
-                    if self.path == "/api/comfy/setup":  # build the ComfyUI picture engine
+                    if self.path == "/api/comfy/editor":  # ComfyUI's own node editor, in the browser
+                        from . import comfy
+                        url = comfy.start(lambda m: self._event("status", m))
+                        webbrowser.open(url)
+                        self._event("done", {"url": url})
+                    elif self.path == "/api/comfy/setup":  # build the ComfyUI picture engine
                         from . import comfy
                         comfy.install(lambda m: self._event("status", m))
                         self._event("done", devices.info())
