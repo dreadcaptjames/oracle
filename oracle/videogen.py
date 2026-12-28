@@ -133,7 +133,13 @@ def auto_default() -> str:
 def set_default(model_id: str):
     if model_id not in MODELS:
         raise ImageError(f"no video model called {model_id!r}")
-    _settings_path().write_text(json.dumps({"default": model_id}))
+    try:  # keep the file's other settings (e.g. "keyframe")
+        s = json.loads(_settings_path().read_text())
+        s = s if isinstance(s, dict) else {}
+    except Exception:
+        s = {}
+    s["default"] = model_id
+    _settings_path().write_text(json.dumps(s))
 
 
 def model(model_id: str | None = None) -> dict:

@@ -114,3 +114,17 @@ def test_video_served_with_ranges(tmp_path, monkeypatch):
             urllib.request.urlopen(f"http://127.0.0.1:{srv.server_port}/api/video/file/..%2Fsecret.mp4")
     finally:
         srv.shutdown()
+
+
+def test_choosing_a_default_keeps_other_video_settings(tmp_path, monkeypatch):
+    import json
+    monkeypatch.setattr(imagegen.setup, "data_dir", lambda: tmp_path)
+    p = imagegen.root() / "video-settings.json"
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps({"keyframe": False}))
+    videogen.set_default("wan22-5b")
+    assert json.loads(p.read_text()) == {"keyframe": False, "default": "wan22-5b"}
+    assert videogen.default_id() == "wan22-5b"
+    p.write_text("not json")
+    videogen.set_default("wan21-1.3b")
+    assert videogen.default_id() == "wan21-1.3b"
