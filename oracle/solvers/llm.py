@@ -221,6 +221,14 @@ class LocalLLMSolver(Solver):
             images = [str(vision_image(p)) for p in images]
         extra = sum(vision_tokens(p) for p in images or [])
         prompt = fit_prompt(prompt, top - (max_tokens or REPLY_ROOM) - tokens(system) - extra)
+        if not images:
+            from .. import pool
+            if pool.use(m):  # too big for this card: run it across this computer and a paired one
+                try:
+                    return pool.chat(m, [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+                                     temperature, on_token, max_tokens, self.max_context(m))
+                except pool.Unavailable:
+                    pass  # nothing was produced yet: run it here on Ollama as usual
         payload = {"model": m, "system": system, "prompt": prompt, "think": False,  # ORACLE asks for <think> itself
                    "stream": on_token is not None,
                    "options": {"temperature": temperature,
@@ -272,6 +280,12 @@ class LocalLLMSolver(Solver):
         native = thinking_mode() == "native" and "<think>" in system  # only where ORACLE would ask for thinking
         if native:
             sysmsg["content"] = f"Today's date is {datetime.date.today():%A, %d %B %Y}.\n" + _native_system(system)
+        from .. import pool
+        if not any(x.get("images") for x in msgs) and pool.use(m):  # too big for one card: use both computers
+            try:
+                return pool.chat(m, [sysmsg] + msgs, temperature, on_token, max_tokens, self.max_context(m), native)
+            except pool.Unavailable:
+                pass  # nothing was produced yet: run it here on Ollama as usual
         payload = {"model": m, "stream": on_token is not None, "messages": [sysmsg] + msgs, "think": native,
                    "options": {"temperature": temperature, "num_ctx": self.num_ctx(used, m, max_tokens)}}
         if _on_cpu():

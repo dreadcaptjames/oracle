@@ -2714,6 +2714,8 @@ function renderPeers(){const box=$('#peerbox');if(!box)return;
   ${allowed}
   <div class="lbl" style="margin-top:.8em">Send pictures and videos to</div>
   <select id="peerroute">${opt('auto','Automatic (share batches; single pictures go to a stronger computer when it\'s free)')}${opt('local','This computer only')}${comp.map(c=>opt(c.id,'Always '+c.name+' when it can (keeps this one free for chat)')).join('')}</select>
+  <label class="sw" style="margin-top:.6em"><input type="checkbox" id="peerpool" ${P.pool?'checked':''}> Run big chat models across both computers</label>
+  <p class="hint">When a chat model is too big for this graphics card but fits the two cards together, it's shared between this computer and a paired one (the other needs “Let other computers use this one” on). The first load sends part of the model over the network, so a wired connection is much faster than Wi-Fi. Replies are slower than on one big card, but much faster than spilling onto the processor.</p>
   ${rows||'<p class="hint">No other computers paired yet.</p>'}
   <div class="addrow"><button class="btn" id="peerfind">Find computers</button><input id="peeraddr" placeholder="or type an address (e.g. 192.168.1.20)" aria-label="Other computer's address"></div>
   ${found}
@@ -2723,6 +2725,7 @@ function renderPeers(){const box=$('#peerbox');if(!box)return;
  $('#peershare').onchange=async e=>{try{await call('/api/peers/settings',{sharing:e.target.checked})}catch(err){e.target.checked=!e.target.checked}renderPeers()};
  const nc=$('#peercode');if(nc)nc.onclick=async()=>{await call('/api/peers/settings',{new_code:true});renderPeers()};
  $('#peerroute').onchange=async e=>{await call('/api/peers/settings',{route:e.target.value})};
+ $('#peerpool').onchange=async e=>{try{await call('/api/peers/settings',{pool:e.target.checked})}catch(err){e.target.checked=!e.target.checked}};
  box.querySelectorAll('[data-peerdel]').forEach(b=>b.onclick=async()=>{await call('/api/peers/remove',{id:b.dataset.peerdel});loadPeers()});
  const askPin=a=>{$('#peeraddr').value=a;$('#peerpairrow').hidden=false;$('#peerpin').focus()};
  box.querySelectorAll('[data-peerpick]').forEach(b=>b.onclick=()=>askPin(b.dataset.peerpick));

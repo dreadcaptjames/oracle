@@ -14,10 +14,17 @@ time, each taking the next picture when it's done, and the other computer fixes 
 With a named computer as the route, that one takes the whole batch and this one only makes what it can't, so
 this computer's card stays free (e.g. for the chat model).
 
+Big chat models (oracle/pool.py): with "Run big chat models across both computers" on, a chat model too big for
+this card but small enough for both is run by llama.cpp with its layers split between the two cards. The other
+computer's llama.cpp rpc-server listens only on 127.0.0.1 and is reached through this listener's authenticated
+/peer/pool/connect, never directly from the network.
+
 Safety and privacy:
   * only paired computers can send work: each holds a long random token, of which the sharing computer keeps
     only a hash; removing a computer on either side ends the pairing
-  * this listener answers nothing else: no chats, files, settings or collections are reachable through it
+  * this listener answers nothing else: no chats, files, settings or collections are reachable through it (a
+    lent card only does arithmetic on model numbers; the words of the chat stay on the computer that asked,
+    which applies all of its own checks before and after, exactly as when it runs a model alone)
   * the sharing computer checks every prompt itself, with its own rules, before painting it
   * the files that come back are kept only on the computer that asked; the sharing computer deletes its copy
   * plain home-network traffic isn't encrypted, so pair computers only on networks you trust (or over Tailscale)
@@ -93,6 +100,7 @@ def _load() -> dict:
     d.setdefault("allowed", {})
     d.setdefault("paired", {})
     d.setdefault("route", "auto")
+    d.setdefault("pool", False)
     return d
 
 
@@ -122,7 +130,18 @@ def settings() -> dict:
             "code": code, "code_minutes": max(0, round((_code["expires"] - time.time()) / 60)) if code else 0,
             "allowed": [{"id": k, "name": v.get("name", "")} for k, v in d["allowed"].items()],
             "paired": [{"id": k, "name": v.get("name", ""), "url": v.get("url", "")} for k, v in d["paired"].items()],
-            "route": d["route"] if d["route"] in ROUTES or d["route"] in d["paired"] else "auto"}
+            "route": d["route"] if d["route"] in ROUTES or d["route"] in d["paired"] else "auto",
+            "pool": bool(d.get("pool"))}
+
+
+def set_pool(on: bool):
+    """Run chat models too big for this card across this computer and a paired one (oracle/pool.py)."""
+    d = _load()
+    d["pool"] = bool(on)
+    _save(d)
+    if not on:
+        from . import pool
+        pool.stop()
 
 
 def set_route(route: str):
@@ -209,7 +228,13 @@ def status_here() -> dict:
         videos = {}
     return {"id": _load()["id"], "name": _load()["name"], "version": __version__, "gpu": g, "power": power(g),
             "busy": bool((lock and lock.locked()) or _forwarding[0]), "images": images, "loras": loras,
-            "videos": videos}
+            "videos": videos, "pool": True, "pooling": _pooling_name()}
+
+
+def _pooling_name() -> str:
+    from . import pool
+    pid = pool.serving()
+    return (_load()["allowed"].get(pid) or {}).get("name", "another computer") if pid else ""
 
 
 # ---------------------------------------------------------------- the listener (on the sharing computer)
@@ -278,8 +303,36 @@ class _Handler(BaseHTTPRequestHandler):
                 return self._json(200, {"stopped": bool(job)})
             if self.path == "/peer/run":
                 return self._run(pid, name, self._body())
+            if self.path.startswith("/peer/pool/"):
+                return self._pool(pid)
         except PeerError as e:
             return self._json(400, {"error": str(e)})
+        self._json(404, {"error": "not found"})
+
+    def _pool(self, pid):
+        """Lend this graphics card to a paired computer's big chat model (oracle/pool.py)."""
+        from . import pool
+        if self.path == "/peer/pool/start":
+            self._body()
+            try:
+                return self._json(200, pool.serve_start(pid))
+            except Exception as e:
+                return self._json(503, {"error": str(e)[:300]})
+        if self.path == "/peer/pool/stop":
+            self._body()
+            if pool.serving() == pid:
+                pool.serve_stop()
+            return self._json(200, {"ok": True})
+        if self.path == "/peer/pool/connect":
+            if pool.serving() != pid:
+                return self._json(409, {"error": "not lending to that computer"})
+            self.send_response(200)
+            self.send_header("Content-Type", "application/octet-stream")
+            self.end_headers()
+            self.wfile.flush()
+            self.close_connection = True
+            pool.serve_connect(self.connection, self.rfile.read1)
+            return
         self._json(404, {"error": "not found"})
 
     def _pair(self, body):
@@ -460,6 +513,8 @@ def stop():
             u.close()
         except OSError:
             pass
+    from . import pool
+    pool.serve_stop()  # sharing off: stop lending this card too
 
 
 # ---------------------------------------------------------------- finding and pairing (on the asking computer)

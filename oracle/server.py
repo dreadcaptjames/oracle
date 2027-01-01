@@ -458,6 +458,8 @@ def make_handler(oracle, remote=False, lock=None):
                             peers.set_route(str(body["route"]))
                         if "sharing" in body:
                             peers.set_sharing(bool(body["sharing"]), lock)
+                        if "pool" in body:
+                            peers.set_pool(bool(body["pool"]))
                         if body.get("new_code"):
                             peers.new_code()
                         out = peers.settings()
