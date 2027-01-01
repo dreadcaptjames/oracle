@@ -1024,6 +1024,7 @@ body.code #q::placeholder{color:var(--accent2)}
   <div class="group"><div class="lbl">Library &amp; memory</div><div id="libbox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Storage</div><div id="stobox" class="imgmodels"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Remote access</div><div id="rembox"><p class="hint">Loading…</p></div></div>
+  <div class="group"><div class="lbl">Other computers</div><div id="peerbox"><p class="hint">Loading…</p></div></div>
   <div class="group"><div class="lbl">Connections</div>
     <div id="connbox" class="imgmodels"></div>
     <details class="conn"><summary>GitHub</summary>
@@ -1064,7 +1065,7 @@ body.code #q::placeholder{color:var(--accent2)}
  const TABS=[['look','Look',['Theme','Accent colour','Background','Wallpaper','Glass','Corners','Text size','Reading width','Reading font','Spacing','Motion','']],
   ['answers','Answers',['Answers appear','Web search','Collections','Library & memory']],
   ['create','Create',['Pictures & videos','Image models','Video models','Taste engine','Learned subjects','Fonts']],
-  ['system','System',['Processing','Storage','Remote access','Connections','Update settings']]];
+  ['system','System',['Processing','Storage','Remote access','Other computers','Connections','Update settings']]];
  const head=S.querySelector('.panel-head'),groups=[...S.querySelectorAll(':scope>.group')];
  const name=g=>{const l=g.querySelector('.lbl,label');return g.querySelector('#reset')?'':(l?l.textContent.replace(/\s*\d+%$/,'').replace(/ +\S*%$/,'').trim():'')};
  const upd=groups.find(g=>name(g)==='Updates');
@@ -2695,6 +2696,42 @@ async function renderRemote(){const box=$('#rembox');if(!box||!REM)return;
  const ro=$('#remout');if(ro)ro.onclick=async()=>{REM=Object.assign(REM,await jpost('/api/remote/signout-all'));toast('All other devices signed out');renderRemote()}}
 $('#openSettings').addEventListener('click',loadRemote);
 loadRemote();
+
+/* =========================================================== other computers (share a graphics card on the network) */
+let PEER=null,PEERFOUND=[];
+async function loadPeers(){try{const r=await fetch('/api/peers');PEER=r.ok?await r.json():null}catch(e){PEER=null}renderPeers()}
+function renderPeers(){const box=$('#peerbox');if(!box)return;
+ if(document.body.classList.contains('is-remote')){const g=box.closest('.group');if(g)g.hidden=true;return}
+ if(!PEER){box.innerHTML='<p class="hint">Couldn\'t load this.</p>';return}
+ const P=PEER,comp=P.computers||[];
+ const opt=(v,t)=>`<option value="${esc(v)}" ${P.route===v?'selected':''}>${esc(t)}</option>`;
+ const rows=comp.map(c=>`<div class="addrow"><span><b>${esc(c.name)}</b> <span class="hint">${c.online?esc(c.gpu||'no graphics card')+(c.busy?' · busy':' · ready'):'offline: '+esc(c.why||'')}</span></span><button class="btn" data-peerdel="${esc(c.id)}">Remove</button></div>`).join('');
+ const found=PEERFOUND.filter(f=>!f.paired).map(f=>`<div class="addrow"><span><b>${esc(f.name)}</b> <span class="hint">${esc(f.address)}</span></span><button class="btn" data-peerpick="${esc(f.address)}">Pair…</button></div>`).join('');
+ const allowed=(P.allowed||[]).map(c=>`<div class="addrow"><span>${esc(c.name)} <span class="hint">can use this computer</span></span><button class="btn" data-peerdel="${esc(c.id)}">Remove</button></div>`).join('');
+ box.innerHTML=`<p class="hint">Two computers on the same network, both running ORACLE, can share the work: pictures and videos go to whichever has the stronger graphics card when it's free, and the finished file comes back here. If the other computer is off or busy, it's made here as usual.</p>
+  <div class="addrow"><input id="peername" value="${esc(P.name)}" aria-label="This computer's name" maxlength="40"><button class="btn" id="peernamesave">Rename</button></div>
+  <label class="sw"><input type="checkbox" id="peershare" ${P.sharing?'checked':''}> Let other computers on this network use this one</label>
+  ${P.sharing?(P.running?`<p class="hint">On the other computer, open Settings → Other computers, press <b>Find</b> and pair with this code: <b style="font-size:1.3em;letter-spacing:.15em">${esc(P.code||'——')}</b>${P.code?` (works for ${P.code_minutes} min)`:''} <button class="btn" id="peercode">New code</button><br>This computer's address: <code>${esc((P.address||'?')+':'+P.port)}</code>. If Windows asks, allow ORACLE on <b>private</b> networks. Only pair on networks you trust (at home, or over Tailscale): the connection between the two isn't encrypted.</p>`:`<p class="hint">Sharing is on but port ${P.port} couldn't be opened; another program may be using it.</p>`):''}
+  ${allowed}
+  <div class="lbl" style="margin-top:.8em">Send pictures and videos to</div>
+  <select id="peerroute">${opt('auto','Automatic (a stronger computer when it\'s free)')}${opt('local','This computer only')}${comp.map(c=>opt(c.id,'Always '+c.name+' when it can')).join('')}</select>
+  ${rows||'<p class="hint">No other computers paired yet.</p>'}
+  <div class="addrow"><button class="btn" id="peerfind">Find computers</button><input id="peeraddr" placeholder="or type an address (e.g. 192.168.1.20)" aria-label="Other computer's address"></div>
+  ${found}
+  <div class="addrow" id="peerpairrow" hidden><input id="peerpin" inputmode="numeric" maxlength="6" placeholder="6-digit code from the other computer" aria-label="Pairing code"><button class="btn" id="peerpair">Pair</button></div>`;
+ const call=async(u,b)=>{try{const o=await jpost(u,b);if(o&&o.id&&o.route!==undefined)Object.assign(PEER,o);return o}catch(e){toast(e.message);throw e}};
+ $('#peernamesave').onclick=async()=>{await call('/api/peers/settings',{name:$('#peername').value});toast('Renamed');loadPeers()};
+ $('#peershare').onchange=async e=>{try{await call('/api/peers/settings',{sharing:e.target.checked})}catch(err){e.target.checked=!e.target.checked}renderPeers()};
+ const nc=$('#peercode');if(nc)nc.onclick=async()=>{await call('/api/peers/settings',{new_code:true});renderPeers()};
+ $('#peerroute').onchange=async e=>{await call('/api/peers/settings',{route:e.target.value})};
+ box.querySelectorAll('[data-peerdel]').forEach(b=>b.onclick=async()=>{await call('/api/peers/remove',{id:b.dataset.peerdel});loadPeers()});
+ const askPin=a=>{$('#peeraddr').value=a;$('#peerpairrow').hidden=false;$('#peerpin').focus()};
+ box.querySelectorAll('[data-peerpick]').forEach(b=>b.onclick=()=>askPin(b.dataset.peerpick));
+ $('#peeraddr').oninput=e=>{$('#peerpairrow').hidden=!e.target.value.trim()};
+ $('#peerfind').onclick=async e=>{e.target.disabled=true;e.target.textContent='Looking…';try{PEERFOUND=(await call('/api/peers/find')).found||[]}catch(err){}renderPeers();if(!PEERFOUND.filter(f=>!f.paired).length)toast('No sharing computers found. Turn on “Let other computers use this one” there, or type its address')};
+ $('#peerpair').onclick=async e=>{e.target.disabled=true;try{const o=await call('/api/peers/pair',{address:$('#peeraddr').value,code:$('#peerpin').value});toast('Paired with '+o.name);PEERFOUND=[];loadPeers()}catch(err){e.target.disabled=false}}}
+$('#openSettings').addEventListener('click',loadPeers);
+loadPeers();
 
 /* =========================================================== connections (GitHub, Google) */
 let CONN={github:{},google:{}};

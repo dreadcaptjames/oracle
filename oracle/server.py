@@ -208,6 +208,11 @@ def make_handler(oracle, remote=False, lock=None):
                 out = rm.settings()
                 out["remote"] = remote
                 return self._send(200, json.dumps(out).encode(), "application/json")
+            if self.path == "/api/peers":
+                from . import peers
+                out = peers.settings()
+                out["computers"] = [{k: v for k, v in r.items() if k != "_s"} for r in peers.statuses()]
+                return self._send(200, json.dumps(out).encode(), "application/json")
             if self.path in ("/", "/index.html"):
                 return self._send(200, page, "text/html; charset=utf-8")
             if self.path == "/api/status":
@@ -439,6 +444,32 @@ def make_handler(oracle, remote=False, lock=None):
                     else:
                         return self._send(404, b"not found", "text/plain")
                 except ValueError as e:
+                    return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
+                return self._send(200, json.dumps(out).encode(), "application/json")
+            if self.path.startswith("/api/peers/"):  # on the computer itself (other devices are refused above)
+                from . import peers
+                try:
+                    n = int(self.headers.get("Content-Length", 0))
+                    body = json.loads(self.rfile.read(min(n, 10_000)) or b"{}")
+                    if self.path == "/api/peers/settings":
+                        if "name" in body:
+                            peers.set_name(body["name"])
+                        if "route" in body:
+                            peers.set_route(str(body["route"]))
+                        if "sharing" in body:
+                            peers.set_sharing(bool(body["sharing"]), lock)
+                        if body.get("new_code"):
+                            peers.new_code()
+                        out = peers.settings()
+                    elif self.path == "/api/peers/find":
+                        out = {"found": peers.find()}
+                    elif self.path == "/api/peers/pair":
+                        out = peers.pair(str(body.get("address", "")), str(body.get("code", "")))
+                    elif self.path == "/api/peers/remove":
+                        peers.remove(str(body.get("id", ""))); out = peers.settings()
+                    else:
+                        return self._send(404, b"not found", "text/plain")
+                except (ValueError, peers.PeerError) as e:
                     return self._send(400, json.dumps({"error": str(e)}).encode(), "application/json")
                 return self._send(200, json.dumps(out).encode(), "application/json")
             if self.path == "/api/cancel":
@@ -2150,6 +2181,9 @@ def main(argv=None):
     if remote.start(oracle, handler.lock):  # turned on in Settings -> Remote access
         ad = remote.addresses()
         print("✧ Remote access is on: " + "  ".join(x for x in (ad.get("lan"), ad.get("tailscale")) if x))
+    from . import peers
+    if peers.start(handler.lock):  # turned on in Settings -> Other computers
+        print(f"✧ Sharing this computer with others on the network (port {peers.PORT})")
     if not a.no_browser:
         threading.Timer(0.5, webbrowser.open, [url]).start()
     try:

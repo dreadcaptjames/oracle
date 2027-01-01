@@ -90,6 +90,8 @@ def negative(neg: str) -> str:
     """With adult content on, always keep youth-suggesting features out of the picture."""
     if not enabled():
         return neg or ""
+    if ALWAYS_AVOID in (neg or ""):
+        return neg
     return ", ".join(x for x in (neg, ALWAYS_AVOID) if x)
 
 

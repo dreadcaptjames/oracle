@@ -37,7 +37,7 @@ PORT = int(os.environ.get("ORACLE_REMOTE_PORT", "47778"))
 SESSION_DAYS = 30
 COOKIE = "oracle_session"
 LOCAL_ONLY = re.compile(
-    r"^/api/(remote/(?!login|logout|whoami)|connections/|updates/(restart|settings|rollback)|"
+    r"^/api/(remote/(?!login|logout|whoami)|peers|connections/|updates/(restart|settings|rollback)|"
     r"image/models/(token|open)|storage/|library/open|metasearch|code/open-local|fonts/open|design/open|projects/open|video/open|audio/open|image/open)")
 
 _server = {"srv": None, "thread": None}

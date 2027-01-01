@@ -481,6 +481,13 @@ def generate(prompt: str, negative: str = DEFAULT_NEGATIVE, width: int = 1024, h
     adult.check(prompt)
     negative = adult.negative(negative)
     m = imagemodels.get(model_id)
+    from . import peers  # another computer on this network may paint it (Settings → Other computers)
+    sent = peers.maybe_send("image", dict(prompt=prompt, negative=negative, width=width, height=height, seed=seed,
+                                          strength=strength, model_id=m["id"], steps=steps, cfg=cfg, sampler=sampler,
+                                          clip_skip=clip_skip, loras=loras),
+                            {"init_image": init_image, "mask": mask}, m, progress)
+    if sent:
+        return sent
     preset = imagemodels.PRESETS[m["preset"]]
     painted = _paint_with_comfy(m, preset, prompt, negative, width, height, seed, progress, init_image, strength,
                                 steps, cfg, sampler, clip_skip, loras, mask)

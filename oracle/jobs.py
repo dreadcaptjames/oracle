@@ -92,13 +92,18 @@ def _kill(p):
         pass
 
 
+def cancel_one(job: Job):
+    """Stop one job (e.g. a picture another computer asked for) and the programs it started."""
+    job.event.set()
+    with job.lock:
+        for p in list(job.procs):
+            _kill(p)
+
+
 def cancel() -> int:
     """Stop everything in progress. Returns how many jobs were stopped."""
     with _active_lock:
         jobs = list(_active)
     for job in jobs:
-        job.event.set()
-        with job.lock:
-            for p in list(job.procs):
-                _kill(p)
+        cancel_one(job)
     return len(jobs)

@@ -71,6 +71,12 @@ def _video_test(progress=None) -> list:
 
 
 def run(llm, picture: bool = False, progress=None, video: bool = False) -> dict:
+    from . import peers
+    with peers.local_only():  # a speed test times this computer, never another one on the network
+        return _run(llm, picture, progress, video)
+
+
+def _run(llm, picture: bool = False, progress=None, video: bool = False) -> dict:
     say = progress or (lambda m: None)
     from . import imagegen, devices
     g = imagegen.gpu() or {}

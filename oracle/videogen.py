@@ -373,6 +373,14 @@ def generate(prompt: str, shape: str = "landscape", length: str = "normal", init
         # the first model's own defaults (FastWan's 3 steps at CFG 1, say) would ruin the all-rounder's clip
         steps, cfg, flow_shift, fps = (None if v == src.get(k) else v for k, v in
                                        (("steps", steps), ("cfg", cfg), ("flow_shift", flow_shift), ("fps", fps)))
+    if not _safe:
+        from . import peers  # another computer on this network may film it (Settings → Other computers)
+        sent = peers.maybe_send("video", dict(prompt=prompt, shape=shape, length=length, negative=negative, seed=seed,
+                                              model_id=m["id"], width=width, height=height, seconds=seconds, fps=fps,
+                                              steps=steps, cfg=cfg, flow_shift=flow_shift),
+                                {"init_image": init_image}, m, progress)
+        if sent:
+            return sent
     from . import comfy
     if not _safe and comfy.can_film(m["id"]):
         try:

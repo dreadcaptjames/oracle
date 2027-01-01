@@ -187,6 +187,11 @@ def main(argv=None):
         remote.start(oracle, handler.lock)
     except Exception as e:
         _log(f"remote access not started: {e}")
+    try:  # other computers on the network (Settings -> Other computers)
+        from . import peers
+        peers.start(handler.lock)
+    except Exception as e:
+        _log(f"sharing not started: {e}")
     threading.Thread(target=srv.serve_forever, daemon=True).start()
     start_setup(oracle)  # fetch the reasoning runtime/model in the background
     try:  # got this far on a patch: it works, keep it
