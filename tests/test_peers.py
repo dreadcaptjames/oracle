@@ -52,6 +52,9 @@ SERVE = textwrap.dedent('''
     peers.status_here = status
     def do(kind, args, say):
         adult.check(args["prompt"])
+        fin = args.pop("finish", None)
+        if "slow" in args["prompt"]:
+            time.sleep(0.4)
         if "refuse-me" in args["prompt"]:
             raise adult.Refused("ORACLE won't paint this")
         if "break" in args["prompt"]:
@@ -61,7 +64,11 @@ SERVE = textwrap.dedent('''
         d = imagegen.images_dir(); d.mkdir(parents=True, exist_ok=True)
         out = d / "oracle-test.png"
         out.write_bytes(b"PNG" + init + repr(sorted(args.items())).encode())
-        return {"path": str(out), "seed": 7, "seconds": 1.0, "settings": {"model": args.get("model_id"), "steps": 2}}
+        r = {"path": str(out), "seed": 7, "seconds": 1.0, "settings": {"model": args.get("model_id"), "steps": 2,
+             "loras": [], "width": 512, "height": 512}}
+        if fin:
+            r.update(finished=True, extra={"faces": 1} if fin.get("fix_faces") else {}, notes=["Fixed 1 face(s)"])
+        return r
     peers._do = do
     peers.set_sharing(True)
     print(peers.settings()["code"], flush=True)
@@ -281,3 +288,149 @@ def test_generate_hands_over_before_painting(here, monkeypatch):
     assert adult.negative(r["args"]["negative"]).count(adult.ALWAYS_AVOID) == 1  # not added twice over there
     with pytest.raises(adult.Refused):  # this computer's own check runs before anything is sent
         imagegen.generate("a 12-year-old girl", model_id="sdxl-lightning")
+
+
+# ---------------------------------------------------------------- Stage 2: sharing a batch
+
+def _local_maker(here, made, delay=0.5):
+    import threading
+    def work(i, prompt="slow lighthouse"):
+        sent = peers.maybe_send("image", {"prompt": prompt, "model_id": "sdxl-lightning", "seed": i}, {}, BUILTIN)
+        if sent:
+            return sent
+        made.append(threading.current_thread().name)
+        time.sleep(delay)
+        return {"path": str(here / f"local-{i}.png"), "seed": i, "seconds": delay,
+                "settings": {"model": "x", "loras": [], "width": 512, "height": 512}}
+    return work
+
+
+def test_a_batch_is_shared_and_arrives_in_order(here, there, monkeypatch):
+    import threading
+    from oracle import imagegen
+    monkeypatch.setattr(imagegen, "images_dir", lambda: here / "images")
+    peers.pair(f"127.0.0.1:{there['port']}", there["code"])
+    made, seen, said = [], [], []
+
+    def done(i, r):
+        seen.append((i, threading.current_thread() is threading.main_thread()))
+        return dict(r, i=i)
+
+    out = peers.spread(4, _local_maker(here, made), done, "image", {"model_id": "sdxl-lightning"}, BUILTIN,
+                       said.append)
+    assert [r["i"] for r in out] == [0, 1, 2, 3]
+    there_n = sum(1 for r in out if r["settings"].get("computer"))
+    assert there_n >= 1 and len(made) >= 1 and there_n + len(made) == 4  # both computers painted
+    assert all(main for _, main in seen)  # fix faces / saving happens on this computer's one thread
+    assert made and all(n == threading.current_thread().name for n in made)
+    assert any("sharing 4 pictures" in m for m in said)
+    assert peers._forwarding[0] == 0
+
+
+def test_named_computer_takes_the_whole_batch(here, there, monkeypatch):
+    from oracle import imagegen
+    monkeypatch.setattr(imagegen, "images_dir", lambda: here / "images")
+    r = peers.pair(f"127.0.0.1:{there['port']}", there["code"])
+    peers.set_route(r["id"])
+    made = []
+    out = peers.spread(3, _local_maker(here, made), None, "image", {"model_id": "sdxl-lightning"}, BUILTIN)
+    assert not made and all(x["settings"].get("computer") for x in out)  # this one stays free for chat
+
+
+def test_a_failing_helper_hands_its_pictures_back(here, there, monkeypatch):
+    from oracle import imagegen
+    monkeypatch.setattr(imagegen, "images_dir", lambda: here / "images")
+    peers.pair(f"127.0.0.1:{there['port']}", there["code"])
+    made = []
+    work = _local_maker(here, made, delay=0.05)
+    out = peers.spread(3, lambda i: work(i, "break it"), None, "image", {"model_id": "sdxl-lightning"}, BUILTIN)
+    assert len(made) == 3 and not any(isinstance(x, BaseException) for x in out)
+
+
+def test_no_helpers_means_one_after_another(here, monkeypatch):
+    calls = []
+
+    def work(i):
+        calls.append(i)
+        if i == 1:
+            raise RuntimeError("out of memory")
+        return i
+
+    out = peers.spread(3, work)
+    assert calls == [0, 1] and out[0] == 0 and isinstance(out[1], RuntimeError) and isinstance(out[2], Exception)
+
+
+def test_the_other_computer_finishes_the_picture(here, there, monkeypatch):
+    from oracle import imagegen
+    monkeypatch.setattr(imagegen, "images_dir", lambda: here / "images")
+    peers.pair(f"127.0.0.1:{there['port']}", there["code"])
+    with peers.finishing({"fix_faces": True, "upscale": 0}):
+        out = peers.maybe_send("image", {"prompt": "a face", "model_id": "sdxl-lightning"}, {}, BUILTIN)
+    assert out["finished"] and out["extra"] == {"faces": 1} and out["notes"][0].startswith("On ")
+    plain = peers.maybe_send("image", {"prompt": "a face", "model_id": "sdxl-lightning"}, {}, BUILTIN)
+    assert not plain.get("finished") and "extra" not in plain
+
+
+def test_paint_shares_a_batch(here, there, monkeypatch):
+    from oracle import imagegen, imagemodels
+    from oracle.solvers import image as solver
+    monkeypatch.setattr(imagegen, "images_dir", lambda: here / "images")
+    monkeypatch.setattr(imagegen, "gpu", lambda: {"name": "CPU only"})
+    monkeypatch.setattr(imagemodels, "get", lambda mid: dict(BUILTIN, builtin=True, preset="sdxl"))
+    peers.pair(f"127.0.0.1:{there['port']}", there["code"])
+    made = []
+    work = _local_maker(here, made)
+
+    def generate(prompt, negative, w, h, seed=None, progress=None, **kw):
+        return work(seed)
+
+    monkeypatch.setattr(imagegen, "generate", generate)
+    finished_here = []
+    monkeypatch.setattr(solver.ImageSolver, "finish",
+                        staticmethod(lambda path, st, settings, say, trace: (finished_here.append(path) or path, {})))
+    st = {"model": "SDXL", "model_id": "sdxl-lightning", "preset": "sdxl", "prompt": "slow lighthouse",
+          "negative": "blurry", "width": 512, "height": 512, "steps": 4, "cfg": 1, "sampler": "euler",
+          "seed": 10, "batch": 3, "loras": [], "fix_faces": True, "upscale": 0}
+    arrived = []
+    a = solver.ImageSolver(None).paint(st, on_image=arrived.append)
+    imgs = a.meta["images"]
+    assert len(imgs) == 3 and [x["seed"] for x in imgs if not x.get("computer")] == sorted(
+        x["seed"] for x in imgs if not x.get("computer"))
+    assert len(arrived) == 3
+    on_there = [x for x in imgs if x.get("computer")]
+    assert on_there and all(x.get("faces") == 1 for x in on_there)  # fixed over there, not again here
+    assert len(finished_here) == len(made)
+    assert any("Shared the work" in t for t in a.reasoning)
+
+
+def test_stop_ends_a_shared_batch_everywhere(here, there, monkeypatch):
+    from oracle import imagegen
+    monkeypatch.setattr(imagegen, "images_dir", lambda: here / "images")
+    peers.pair(f"127.0.0.1:{there['port']}", there["code"])
+    made = []
+    work = _local_maker(here, made, delay=0.05)
+
+    def stop_here(i):
+        if getattr(peers._local, "serving", False):  # this computer's share: press Stop
+            jobs.cancel()
+            jobs.check()
+        return work(i)
+
+    jobs.begin()
+    try:
+        with pytest.raises(jobs.Cancelled):
+            peers.spread(4, stop_here, None, "image", {"model_id": "sdxl-lightning"}, BUILTIN)
+    finally:
+        jobs.end()
+    for _ in range(50):
+        if peers._forwarding[0] == 0:
+            break
+        time.sleep(0.1)
+    assert peers._forwarding[0] == 0 and not jobs.any_active()
+
+
+def test_variations_ask_for_a_batch():
+    from oracle.server import vary_settings
+    assert vary_settings({"prompt": "x", "batch": 3})["batch"] == 3
+    assert vary_settings({"prompt": "x", "batch": 99})["batch"] == 4
+    assert vary_settings({"prompt": "x"})["batch"] == 1

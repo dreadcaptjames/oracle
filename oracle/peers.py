@@ -9,6 +9,11 @@ video to it when it's free and has the stronger card (or always, or never: Setti
 file back into this computer's gallery, and makes it here instead if the other computer is off, busy, lacks the
 model or drops out part-way.
 
+Batches and variations (2-4 pictures) are shared: this computer and every free paired computer paint at the same
+time, each taking the next picture when it's done, and the other computer fixes faces / upscales its own pictures.
+With a named computer as the route, that one takes the whole batch and this one only makes what it can't, so
+this computer's card stays free (e.g. for the chat model).
+
 Safety and privacy:
   * only paired computers can send work: each holds a long random token, of which the sharing computer keeps
     only a hash; removing a computer on either side ends the pairing
@@ -44,7 +49,7 @@ CODE_MINUTES = 10
 MAX_BODY = 96 * 2**20
 ROUTES = ("auto", "local")  # or a paired computer's id: always that one when it can
 IMAGE_ARGS = ("prompt", "negative", "width", "height", "seed", "strength", "model_id", "steps", "cfg", "sampler",
-              "clip_skip", "loras")
+              "clip_skip", "loras", "finish")
 VIDEO_ARGS = ("prompt", "shape", "length", "negative", "seed", "model_id", "width", "height", "seconds", "fps",
               "steps", "cfg", "flow_shift")
 FILES = {"image": ("init_image", "mask"), "video": ("init_image",)}
@@ -62,6 +67,10 @@ _found_cache = {"at": 0.0, "list": []}
 
 class PeerError(Exception):
     pass
+
+
+class Skip(Exception):
+    """The one computer this thread was given can't take this item; spread() hands it back to this computer."""
 
 
 # ---------------------------------------------------------------- settings
@@ -357,9 +366,9 @@ class _Handler(BaseHTTPRequestHandler):
                 _local.serving = False
                 if lock is not None:
                     lock.release()
-            out_files = [r.get("path"), r.get("poster")]
+            out_files = [r.get("path"), r.get("poster"), r.get("raw")]
             p = Path(r["path"])
-            res = {k: v for k, v in r.items() if k not in ("path", "poster")}
+            res = {k: v for k, v in r.items() if k not in ("path", "poster", "raw")}
             line({"done": res, "name": p.name, "file": base64.b64encode(p.read_bytes()).decode()})
         except jobs.Cancelled:
             line({"error": "stopped", "stopped": True})
@@ -383,7 +392,19 @@ def _do(kind, args, say) -> dict:
     adult.check(args["prompt"])
     if kind == "image":
         from . import imagegen
-        return imagegen.generate(progress=say, **args)
+        finish = args.pop("finish", None)
+        r = imagegen.generate(progress=say, **args)
+        if isinstance(finish, dict) and (finish.get("fix_faces") or finish.get("upscale")):
+            from .solvers.image import ImageSolver  # fix faces / upscale here too, so the asker's card stays free
+            notes = []
+            st = {"prompt": args["prompt"], "negative": args.get("negative") or "",
+                  "fix_faces": bool(finish.get("fix_faces")), "upscale": int(finish.get("upscale") or 0)}
+            path, extra = ImageSolver.finish(r["path"], st, r["settings"], say, notes)
+            r = dict(r, path=path, raw=r["path"] if path != r["path"] else None, finished=True, extra=extra,
+                     notes=notes)
+        elif isinstance(finish, dict):
+            r = dict(r, finished=True, extra={}, notes=[])
+        return r
     from . import videogen
     return videogen.generate(progress=say, **args)
 
@@ -622,6 +643,14 @@ def _match_video(args: dict, model_id: str, s: dict, strict: bool):
 
 def _choose(kind: str, args: dict, model: dict, progress):
     d = _load()
+    forced = getattr(_local, "force", None)
+    if forced:  # spread() gave this thread one computer: that one or nothing
+        s = forced["_s"]
+        sent, why = (_match_image(args, model, s, strict=True) if kind == "image"
+                     else _match_video(args, model["id"], s, strict=True))
+        if sent is None:
+            raise Skip(why)
+        return forced, sent
     route = d["route"]
     if getattr(_local, "serving", False) or route == "local" or not d["paired"]:
         return None
@@ -652,24 +681,36 @@ def _choose(kind: str, args: dict, model: dict, progress):
 def maybe_send(kind: str, args: dict, files: dict, model: dict, progress=None) -> dict | None:
     """Make this on another computer when Settings and the computers allow; None means make it here.
     Returns the same result as imagegen.generate / videogen.generate, with the file saved on this computer."""
+    forced = getattr(_local, "force", None)
+
+    def none(why=""):  # make it here, unless this thread may only use one computer (then spread() decides)
+        if forced:
+            raise Skip(why)
+        return None
+
     try:
         picked = _choose(kind, args, model, progress)
-    except jobs.Cancelled:
+    except (jobs.Cancelled, Skip):
         raise
-    except Exception:
-        return None
+    except Exception as e:
+        return none(str(e))
     if not picked:
         return None
     r, sent = picked
     peer = _load()["paired"].get(r["id"])
+    if not peer:
+        return none("no longer paired")
     name = r["name"]
+    fin = getattr(_local, "finish", None)
+    if kind == "image" and fin is not None:
+        sent = dict(sent, finish=fin)
     body = {"kind": kind, "args": sent, "files": {}}
     for k, path in (files or {}).items():
         if path:
             try:
                 body["files"][k] = base64.b64encode(Path(path).read_bytes()).decode()
             except OSError:
-                return None
+                return none("couldn't read the input picture")
     setup._say(progress, f"sending this to {name}" + (f" ({r['gpu']})" if r.get("gpu") else ""))
     t0 = time.time()
     with _mu:
@@ -678,9 +719,13 @@ def maybe_send(kind: str, args: dict, files: dict, model: dict, progress=None) -
         try:
             resp = _http(peer["url"] + "/peer/run", body, peer=peer, timeout=900)
         except urllib.error.HTTPError as e:
+            if forced:
+                return none("busy" if e.code == 409 else f"HTTP {e.code}")
             setup._say(progress, f"{name} is busy" if e.code == 409 else f"{name} couldn't take it (HTTP {e.code})")
             return None
         except Exception:
+            if forced:
+                return none("not answering")
             setup._say(progress, f"couldn't reach {name}; making it on this computer")
             return None
         with resp:
@@ -690,6 +735,8 @@ def maybe_send(kind: str, args: dict, files: dict, model: dict, progress=None) -
                 except Exception:
                     raw = b""
                 if not raw:
+                    if forced:
+                        return none("lost the connection")
                     setup._say(progress, f"lost the connection to {name}; making it on this computer instead")
                     return None
                 msg = json.loads(raw)
@@ -708,6 +755,8 @@ def maybe_send(kind: str, args: dict, files: dict, model: dict, progress=None) -
                     if msg.get("refused"):
                         from . import adult
                         raise adult.Refused(f"{name} refused this: {msg['error']}")
+                    if forced:
+                        return none(msg["error"][:160])
                     setup._say(progress, f"{name} couldn't make it ({msg['error'][:160]}); making it here instead")
                     return None
                 elif "done" in msg:
@@ -731,7 +780,166 @@ def _keep(kind: str, msg: dict, name: str, seconds: float) -> dict:
     out.write_bytes(base64.b64decode(msg["file"]))
     r = dict(msg["done"], path=str(out))
     r["settings"] = dict(r.get("settings") or {}, computer=name)
+    if r.get("finished"):  # fixed faces / upscaled over there: keep only plain numbers and short notes
+        ex = r.get("extra") if isinstance(r.get("extra"), dict) else {}
+        r["extra"] = {k: int(ex[k]) for k in ("faces", "upscaled", "width", "height")
+                      if isinstance(ex.get(k), (int, float)) and not isinstance(ex.get(k), bool)}
+        r["notes"] = [f"On {name}: " + str(x)[:300] for x in (r.get("notes") or [])[:6] if isinstance(x, str)]
+    else:
+        r.pop("extra", None), r.pop("notes", None), r.pop("finished", None)
     r["seconds"] = round(seconds, 1)
     if kind == "video":
         r["poster"] = str(videogen.thumbnail(out))
     return r
+
+
+# ---------------------------------------------------------------- sharing a batch (Stage 2)
+
+class finishing:
+    """with peers.finishing({"fix_faces": bool, "upscale": 0|2|4}): a picture sent to another computer comes back
+    with its faces fixed and upscaled there (result["finished"]), so this computer's card stays free."""
+
+    def __init__(self, opts: dict | None):
+        self.opts = opts
+
+    def __enter__(self):
+        self.prev = getattr(_local, "finish", None)
+        _local.finish = self.opts
+
+    def __exit__(self, *a):
+        _local.finish = self.prev
+
+
+def helpers(kind: str, args: dict, model: dict) -> list:
+    """Paired computers that can take a share of a batch right now: online, free, with a graphics card and the
+    model (and LoRAs) installed. Slower ones help too: each takes the next picture only when it's done."""
+    d = _load()
+    if getattr(_local, "serving", False) or getattr(_local, "force", None) or d["route"] == "local" \
+            or not d["paired"]:
+        return []
+    route = d["route"] if d["route"] in d["paired"] else "auto"
+    out = []
+    for r in statuses():
+        s = r["_s"]
+        if (route != "auto" and r["id"] != route) or not r["online"] or r["busy"] or s.get("power", 0) <= 0:
+            continue
+        sent, _ = (_match_image(args, model, s, strict=True) if kind == "image"
+                   else _match_video(args, model["id"], s, strict=True))
+        if sent is not None:
+            out.append(r)
+    return out
+
+
+def spread(n: int, work, done=None, kind: str = "image", args: dict | None = None, model: dict | None = None,
+           progress=None) -> list:
+    """Make n items at once on this computer and any free paired computers.
+
+    work(i) makes item i (it calls imagegen.generate, which sends it to the computer this thread was given);
+    done(i, result) runs on this thread, one at a time, as each item arrives (fix faces, save, show it).
+    Returns a list of n entries, each done()'s return value or the exception that item ended with.
+    With no computer to help, items are simply made here one after another. If the route names one computer,
+    this computer only makes what that one can't (so it stays free, e.g. for the chat model)."""
+    import collections
+    import queue
+    done = done or (lambda i, r: r)
+    results: list = [None] * n
+    hs = helpers(kind, args or {}, model or {}) if n > 1 else []
+    if not hs:
+        for i in range(n):
+            try:
+                results[i] = done(i, work(i))
+            except Exception as e:
+                results[i] = e
+                for k in range(i + 1, n):
+                    results[k] = RuntimeError("stopped after an earlier picture failed")
+                break
+        return results
+    route = _load()["route"]
+    here_too = route == "auto"
+    names = ", ".join(r["name"] for r in hs)
+    setup._say(progress, f"sharing {n} pictures with {names}" if here_too else f"sending {n} pictures to {names}")
+    todo = collections.deque(range(n))
+    arrived: queue.Queue = queue.Queue()
+    mu = threading.Lock()
+    job_list: list = []
+    fin = getattr(_local, "finish", None)
+
+    def take():
+        with mu:
+            return todo.popleft() if todo else None
+
+    def helper(r):
+        job = jobs.begin()
+        with mu:
+            job_list.append(job)
+        _local.force, _local.finish = r, fin
+        try:
+            while not job.event.is_set():
+                i = take()
+                if i is None:
+                    return
+                try:
+                    arrived.put((i, work(i), None))
+                except Skip:
+                    with mu:
+                        todo.appendleft(i)  # this computer makes it instead
+                    return
+                except jobs.Cancelled:
+                    with mu:
+                        todo.appendleft(i)
+                    return
+                except Exception as e:
+                    arrived.put((i, None, e))
+        finally:
+            _local.force = None
+            jobs.end()
+
+    ts = [threading.Thread(target=helper, args=(r,), daemon=True, name=f"peer-{r['name']}") for r in hs]
+    for t in ts:
+        t.start()
+    left = n
+    try:
+        while left:
+            while True:  # finish whatever the other computers sent back so far
+                try:
+                    i, res, err = arrived.get_nowait()
+                except queue.Empty:
+                    break
+                left -= 1
+                try:
+                    results[i] = err if err is not None else done(i, res)
+                except Exception as e:
+                    results[i] = e
+            if not left:
+                break
+            alive = any(t.is_alive() for t in ts)
+            i = take() if (here_too or not alive) else None
+            if i is not None:
+                with local_only():
+                    try:
+                        results[i] = done(i, work(i))
+                    except Exception as e:
+                        results[i] = e
+                left -= 1
+                continue
+            if not alive and arrived.empty():
+                break  # nothing is left that anyone will make
+            jobs.check()
+            try:
+                i, res, err = arrived.get(timeout=0.25)
+                arrived.put((i, res, err))
+            except queue.Empty:
+                pass
+    except BaseException:
+        for j in list(job_list):
+            jobs.cancel_one(j)
+        for t in ts:
+            t.join(5)
+        raise
+    finally:
+        for t in ts:
+            t.join(0.1)
+    for i in range(n):
+        if results[i] is None:
+            results[i] = RuntimeError("not made")
+    return results

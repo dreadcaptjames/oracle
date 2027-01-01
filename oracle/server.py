@@ -41,7 +41,7 @@ MAX_ADD = 30  # examples added in one go
 
 
 def vary_settings(body: dict) -> dict:
-    """A variation of an earlier picture: its settings, a new seed, one picture. Reference pictures are kept only
+    """Variations of an earlier picture: its settings, new seeds, `batch` pictures (1-4). Reference pictures are kept only
     when they are ORACLE's own files (collections, its pictures, uploads)."""
     from . import attachments as att, imagegen, vaults
     st = dict(body.get("settings")) if isinstance(body.get("settings"), dict) else {}
@@ -49,7 +49,7 @@ def vary_settings(body: dict) -> dict:
               negative=str(body.get("negative") or st.get("negative") or imagegen.DEFAULT_NEGATIVE)[:2000],
               width=int(body.get("width") or st.get("width") or 1024),
               height=int(body.get("height") or st.get("height") or 1024),
-              seed=None, batch=1, init_image=None)
+              seed=None, batch=max(1, min(int(body.get("batch") or 1), 4)), init_image=None)
     for k in ("steps", "cfg", "sampler", "loras", "model_id"):
         st.setdefault(k, None)
     roots = [d.resolve() for d in (vaults.root(), imagegen.images_dir(), att.uploads_dir())]
@@ -1331,11 +1331,14 @@ def make_handler(oracle, remote=False, lock=None):
                     with lock:  # painted and finished like the first picture: face references, fix faces, upscale
                         from .solvers.image import ImageSolver
                         st = vary_settings(body)
-                        a = ImageSolver(oracle.llm).paint(st, on_status=lambda m: self._event("status", m))
+                        sent = []  # each picture goes to the page as soon as it's done (batches are shared)
+                        a = ImageSolver(oracle.llm).paint(st, on_status=lambda m: self._event("status", m),
+                                                          on_image=lambda im: (sent.append(1), self._event("image", im)))
                     imgs = a.meta.get("images") or []
                     if not imgs:
-                        raise RuntimeError(a.text.replace("I couldn't paint that: ", "") or "nothing was painted")
-                    self._event("image", imgs[-1])
+                        raise RuntimeError(a.answer.replace("I couldn't paint that: ", "") or "nothing was painted")
+                    if not sent:
+                        self._event("image", imgs[-1])
                 except jobs.Cancelled:
                     self._stopped()
                 except (BrokenPipeError, ConnectionResetError):

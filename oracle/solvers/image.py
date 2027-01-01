@@ -305,7 +305,7 @@ class ImageSolver:
                 "ref_face": bool(col["faces"]),
                 "ref_strength": __import__("oracle.refpaint", fromlist=["x"]).DEFAULT_STRENGTH}
 
-    def paint(self, st: dict, on_status=None) -> Answer:
+    def paint(self, st: dict, on_status=None, on_image=None) -> Answer:
         """Paint from (possibly user-edited) studio settings."""
         from .. import imagemodels
         g = imagegen.gpu()
@@ -323,45 +323,94 @@ class ImageSolver:
             trace.append(f"Restyling your picture (strength {st['strength']}: 0 keeps it, 1 ignores it)")
         images, settings = [], None
         seed = st.get("seed")
-        for i in range(batch):
-            def say(msg, i=i):
+        from .. import peers
+        import threading
+        talk = threading.Lock()  # pictures made on other computers report progress from their own threads
+        cur = {"st": st}
+
+        def sayer(i):
+            def say(msg):
                 if on_status:
-                    on_status(f"image {i + 1} of {batch} · {msg}" if batch > 1 else msg)
-            try:
-                img = None
-                if st.get("refs"):
-                    from .. import refpaint
-                    try:
-                        img = refpaint.generate(st["prompt"], st["negative"], st["refs"], st["width"], st["height"],
-                                                seed=(int(seed) + i) if seed not in (None, "", -1) else None,
-                                                model_id=st["model_id"], steps=st["steps"], cfg=st["cfg"],
-                                                strength=st.get("ref_strength", refpaint.DEFAULT_STRENGTH),
-                                                loras=st.get("loras"), progress=say, face=bool(st.get("ref_face")))
-                        if i == 0:
-                            trace.append(f"Painted from {len(st['refs'])} {'face ' if st.get('ref_face') else ''}reference picture(s) with IP-Adapter "
-                                         f"(strength {st.get('ref_strength', refpaint.DEFAULT_STRENGTH)}).")
-                    except Exception as e:
-                        if i == 0:
-                            trace.append(f"Couldn't paint from the reference pictures ({str(e)[:200]}); "
-                                         "used the written notes instead.")
-                        st = dict(st, refs=[])
-                if img is None:
-                  img = imagegen.generate(st["prompt"], st["negative"], st["width"], st["height"],
+                    with talk:
+                        on_status(f"image {i + 1} of {batch} · {msg}" if batch > 1 else msg)
+            return say
+
+        def make(i):
+            st, say = cur["st"], sayer(i)
+            img = None
+            if st.get("refs"):
+                from .. import refpaint
+                try:
+                    img = refpaint.generate(st["prompt"], st["negative"], st["refs"], st["width"], st["height"],
+                                            seed=(int(seed) + i) if seed not in (None, "", -1) else None,
+                                            model_id=st["model_id"], steps=st["steps"], cfg=st["cfg"],
+                                            strength=st.get("ref_strength", refpaint.DEFAULT_STRENGTH),
+                                            loras=st.get("loras"), progress=say, face=bool(st.get("ref_face")))
+                    if i == 0:
+                        trace.append(f"Painted from {len(st['refs'])} {'face ' if st.get('ref_face') else ''}reference picture(s) with IP-Adapter "
+                                     f"(strength {st.get('ref_strength', refpaint.DEFAULT_STRENGTH)}).")
+                except Exception as e:
+                    if i == 0:
+                        trace.append(f"Couldn't paint from the reference pictures ({str(e)[:200]}); "
+                                     "used the written notes instead.")
+                    cur["st"] = st = dict(st, refs=[])
+            if img is None:
+                img = imagegen.generate(st["prompt"], st["negative"], st["width"], st["height"],
                                         seed=(int(seed) + i) if seed not in (None, "", -1) else None, progress=say,
                                         init_image=st.get("init_image"), strength=st.get("strength", 0.6),
                                         model_id=st["model_id"], steps=st["steps"], cfg=st["cfg"], sampler=st["sampler"],
                                         clip_skip=st.get("clip_skip"), loras=st.get("loras"))
-            except imagemodels.ModelError as e:
-                return Answer(f"I couldn't paint that: {e}", "image", 0.0, trace, meta={"kind": "unknown"})
-            except Exception as e:
-                if images:
-                    trace.append(f"Stopped after {len(images)} image(s): {e}")
-                    break
-                return Answer(f"I couldn't paint that: {e}", "image", 0.0, trace, meta={"kind": "unknown"})
-            settings = img["settings"]
-            path, extra = self.finish(img["path"], st, settings, say, trace)
-            images.append(dict({"file": path.replace("\\", "/").rsplit("/", 1)[-1], "seed": img["seed"],
-                                "seconds": img["seconds"]}, **extra))
+            return img
+
+        def done(i, img):
+            if img.get("finished"):  # the other computer fixed faces / upscaled it already
+                path, extra = img["path"], dict(img.get("extra") or {})
+                trace.extend(img.get("notes") or [])
+            else:
+                path, extra = self.finish(img["path"], cur["st"], img["settings"], sayer(i), trace)
+            entry = dict({"file": path.replace("\\", "/").rsplit("/", 1)[-1], "seed": img["seed"],
+                          "seconds": img["seconds"]}, **extra)
+            if img["settings"].get("computer"):
+                entry["computer"] = img["settings"]["computer"]
+            entry["_settings"] = img["settings"]
+            if on_image:
+                on_image(dict((k, v) for k, v in entry.items() if k != "_settings"))
+            return entry
+
+        def talk_plain(msg):
+            if on_status:
+                with talk:
+                    on_status(msg)
+
+        ff = st.get("fix_faces")
+        opts = {"fix_faces": bool(_defaults()["fix_faces"] if ff is None else ff),
+                "upscale": int(st.get("upscale") or 0) if int(st.get("upscale") or 0) in (2, 4) else 0}
+        try:
+            m = imagemodels.get(st["model_id"])
+        except Exception:
+            m = None
+        share = batch > 1 and m is not None and not st.get("refs")
+        with peers.finishing(opts):
+            got = peers.spread(batch, make, done, "image",
+                               {"loras": st.get("loras") or [], "model_id": st["model_id"]} if share else None,
+                               m if share else None, talk_plain) if share else \
+                  peers.spread(batch, make, done)
+        errors = [r for r in got if isinstance(r, BaseException)]
+        images = [r for r in got if not isinstance(r, BaseException)]
+        if not images:
+            e = errors[0] if errors else RuntimeError("nothing was painted")
+            return Answer(f"I couldn't paint that: {e}", "image", 0.0, trace, meta={"kind": "unknown"})
+        if errors:
+            trace.append(f"Made {len(images)} of {batch} image(s); the rest failed: {errors[0]}")
+        settings = images[0].pop("_settings")
+        for x in images[1:]:
+            x.pop("_settings", None)
+        where = sorted({x["computer"] for x in images if x.get("computer")})
+        if where and len(images) == 1:
+            trace.append(f"Painted on {where[0]}.")
+        elif where:
+            trace.append(f"Shared the work: {sum(1 for x in images if x.get('computer'))} painted on "
+                         + ", ".join(where) + f", {sum(1 for x in images if not x.get('computer'))} here.")
         trace.append("Painted " + ", ".join(f"seed {x['seed']} in {x['seconds']} s" for x in images) + ".")
         studio = {k: v for k, v in st.items() if k not in ("init_image", "expanded")}
         studio.update(model=settings["model"], loras=settings["loras"], seed=images[0]["seed"])

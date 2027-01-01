@@ -2005,14 +2005,13 @@ async function enhanceImg(d,r,op,file,seed){
  if(got)r.meta.images.push(got);else if(!ctrl.signal.aborted)toast((op==='upscale'?'Upscale':'Face fix')+' failed: '+(err||'unknown error'));
  d._painting=null;d._pending=0;fillImage(d,r);updateHist(r);setBusy(false);document.body.classList.remove('thinking')}
 async function vary(d,r,n){
- if(busy)return;setBusy(true);document.body.classList.add('thinking');d._pending=n;
- for(let k=0;k<n;k++){d._painting='painting…';d._pending=n-k;fillImage(d,r);
-  if(ctrl.signal.aborted)break;
-  let got=null,err=null;
-  try{await sseRun('/api/image/generate',{prompt:r.meta.prompt,negative:r.meta.negative,width:r.meta.width,height:r.meta.height,settings:r.meta.settings||null},
+ if(busy)return;setBusy(true);document.body.classList.add('thinking');d._pending=n;d._painting='painting…';fillImage(d,r);
+ let got=0,err=null;
+ try{await sseRun('/api/image/generate',{prompt:r.meta.prompt,negative:r.meta.negative,width:r.meta.width,height:r.meta.height,settings:r.meta.settings||null,batch:n},
    (ev,data)=>{if(ev==='status'){d._painting=quip(data);const sp=d.querySelector('.painting span');if(sp){sp.textContent=d._painting;pvShow(sp)}}
-    else if(ev==='image')got=data;else if(ev==='error')err=data},ctrl.signal)}catch(e){break}
-  if(got)r.meta.images.push(got);else{if(!ctrl.signal.aborted)toast('Variation failed: '+(err||'unknown error'));break}}
+    else if(ev==='image'){got++;r.meta.images.push(data);d._pending=Math.max(0,n-got);if(d._pending)fillImage(d,r)}
+    else if(ev==='error')err=data},ctrl.signal)}catch(e){}
+ if(!got&&!ctrl.signal.aborted)toast('Variation failed: '+(err||'unknown error'));
  d._painting=null;d._pending=0;fillImage(d,r);updateHist(r);setBusy(false);document.body.classList.remove('thinking')}
 function fillAudio(d,r){
  const m=r.meta,au=m.audio,slot=d.querySelector('.aud-slot'),url=x=>'/api/audio/file/'+encodeURIComponent(au.base+'.'+x);
@@ -2714,7 +2713,7 @@ function renderPeers(){const box=$('#peerbox');if(!box)return;
   ${P.sharing?(P.running?`<p class="hint">On the other computer, open Settings → Other computers, press <b>Find</b> and pair with this code: <b style="font-size:1.3em;letter-spacing:.15em">${esc(P.code||'——')}</b>${P.code?` (works for ${P.code_minutes} min)`:''} <button class="btn" id="peercode">New code</button><br>This computer's address: <code>${esc((P.address||'?')+':'+P.port)}</code>. If Windows asks, allow ORACLE on <b>private</b> networks. Only pair on networks you trust (at home, or over Tailscale): the connection between the two isn't encrypted.</p>`:`<p class="hint">Sharing is on but port ${P.port} couldn't be opened; another program may be using it.</p>`):''}
   ${allowed}
   <div class="lbl" style="margin-top:.8em">Send pictures and videos to</div>
-  <select id="peerroute">${opt('auto','Automatic (a stronger computer when it\'s free)')}${opt('local','This computer only')}${comp.map(c=>opt(c.id,'Always '+c.name+' when it can')).join('')}</select>
+  <select id="peerroute">${opt('auto','Automatic (share batches; single pictures go to a stronger computer when it\'s free)')}${opt('local','This computer only')}${comp.map(c=>opt(c.id,'Always '+c.name+' when it can (keeps this one free for chat)')).join('')}</select>
   ${rows||'<p class="hint">No other computers paired yet.</p>'}
   <div class="addrow"><button class="btn" id="peerfind">Find computers</button><input id="peeraddr" placeholder="or type an address (e.g. 192.168.1.20)" aria-label="Other computer's address"></div>
   ${found}
