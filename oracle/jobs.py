@@ -136,7 +136,8 @@ class abortable:
 
     def __exit__(self, kind, exc, tb):
         self.undo()
-        if kind is not None and not issubclass(kind, Cancelled) and cancelled():
+        # a cut reply can also look like a normal end (no error, just no more lines): that's still a Stop
+        if cancelled() and not (kind and issubclass(kind, Cancelled)):
             raise Cancelled("stopped") from exc
         return False
 

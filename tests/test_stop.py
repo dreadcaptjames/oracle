@@ -101,3 +101,19 @@ def test_threads_without_a_job_are_never_stopped():
     jobs.cancel()
     assert lock.acquire()
     lock.release()
+
+
+def test_a_cut_reply_is_stopped_even_when_it_looks_like_a_normal_end():
+    class Ends:  # the cut arrives as a clean end of the reply: no error, just no more lines
+        def close(self):
+            pass
+
+    out = []
+
+    def work():
+        with jobs.abortable(Ends()):
+            jobs.current().event.set()
+        return "finished"
+
+    _in_job(work, out).join(2)
+    assert out == ["stopped"]
