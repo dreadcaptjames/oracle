@@ -174,7 +174,7 @@ img.pv{display:block;max-width:min(256px,60%);margin:.5rem 0;border-radius:10px;
 #feed{display:flex;flex-direction:column;gap:var(--gap);padding:var(--gap) 0 1.5rem}
 
 /* composer: always docked at the bottom */
-.composer{flex-shrink:0;padding:.4rem 1rem max(1rem,env(safe-area-inset-bottom));
+.composer{flex-shrink:0;padding:.4rem 1rem max(1rem,calc(env(safe-area-inset-bottom) - 10px));
  background:linear-gradient(to top,var(--bg) 55%,transparent)}
 .box{position:relative;display:flex;align-items:flex-end;gap:.5rem;background:var(--card);border:1px solid var(--line);border-radius:calc(var(--radius) + .2rem);
  padding:.55rem .55rem .55rem .55rem;backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);transition:border-color .3s,box-shadow .3s}
@@ -320,6 +320,7 @@ textarea::placeholder{color:var(--faint);font-style:italic;opacity:1}
 .md .mdh{margin:1.1em 0 .45em;font:600 1.05em var(--sans);color:var(--fg)}.md h2.mdh{font-size:1.18em}
 .md .code .cp{min-height:32px;padding:0 .8rem}
 .composer .col{position:relative}
+html.kb .composer{padding-bottom:.5rem}
 #jumpEnd{position:absolute;left:50%;top:-3.1rem;transform:translate(-50%,.6rem);opacity:0;pointer-events:none;z-index:5;
  width:2.4rem;height:2.4rem;border-radius:50%;display:grid;place-items:center;background:var(--bg2);color:var(--ink);
  border:1px solid var(--line);box-shadow:0 .3rem 1.2rem rgba(0,0,0,.35);cursor:pointer;transition:opacity .2s,transform .2s}
@@ -3724,7 +3725,17 @@ apply();renderConvs();refreshStatus();pollSetup();pollBusy();
 /* On phones the on-screen keyboard shrinks the visible area. Size the app to what's actually visible and keep the
    page from sliding up, so the question box sits right above the keyboard instead of drifting or zooming. */
 (function(){const vv=window.visualViewport;if(!vv)return;const root=document.documentElement;let raf=0;
- function fit(){raf=0;root.style.setProperty('--vvh',Math.round(vv.height)+'px');
+ /* Opened from an iPhone's Home Screen, iOS reports the page as shorter than the screen by exactly the clock area,
+    which left an empty strip at the bottom. When that's all that's missing (no keyboard up), use the whole screen. */
+ const HOME=navigator.standalone===true;let probe=null;
+ function safeTop(){if(!probe){probe=document.createElement('i');
+   probe.style.cssText='position:fixed;top:0;left:0;width:0;visibility:hidden;pointer-events:none;height:env(safe-area-inset-top)';document.body.appendChild(probe)}
+  return probe.offsetHeight}
+ function tall(){if(!HOME)return vv.height;
+  const w=screen.width,h=screen.height,full=innerWidth>innerHeight?Math.min(w,h):Math.max(w,h),gap=full-vv.height;
+  return gap>0&&gap<=safeTop()+2?full:vv.height}
+ function fit(){raf=0;root.style.setProperty('--vvh',Math.round(tall())+'px');
+  root.classList.toggle('kb',innerHeight-vv.height>150);  /* keyboard up: no home bar to keep clear of */
   if(window.scrollY||document.scrollingElement&&document.scrollingElement.scrollTop)window.scrollTo(0,0)}
  /* The real cause: Safari scrolls the whole page to show the box, we scroll it back, and its cursor stays where the
     box would have been. Focusing the box ourselves with preventScroll stops that first scroll. */
