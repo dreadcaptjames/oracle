@@ -12,6 +12,7 @@ import re
 import time
 import urllib.request
 
+from .. import jobs
 from ..core import Answer, Solver
 
 SYSTEM = (
@@ -244,7 +245,7 @@ class LocalLLMSolver(Solver):
         req = urllib.request.Request(f"{self.host}/api/generate", body, {"Content-Type": "application/json"})
         from .. import perf
         t0 = time.time()
-        with urllib.request.urlopen(req, timeout=300) as r:
+        with urllib.request.urlopen(req, timeout=300) as r, jobs.abortable(r):
             if on_token is None:
                 data = json.loads(r.read())
                 perf.from_ollama(data, m, _kind(m), time.time() - t0)
@@ -255,7 +256,6 @@ class LocalLLMSolver(Solver):
                     continue
                 chunk = json.loads(line)
                 tok = chunk.get("response", "")
-                from .. import jobs
                 jobs.check()
                 if tok:
                     parts.append(tok); on_token(tok)
@@ -296,7 +296,7 @@ class LocalLLMSolver(Solver):
                                      {"Content-Type": "application/json"})
         from .. import perf
         t0 = time.time()
-        with urllib.request.urlopen(req, timeout=600) as r:
+        with urllib.request.urlopen(req, timeout=600) as r, jobs.abortable(r):
             if on_token is None:
                 data = json.loads(r.read())
                 perf.from_ollama(data, m, _kind(m), time.time() - t0)
@@ -310,7 +310,6 @@ class LocalLLMSolver(Solver):
                 chunk = json.loads(line)
                 msg = chunk.get("message") or {}
                 th, tok = msg.get("thinking", ""), msg.get("content", "")
-                from .. import jobs
                 jobs.check()
                 if th:
                     if thinking is None:
@@ -446,7 +445,6 @@ class LocalLLMSolver(Solver):
             prompt += f"\n\n(A symbolic engine tentatively suggests: {hint.answer}. Verify independently.)"
         outs, finals = [], []
         status = on_status or (lambda m: None)
-        from .. import jobs
         samples = e["samples"]
         for i in range(samples):
             jobs.check()

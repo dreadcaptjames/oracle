@@ -491,7 +491,7 @@ def chat(model: str, messages: list, temperature: float, on_token=None, max_toke
         if on_token:
             on_token(s)
     try:
-        with urllib.request.urlopen(req, timeout=900) as r:
+        with urllib.request.urlopen(req, timeout=900) as r, jobs.abortable(r):
             text, timings = parse_sse(r, tok)
     except jobs.Cancelled:
         raise

@@ -1,5 +1,8 @@
 """Stoppable work.
 
+Stop works the same from every window and device (they all share one server), and it reaches other computers:
+work sent to a paired computer is stopped there too.
+
 A request's thread calls begin(); anything slow then calls check() between steps
 (every progress message and every streamed token already does) and registers the
 programs it starts with track(). cancel() — from the Stop button — marks every active
@@ -21,6 +24,7 @@ class Job:
     def __init__(self):
         self.event = threading.Event()
         self.procs: set = set()
+        self.hooks: list = []  # run once on Stop: close a network reply, tell another computer, ...
         self.lock = threading.Lock()
 
 
@@ -75,6 +79,68 @@ def track(proc):
     return proc
 
 
+def on_cancel(fn):
+    """Run fn() when this thread's job is stopped (right away if it already was). Returns a function that undoes it."""
+    job = current()
+    if job is None:
+        return lambda: None
+    with job.lock:
+        job.hooks.append(fn)
+    if job.event.is_set():
+        _run(fn)
+
+    def undo():
+        with job.lock:
+            if fn in job.hooks:
+                job.hooks.remove(fn)
+    return undo
+
+
+def _run(fn):
+    try:
+        fn()
+    except Exception:
+        pass
+
+
+def _shut(resp):
+    """Cut a network reply so a thread waiting on it wakes up now, not when the next word arrives."""
+    import socket
+    sock = None
+    try:
+        sock = resp.fp.raw._sock
+    except Exception:
+        sock = getattr(resp, "sock", None)
+    if sock is not None:
+        try:
+            sock.shutdown(socket.SHUT_RDWR)
+        except OSError:
+            pass
+    try:
+        resp.close()
+    except Exception:
+        pass
+
+
+class abortable:
+    """with urlopen(...) as r, jobs.abortable(r): ... Stop cuts the reply at once (even while the other end is
+    still thinking before its first word), and the reading thread gets Cancelled instead of a broken pipe."""
+
+    def __init__(self, resp):
+        self.resp = resp
+        self.undo = None
+
+    def __enter__(self):
+        self.undo = on_cancel(lambda: _shut(self.resp))
+        return self.resp
+
+    def __exit__(self, kind, exc, tb):
+        self.undo()
+        if kind is not None and not issubclass(kind, Cancelled) and cancelled():
+            raise Cancelled("stopped") from exc
+        return False
+
+
 def _kill(p):
     try:
         if p.poll() is None:
@@ -96,8 +162,12 @@ def cancel_one(job: Job):
     """Stop one job (e.g. a picture another computer asked for) and the programs it started."""
     job.event.set()
     with job.lock:
-        for p in list(job.procs):
-            _kill(p)
+        procs, hooks = list(job.procs), list(job.hooks)
+        job.hooks.clear()
+    for p in procs:
+        _kill(p)
+    for fn in hooks:
+        threading.Thread(target=_run, args=(fn,), daemon=True).start()
 
 
 def cancel() -> int:

@@ -783,27 +783,29 @@ def maybe_send(kind: str, args: dict, files: dict, model: dict, progress=None) -
                 return none("not answering")
             setup._say(progress, f"couldn't reach {name}; making it on this computer")
             return None
-        with resp:
+        def tell_them():  # Stop here stops it there too, right away, not at its next progress message
+            try:
+                _http(peer["url"] + "/peer/cancel", {}, peer=peer, timeout=3).read()
+            except Exception:
+                pass
+            jobs._shut(resp)
+        undo = jobs.on_cancel(tell_them)
+        with resp, _finally(undo):
             while True:
                 try:
                     raw = resp.readline()
                 except Exception:
                     raw = b""
                 if not raw:
+                    undo()
+                    jobs.check()
                     if forced:
                         return none("lost the connection")
                     setup._say(progress, f"lost the connection to {name}; making it on this computer instead")
                     return None
                 msg = json.loads(raw)
                 if "progress" in msg:
-                    try:
-                        setup._say(progress, f"on {name}: {msg['progress']}")
-                    except jobs.Cancelled:
-                        try:
-                            _http(peer["url"] + "/peer/cancel", {}, peer=peer, timeout=3).read()
-                        except Exception:
-                            pass
-                        raise
+                    setup._say(progress, f"on {name}: {msg['progress']}")
                 elif "error" in msg:
                     if msg.get("stopped"):
                         raise jobs.Cancelled("stopped")
@@ -819,6 +821,18 @@ def maybe_send(kind: str, args: dict, files: dict, model: dict, progress=None) -
     finally:
         with _mu:
             _forwarding[0] -= 1
+
+
+class _finally:
+    def __init__(self, fn):
+        self.fn = fn
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        self.fn()
+        return False
 
 
 def _keep(kind: str, msg: dict, name: str, seconds: float) -> dict:

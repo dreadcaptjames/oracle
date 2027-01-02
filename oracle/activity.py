@@ -80,7 +80,7 @@ class TrackedLock:
         with _mu:
             _waiting += 1
         try:
-            ok = self._l.acquire(blocking, timeout)
+            ok = self._acquire(blocking, timeout)
         finally:
             with _mu:
                 _waiting -= 1
@@ -90,6 +90,23 @@ class TrackedLock:
                 _state.update(busy=True, task=getattr(_local, "task", "") or "Working", step="", percent=None,
                               since=time.time(), device=getattr(_local, "device", ""))
         return ok
+
+    def _acquire(self, blocking, timeout):
+        """Wait in line, but leave the line as soon as Stop is pressed."""
+        from . import jobs
+        if not blocking or jobs.current() is None:
+            return self._l.acquire(blocking, timeout)
+        end = None if timeout is None or timeout < 0 else time.time() + timeout
+        while True:
+            jobs.check()
+            wait = 0.25 if end is None else max(0.0, min(0.25, end - time.time()))
+            if self._l.acquire(True, wait):
+                if jobs.cancelled():
+                    self._l.release()
+                    jobs.check()
+                return True
+            if end is not None and time.time() >= end:
+                return False
 
     def release(self):
         _local.holder = False
